@@ -28,6 +28,9 @@ internal sealed partial class Desktop
         /// <summary>Compact row height.</summary>
         private const int CompactHeight = 30;
 
+        /// <summary>Two lines and a large application icon at 96 DPI.</summary>
+        private const int ContentHeight = 62;
+
         /// <summary>Shared services.</summary>
         private readonly Desktop _host;
 
@@ -94,8 +97,8 @@ internal sealed partial class Desktop
         /// <summary>Include hidden files.</summary>
         private bool _hidden;
 
-        /// <summary>Compact rows.</summary>
-        private bool _compact;
+        /// <summary>Per-window logical row height and accessible View caption.</summary>
+        private (int Height, string Caption) _rows = (DetailHeight, "View (Details)");
 
         /// <summary>Show selected metadata.</summary>
         private bool _details = true;
@@ -402,7 +405,7 @@ internal sealed partial class Desktop
             TransferChanged();
             _ = SendMessage(_edit, SetFont, (nuint)_colors.Font, 1);
             _ = SendMessage(_address, SetFont, (nuint)_colors.Font, 1);
-            _ = SendMessage(_list, ItemHeight, 0, _colors.Scale(_compact ? CompactHeight : DetailHeight));
+            _ = SendMessage(_list, ItemHeight, 0, _colors.Scale(_rows.Height));
             Arrange();
         }
 
@@ -415,17 +418,18 @@ internal sealed partial class Desktop
                 var cell = _layout[part];
                 ref var button = ref _buttons[part - FilePart.Back];
                 var bounds = cell.Bounds;
+                var label = part == FilePart.View ? _rows.Caption : cell.Title ?? string.Empty;
                 if (button.Handle == 0)
                 {
                     if (bounds.Right > bounds.Left)
                     {
-                        button = (_host.Child(Window, (int)part, cell.Title, bounds: bounds), bounds);
+                        button = (_host.Child(Window, (int)part, label, bounds: bounds), bounds);
                     }
 
                     continue;
                 }
 
-                _host.Caption(button.Handle, cell.Title ?? string.Empty);
+                _host.Caption(button.Handle, label);
                 if (button.Bounds != bounds)
                 {
                     MoveButton(button.Handle, part, bounds);

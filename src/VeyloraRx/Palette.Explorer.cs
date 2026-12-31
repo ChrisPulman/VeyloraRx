@@ -74,32 +74,49 @@ internal sealed partial class Palette
     /// <param name="row">Selected entry.</param>
     /// <param name="columns">Cached display values.</param>
     /// <param name="icon">Installed file type icon.</param>
-    internal void ExplorerRow(in DrawRequest item, ExplorerLayout layout, in Tile row, (string Date, string Kind, string Size) columns, Windows.ApplicationIcon? icon)
+    /// <param name="content">Include a second line for the path and a larger icon.</param>
+    internal void ExplorerRow(
+        in DrawRequest item,
+        ExplorerLayout layout,
+        in Tile row,
+        (string Date, string Kind, string Size) columns,
+        Windows.ApplicationIcon? icon,
+        bool content)
     {
+        const int ContentIcon = 44;
         var dc = item.Context;
         var rect = item.Bounds;
         var selected = (item.State & 1) != 0;
         Round(dc, rect, selected ? Tint : Background, selected ? Accent : Background, Scale(DotSize));
-        var image = rect with { Left = Scale(Padding), Right = Scale(Padding + InlineIcon) };
-        if (!DrawApplication(dc, icon, image, InlineIcon))
+        var size = content ? ContentIcon : InlineIcon;
+        var image = rect with { Left = Scale(Padding), Right = Scale(Padding + size) };
+        if (!DrawApplication(dc, icon, image, size))
         {
             Text(dc, TileText.Icon(row), image, Symbols, Gold, Center);
         }
 
-        void Column(FilePart part, string value, int inset, uint color)
+        if (content)
+        {
+            var middle = rect.Top + ((rect.Bottom - rect.Top) >> 1);
+            var path = rect with { Left = Scale(size + Inset), Top = middle, Right = rect.Right - Scale(Padding), Bottom = rect.Bottom - Scale(DotSize) };
+            Text(dc, row.Target, path, Small, Muted, SingleLine | PathEllipsis);
+            rect = rect with { Top = rect.Top + Scale(DotSize), Bottom = middle };
+        }
+
+        void Column(FilePart part, string value, int inset, uint color, nint font)
         {
             var cell = layout[part].Bounds;
             var left = cell.Left - layout.Results.Left + Scale(inset);
             var right = Math.Min(rect.Right, cell.Right - layout.Results.Left) - Scale(Padding);
-            Text(dc, value, rect with { Left = left, Right = right }, Small, color, SingleLine);
+            Text(dc, value, rect with { Left = left, Right = right }, font, color, SingleLine);
         }
 
         var status = layout.Status;
         DrawSync(dc, rect with { Left = status.Left - layout.Results.Left, Right = status.Right - layout.Results.Left }, row.Sync);
-        Column(FilePart.Name, row.Title, InlineIcon + Inset, Foreground);
-        Column(FilePart.Modified, columns.Date, Gutter, Muted);
-        Column(FilePart.Type, columns.Kind, Gutter, Muted);
-        Column(FilePart.Size, columns.Size, Gutter, Muted);
+        Column(FilePart.Name, row.Title, size + Inset, Foreground, content ? Strong : Small);
+        Column(FilePart.Modified, columns.Date, Gutter, Muted, Small);
+        Column(FilePart.Type, columns.Kind, Gutter, Muted, Small);
+        Column(FilePart.Size, columns.Size, Gutter, Muted, Small);
     }
 
     /// <summary>Shows a real icon and the metadata of the current file.</summary>

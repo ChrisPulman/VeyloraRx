@@ -22,7 +22,8 @@ internal sealed partial class Desktop
                 {
                     var index = (int)item.Index;
                     var row = _view.Row(index, true);
-                    _colors.ExplorerRow(item, _layout, row, _view.Columns(index), Icon(row, SmallPixels));
+                    var content = _rows.Height == ContentHeight;
+                    _colors.ExplorerRow(item, _layout, row, _view.Columns(index), Icon(row, content ? PreviewPixels : SmallPixels), content);
                 }
 
                 return;
