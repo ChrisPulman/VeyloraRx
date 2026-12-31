@@ -2,8 +2,8 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Diagnostics;
 using System.IO.Pipes;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Security.Principal;
 using Microsoft.Win32.SafeHandles;
@@ -23,16 +23,9 @@ public static partial class IpcClient
     /// <exception cref="ArgumentNullException">The operation failed with ArgumentNullException.</exception>
     /// <exception cref="InvalidOperationException">The operation failed with InvalidOperationException.</exception>
     /// <exception cref="InvalidDataException">The operation failed with InvalidDataException.</exception>
-    public static ValueTask<IpcResponse> SendAsync(IpcRequest request, CancellationToken cancellationToken)
-    {
-        int session;
-        using (var process = Process.GetCurrentProcess())
-        {
-            session = process.SessionId;
-        }
-
-        return SendAsync(request, null, session, cancellationToken);
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ValueTask<IpcResponse> SendAsync(IpcRequest request, CancellationToken cancellationToken) =>
+        SendAsync(request, null, Endpoint.ProcessSessionId, cancellationToken);
 
     /// <summary>Sends to a test-owned local endpoint with an explicit expected server session.</summary>
     /// <param name="request">The request.</param>

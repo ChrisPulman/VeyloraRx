@@ -145,7 +145,17 @@ public sealed partial class IpcServer
     /// <returns>The operation result.</returns>
     internal async Task ProcessRequestAsync(Stream pipe, CancellationToken cancellationToken)
     {
-        var payload = await IpcProtocol.ReadFrameAsync(pipe, cancellationToken).ConfigureAwait(false);
+        byte[] payload;
+        try
+        {
+            payload = await IpcProtocol.ReadFrameAsync(pipe, cancellationToken).ConfigureAwait(false);
+        }
+        catch (InvalidDataException)
+        {
+            // The frame has no trustworthy request identifier. Close only this connection.
+            return;
+        }
+
         var request = IpcJson.ParseRequest(payload);
         var response = IsValid(request)
             ? await DispatchAsync(request!, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false)
@@ -196,11 +206,9 @@ public sealed partial class IpcServer
     /// <summary>Checks the client against the current process session.</summary>
     /// <param name="pipe">The connected pipe.</param>
     /// <returns>Whether the client belongs to the current session.</returns>
-    private static bool IsClientInCurrentSession(SafePipeHandle pipe)
-    {
-        using var process = Process.GetCurrentProcess();
-        return IsClientInSession(pipe, process.SessionId);
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsClientInCurrentSession(SafePipeHandle pipe) =>
+        IsClientInSession(pipe, Endpoint.ProcessSessionId);
 
     /// <summary>Validates envelope limits before handing off commands.</summary>
     /// <param name="request">The request.</param>
@@ -267,7 +275,11 @@ public sealed partial class IpcServer
     /// <returns>The callback response.</returns>
     private async Task<IpcResponse> DispatchAsync(IpcRequest request, CancellationToken cancellationToken)
     {
-        await CallbackSlots.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (!await CallbackSlots.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+        {
+            return new(request.RequestId, "error", Error: new("busy", "All command handlers are occupied."));
+        }
+
         try
         {
             return await _handler(request, cancellationToken).ConfigureAwait(false);

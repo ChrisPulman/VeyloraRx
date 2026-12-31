@@ -12,6 +12,10 @@ The `files` topic opens the compact launcher panel. Its only accepted argument i
 
 The `folder` topic accepts exactly one ID of up to 32 lowercase ASCII letters or hyphens. The host checks the [Explorer destinations](../../docs/Windows-access.md#explorer-destinations) before dispatch. Unknown IDs, paths and raw URIs cannot reach Explorer. Success returns `handed_off` and the ID. Windows owns display of the result. The `quit` and `stop` replies also use `handed_off` because shutdown follows delivery.
 
+An invalid frame length closes only that connection. A partial frame consumes the same five-second deadline as a complete request. The server checks the Windows session of every connected client against the fixed process session. The current user and logon identifier are resolved separately when naming the endpoint.
+
+If all eight handlers remain occupied after a timeout, the listener returns a correlated `busy` error immediately. Each slot becomes available when its handler returns.
+
 The desktop retains at most eight commands waiting for the UI thread. A request that expires while waiting keeps its place until the UI consumes the callback and skips execution. Once execution starts, a client timeout can leave the outcome unknown. Check the resulting state before retrying. A full or stopped queue returns an error with code `busy` and the request ID. Shutdown releases queued arguments and wakes callers. For emergency recovery, `VeyloraRx.exe --restore` remains independent of this queue.
 
 The optional delivery callback is invoked only after the response has been written and the client closes its pipe end. Extra client bytes, a timeout or a failed write do not trigger that callback. This supports orderly shutdown after replying without treating a queued write as completed delivery.
