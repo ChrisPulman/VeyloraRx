@@ -46,6 +46,7 @@ public static partial class ExplorerFiles
     /// <param name="destinationDirectory">The existing destination directory.</param>
     /// <param name="token">Cancellation for the native transfer.</param>
     /// <exception cref="IOException">The destination is inside the source tree.</exception>
+    /// <exception cref="Win32Exception">The destination exists or Windows rejected the copy or publication.</exception>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static void Copy(string source, string destinationDirectory, CancellationToken token) =>
         CopyTracked(source, destinationDirectory, new(token));
@@ -100,6 +101,7 @@ public static partial class ExplorerFiles
     /// <param name="destinationDirectory">Existing destination folder.</param>
     /// <param name="meter">Shared progress and cancellation.</param>
     /// <exception cref="IOException">The destination is inside the source tree.</exception>
+    /// <exception cref="Win32Exception">The destination exists or Windows rejected the copy or publication.</exception>
     internal static void CopyTracked(string source, string destinationDirectory, TransferMeter meter)
     {
         var token = meter.Token;
@@ -107,29 +109,60 @@ public static partial class ExplorerFiles
         var sourcePath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
         var destination = Destination(sourcePath, destinationDirectory);
         var attributes = File.GetAttributes(sourcePath);
-        var state = GCHandle.Alloc(meter);
-        try
+        var directory = (attributes & FileAttributes.Directory) != 0;
+        var parent = Path.GetDirectoryName(destination)!;
+        if (directory)
         {
-            if ((attributes & FileAttributes.Directory) == 0)
-            {
-                CopyLeaf(sourcePath, destination, state, token);
-                return;
-            }
-
             CheckEntry(attributes, sourcePath);
-            var root = ResolveDirectory(sourcePath);
-            var parent = ResolveDirectory(Path.GetDirectoryName(destination)!);
-            if (parent.Equals(root, StringComparison.OrdinalIgnoreCase) || parent.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            sourcePath = ResolveDirectory(sourcePath);
+            parent = ResolveDirectory(parent);
+            if (parent.Equals(sourcePath, StringComparison.OrdinalIgnoreCase) || parent.StartsWith(sourcePath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             {
                 throw new IOException("Choose a destination outside the source folder.");
             }
 
-            CopyBranch(root, Path.Join(parent, Path.GetFileName(sourcePath)), MaximumDepth, state, token);
+            destination = Path.Join(parent, Path.GetFileName(destination));
+        }
+
+        if (Path.Exists(destination))
+        {
+            const int AlreadyExists = 183;
+            throw new Win32Exception(AlreadyExists);
+        }
+
+        var staging = Path.Join(parent, meter.CopyName ?? NewCopyName());
+        var state = GCHandle.Alloc(meter);
+        try
+        {
+            if (directory)
+            {
+                CopyBranch(sourcePath, staging, MaximumDepth, state, token);
+            }
+            else
+            {
+                CopyLeaf(sourcePath, staging, state, token);
+            }
+
+            PublishCopy(staging, destination, token);
         }
         finally
         {
             state.Free();
         }
+    }
+
+    /// <summary>Creates a fixed-length sibling name independent of source component length.</summary>
+    /// <returns>A new name reserved by the native copy or directory creation.</returns>
+    internal static string NewCopyName() => $".VeyloraRx-{Guid.NewGuid():N}.partial";
+
+    /// <summary>Publishes one completed root without replacing a destination created during the transfer.</summary>
+    /// <param name="staging">Exclusive sibling containing the completed file or tree.</param>
+    /// <param name="destination">Final name in the same directory.</param>
+    /// <param name="token">Cancellation checked before entering the rename.</param>
+    internal static void PublishCopy(string staging, string destination, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        Complete(MoveFileExW(staging, destination, 0), token);
     }
 
     /// <summary>Rejects link traversal and implicit downloads inside a recursive copy.</summary>

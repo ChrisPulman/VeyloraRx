@@ -45,7 +45,7 @@ internal sealed partial class Desktop
             _ => "Copying",
         };
         _transferTotal = total;
-        _meter = new(token, Bar);
+        _meter = new(token, Bar) { CopyName = command == "copy" ? ExplorerFiles.NewCopyName() : null };
         UpdateProgress();
         return _meter;
     }

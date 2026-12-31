@@ -95,6 +95,9 @@ internal sealed partial class Desktop
     /// <summary>Prevents applying a new query to a row from the previous view.</summary>
     private bool _folderPending;
 
+    /// <summary>One shared predicate for worker-side copy staging checks.</summary>
+    private Predicate<string>? _omitCopy;
+
     /// <summary>Active compact search across drives.</summary>
     private bool _driveFilter;
 
@@ -183,6 +186,17 @@ internal sealed partial class Desktop
         State.Select(0);
         RequestFiles(reload);
         Refresh();
+    }
+
+    /// <summary>Attaches the same staging check to compact and standalone folder workers.</summary>
+    /// <param name="publish">Snapshot delivery on the owning desktop.</param>
+    /// <returns>A configured worker ready for startup.</returns>
+    internal FolderFeed OpenFeed(Action<long, FolderView> publish)
+    {
+        var feed = CreateFeed(publish);
+        var omit = _omitCopy ??= name => name == Volatile.Read(ref _meter)?.CopyName;
+        feed.Read = (path, order, hidden, limit, token) => FolderSnapshot.Read(path, order, hidden, limit, omit, token);
+        return feed;
     }
 
     /// <summary>Applies only the active request on the window thread.</summary>
@@ -499,7 +513,7 @@ internal sealed partial class Desktop
         ListWindow = _virtualList;
         _folderLifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         var token = _folderLifetime.Token;
-        var feed = CreateFeed((revision, view) => Enqueue(() => PublishFiles(revision, view, token)));
+        var feed = OpenFeed((revision, view) => Enqueue(() => PublishFiles(revision, view, token)));
         _feed = feed;
         RefreshLocations();
         _ = Task.Run(() => feed.RunAsync(token), token);

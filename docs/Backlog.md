@@ -148,6 +148,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F17, F28. Show [shared copy, move and ZIP progress](Files.md#transfer-progress-and-cancellation) across Explorer windows and compact Files. Add cancellation from any window, bound worker notifications and test native byte counts, stalled delivery, cancellation and late messages.
 - [x] F17. Select files only, folders only or the same type from both folder context menus. Limit each operation to the filtered view and use native ranges for contiguous groups.
 - [x] F17. Add a two-line [Content view](Files.md) to standalone windows. Keep sortable columns and status icons, scale application icons and show the path below the name.
+- [x] F17. Add [copy recovery](Files.md#copy-recovery) for files and folders. Preserve competing destinations, retry unfinished items and verify interruption with a Native AOT process probe.
 - [ ] F17. Add outbound dragging and expand drop effects, Recycle Bin support, shell context menus, thumbnails, cloud activity and additional views. Keep the Windows Explorer button available.
 - [x] F17, F28. [Compact filtered folder rows](Native-AOT-evidence.md#filtered-folder-rows) and allocate display caches on first use. Verify the same logical indexes in both sort directions.
 - [x] F17, F28. [Share metadata across sort directions](Native-AOT-evidence.md#folder-sort-direction) and preserve a cold directory read across sort or filter changes. Provide both directions in compact Files.

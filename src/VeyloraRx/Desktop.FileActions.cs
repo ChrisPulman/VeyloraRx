@@ -262,7 +262,7 @@ internal sealed partial class Desktop
 
         if (command == "copy")
         {
-            message = $"{message} Check {destination} for completed items.";
+            message = $"{message} Check {destination} for completed items and .VeyloraRx-*.partial copies.";
         }
 
         return sources.Length > 1 ? $"{completed} of {sources.Length} completed   ·   {Path.GetFileName(sources[completed])}   ·   {message}" : message;
@@ -310,7 +310,7 @@ internal sealed partial class Desktop
             message = DescribeFailure(message, command, sources, destination, completed);
         }
 
-        Enqueue(() => FinishFileOperation(sources, command == "move" ? completed : 0, message, rename));
+        Enqueue(() => FinishFileOperation(sources, command, completed, message, rename));
     }
 
     /// <summary>Executes a single non-archive item from a transfer batch.</summary>
@@ -769,19 +769,31 @@ internal sealed partial class Desktop
         FileOperation = Task.Run(() => RunTransfer(command, source, destination, name, meter), CancellationToken.None);
     }
 
+    /// <summary>Skips completed roots on the next paste without touching a newer or imported selection.</summary>
+    /// <param name="sources">Frozen worker selection.</param>
+    /// <param name="completed">Number of published items.</param>
+    private void ConsumeTransfer(string[] sources, int completed)
+    {
+        if (completed > 0 && ReferenceEquals(sources, _transfer))
+        {
+            _transfer = sources[completed..];
+        }
+    }
+
     /// <summary>Signals an immediate re-read and communicates failures without blocking the UI.</summary>
     /// <param name="sources">Transfer snapshot at submission.</param>
-    /// <param name="moved">Number of completed moves.</param>
+    /// <param name="command">Operation that finished.</param>
+    /// <param name="completed">Number of fully published roots.</param>
     /// <param name="message">Failure reason, if any.</param>
     /// <param name="rename">Confirmed rename paths, if any.</param>
-    private void FinishFileOperation(string[] sources, int moved, string? message, (string Source, string? Name) rename)
+    private void FinishFileOperation(string[] sources, string command, int completed, string? message, (string Source, string? Name) rename)
     {
         _operation?.Dispose();
         _operation = null;
         EndProgress();
-        if (moved > 0 && ReferenceEquals(sources, _transfer))
+        if (command == "move" || (command == "copy" && message is not null))
         {
-            _transfer = sources[moved..];
+            ConsumeTransfer(sources, completed);
         }
 
         if (message is not null)

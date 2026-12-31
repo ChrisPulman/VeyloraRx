@@ -16,7 +16,8 @@ public class FolderSnapshotTests
     public async Task ReadsMetadataAndImmediateChildren()
     {
         using var folder = new TestDirectory();
-        var directory = Path.Combine(folder.Path, "z.folder");
+        const string Skipped = "z.folder";
+        var directory = Path.Combine(folder.Path, Skipped);
         _ = Directory.CreateDirectory(directory);
         await File.WriteAllTextAsync(Path.Combine(directory, "nested.txt"), "not included");
         var file = Path.Combine(folder.Path, "a.txt");
@@ -27,6 +28,10 @@ public class FolderSnapshotTests
         var attributes = File.GetAttributes(file);
         await using var locked = new FileStream(file, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
         var snapshot = FolderSnapshot.Read(Path.Combine(folder.Path, "."), FolderOrder.Name, CancellationToken.None);
+        var visible = FolderSnapshot.Read(folder.Path, FolderOrder.Name, true, 1, static name => name == Skipped, CancellationToken.None);
+        await Assert.That(visible.Count).IsEqualTo(1);
+        await Assert.That(visible.Truncated).IsFalse();
+        await Assert.That(visible[0].Name).IsEqualTo(Path.GetFileName(file));
         await Assert.That(snapshot.Directory).IsEqualTo(folder.Path);
         await Assert.That(snapshot.Order).IsEqualTo(FolderOrder.Name);
         const int expectedEntries = 2;

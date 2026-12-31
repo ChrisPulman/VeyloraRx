@@ -84,12 +84,15 @@ public sealed partial class DesktopTests
         await Assert.That(trace).IsEqualTo("True|True|True|True|True|True|True|True");
     }
 
-    /// <summary>Verifies partial move recovery without overwriting an existing file.</summary>
+    /// <summary>Retries only unfinished roots without overwriting a conflicting file.</summary>
+    /// <param name="move">Whether to cut instead of copying.</param>
     /// <returns>Assertion completion.</returns>
     [Test]
-    public async Task BatchConflict()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task BatchConflict(bool move)
     {
-        var trace = await SessionTrace(CheckBatchConflict);
+        var trace = await SessionTrace(() => CheckBatchConflict(move));
         await Assert.That(trace).IsEqualTo("True|True|True|True|True");
     }
 
@@ -670,9 +673,10 @@ public sealed partial class DesktopTests
         fixture.Complete();
     }
 
-    /// <summary>Checks Ctrl-style disjoint selections and a second destination after a partial move.</summary>
-    /// <returns>Results of moving two files with a collision on the second.</returns>
-    private static List<string> CheckBatchConflict()
+    /// <summary>Checks a second destination after a partial batch.</summary>
+    /// <param name="move">Whether to cut the selection.</param>
+    /// <returns>Results of transferring two files with a collision on the second.</returns>
+    private static List<string> CheckBatchConflict(bool move)
     {
         const int LastRow = 2;
         const int TotalRows = 3;
@@ -688,10 +692,10 @@ public sealed partial class DesktopTests
         SelectBrowserRow(first, 1);
         _ = SendMessage(GetDlgItem(first.Window, Desktop.FolderList), SetBrowserSelection, 1, LastRow);
         _ = SendMessage(first.Window, CommandMessage, 0x100CA, 0);
-        first.Activate(FilePart.Cut);
+        first.Activate(move ? FilePart.Cut : FilePart.Copy);
         second.Activate(FilePart.Paste);
         fixture.Complete();
-        var trace = new List<string> { (!File.Exists(fixture.File) && File.Exists(source)).ToString() };
+        var trace = new List<string> { (File.Exists(fixture.File) != move && File.Exists(source) && File.Exists(Path.Join(fixture.Child, Path.GetFileName(fixture.File)))).ToString() };
         trace.Add((File.ReadAllText(conflict) == RenamedFileName).ToString());
         trace.Add((fixture.Model.Alerts.Count == 1).ToString());
         var retry = Directory.CreateDirectory(Path.Combine(fixture.Child, CreatedFolderName)).FullName;
@@ -699,7 +703,7 @@ public sealed partial class DesktopTests
         WaitBrowser(fixture, third, 0);
         third.Activate(FilePart.Paste);
         fixture.Complete();
-        trace.Add((!File.Exists(source) && File.Exists(Path.Combine(retry, Path.GetFileName(source)))).ToString());
+        trace.Add((File.Exists(source) != move && File.Exists(Path.Combine(retry, Path.GetFileName(source))) && !File.Exists(Path.Join(retry, Path.GetFileName(fixture.File)))).ToString());
         trace.Add((fixture.Model.Alerts.Count == 1).ToString());
         return trace;
     }

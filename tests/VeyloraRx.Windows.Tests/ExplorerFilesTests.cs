@@ -108,8 +108,40 @@ public sealed class ExplorerFilesTests
 
             var target = root.CreateSubdirectory("destination");
             await Assert.That(() => ExplorerFiles.Copy(source.FullName, target.FullName, CancellationToken.None)).Throws<NotSupportedException>();
-            await Assert.That(Directory.Exists(Path.Combine(target.FullName, FolderName))).IsTrue();
+            await Assert.That(Directory.Exists(Path.Combine(target.FullName, FolderName))).IsFalse();
+            var partial = target.GetDirectories(".VeyloraRx-*.partial");
+            await Assert.That(partial.Length).IsEqualTo(1);
+            await Assert.That(Directory.Exists(Path.Join(partial[0].FullName, "d"))).IsTrue();
             await Assert.That(Directory.Exists(deepest.FullName)).IsTrue();
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    /// <summary>Cancellation and a competing final name leave staged data and the winner intact.</summary>
+    /// <param name="directory">Whether the staged root is a directory.</param>
+    /// <returns>Publication checks on synthetic paths.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task PublishWithoutReplacement(bool directory)
+    {
+        var root = Directory.CreateTempSubdirectory(DirectoryPrefix);
+        try
+        {
+            var staging = Path.Join(root.FullName, "copy.partial");
+            var target = Path.Join(root.FullName, "winner");
+            var stagedFile = directory ? Path.Join(Directory.CreateDirectory(staging).FullName, ItemName) : staging;
+            await File.WriteAllTextAsync(stagedFile, OriginalBytes);
+            await Assert.That(() => ExplorerFiles.PublishCopy(staging, target, new(true))).Throws<OperationCanceledException>();
+            await Assert.That(Path.Exists(target)).IsFalse();
+            var winner = directory ? Path.Join(Directory.CreateDirectory(target).FullName, ItemName) : target;
+            await File.WriteAllTextAsync(winner, PreservedBytes);
+            await Assert.That(() => ExplorerFiles.PublishCopy(staging, target, CancellationToken.None)).Throws<Win32Exception>();
+            await Assert.That(await File.ReadAllTextAsync(winner)).IsEqualTo(PreservedBytes);
+            await Assert.That(await File.ReadAllTextAsync(stagedFile)).IsEqualTo(OriginalBytes);
         }
         finally
         {
