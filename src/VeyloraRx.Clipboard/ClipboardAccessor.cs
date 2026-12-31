@@ -27,6 +27,9 @@ internal sealed partial class ClipboardAccessor
     /// <summary>The native operations.</summary>
     private readonly IClipboardNative _native;
 
+    /// <summary>Sequence of the most recent successful write by this accessor.</summary>
+    private uint _written;
+
     /// <summary>Initializes a new instance of the <see cref="ClipboardAccessor"/> class.</summary>
     /// <param name="native">Native operations.</param>
     internal ClipboardAccessor(IClipboardNative native) => _native = native;
@@ -91,12 +94,12 @@ internal sealed partial class ClipboardAccessor
 
         try
         {
-            if (monitor && (IsExcluded("ExcludeClipboardContentFromMonitorProcessing", false) || IsExcluded("CanIncludeInClipboardHistory", true)))
+            var handle = monitor ? ReadApprovedHandle() : _native.GetClipboardData(UnicodeFormat);
+            if (handle == 0)
             {
                 return null;
             }
 
-            var handle = _native.GetClipboardData(UnicodeFormat);
             var size = _native.GlobalSize(handle);
             if (size < CharacterBytes || size > MaximumBytes || size % CharacterBytes != 0)
             {
@@ -206,6 +209,7 @@ internal sealed partial class ClipboardAccessor
                 }
 
                 memory = 0;
+                _written = _native.Sequence;
                 return true;
             }
             finally
@@ -222,26 +226,43 @@ internal sealed partial class ClipboardAccessor
         }
     }
 
-    /// <summary>Checks a producer privacy format, failing closed on invalid data.</summary>
-    /// <param name="name">The registered format name.</param>
-    /// <param name="zeroExcludes">Whether a zero DWORD excludes retention.</param>
-    /// <returns>Whether retention is excluded.</returns>
-    private bool IsExcluded(string name, bool zeroExcludes)
+    /// <summary>Checks consent before requesting text and again after delayed rendering.</summary>
+    /// <returns>Approved Unicode data, or zero without copying rejected text.</returns>
+    private nint ReadApprovedHandle()
     {
-        var format = _native.RegisterClipboardFormat(name);
-        if (format == 0)
+        var sequence = _native.Sequence;
+        if (sequence == 0 || sequence == _written)
         {
-            return true;
+            return 0;
         }
 
+        var exclude = _native.RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
+        var ignore = _native.RegisterClipboardFormat("Clipboard Viewer Ignore");
+        var history = _native.RegisterClipboardFormat("CanIncludeInClipboardHistory");
+        if (exclude == 0 || ignore == 0 || history == 0 || PrivateFormats(exclude, ignore) || DeniesHistory(history))
+        {
+            return 0;
+        }
+
+        var data = _native.GetClipboardData(UnicodeFormat);
+        return DeniesHistory(history) || PrivateFormats(exclude, ignore) ? 0 : data;
+    }
+
+    /// <summary>Rejects monitoring opt-outs and accompanying text on file selections.</summary>
+    /// <param name="exclude">Monitor exclusion identifier.</param>
+    /// <param name="ignore">Viewer exclusion identifier.</param>
+    /// <returns>Whether the advertised formats forbid text retention.</returns>
+    private bool PrivateFormats(uint exclude, uint ignore) =>
+        _native.IsClipboardFormatAvailable(exclude) || _native.IsClipboardFormatAvailable(ignore) || _native.IsClipboardFormatAvailable(FileDrop);
+
+    /// <summary>Rejects any present history permission other than an explicit DWORD one.</summary>
+    /// <param name="format">Registered history permission.</param>
+    /// <returns>Whether retention is excluded.</returns>
+    private bool DeniesHistory(uint format)
+    {
         if (!_native.IsClipboardFormatAvailable(format))
         {
             return false;
-        }
-
-        if (!zeroExcludes)
-        {
-            return true;
         }
 
         var handle = _native.GetClipboardData(format);

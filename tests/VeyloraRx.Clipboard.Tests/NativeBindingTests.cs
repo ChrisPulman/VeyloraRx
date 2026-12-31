@@ -38,6 +38,7 @@ public sealed class NativeBindingTests
     public async Task NativeClipboardCallsUseInjectedAddresses()
     {
         var native = new WindowsClipboardNative(ResolveStub);
+        await Assert.That(native.Sequence).IsEqualTo(uint.MaxValue);
         await Assert.That(native.OpenClipboard(Owner)).IsTrue();
         await Assert.That(native.OpenClipboard(0)).IsFalse();
         await Assert.That(native.CloseClipboard()).IsTrue();
@@ -93,7 +94,15 @@ public sealed class NativeBindingTests
         {
             await Assert.That(ClipboardText.ReadText(0)).IsEqualTo(FacadeText);
             await Assert.That(ClipboardText.ReadForHistory(0)).IsEqualTo(FacadeText);
-            await Assert.That(ClipboardText.WriteText(Owner, "safe fake write")).IsTrue();
+            const string Written = "safe fake write";
+            native.Sequence = uint.MaxValue;
+            await Assert.That(ClipboardText.WriteText(Owner, Written)).IsTrue();
+            await Assert.That(ClipboardText.ReadForHistory(0)).IsNull();
+            await Assert.That(ClipboardText.ReadText(0)).IsEqualTo(Written);
+            native.Sequence = 0;
+            await Assert.That(ClipboardText.ReadForHistory(0)).IsNull();
+            native.Sequence = 1;
+            await Assert.That(ClipboardText.ReadForHistory(0)).IsEqualTo(Written);
         }
         finally
         {
@@ -106,6 +115,7 @@ public sealed class NativeBindingTests
     /// <returns>The unmanaged address.</returns>
     private static unsafe nint ResolveStub(string name) => name switch
     {
+        "GetClipboardSequenceNumber" => (nint)(delegate* unmanaged[Stdcall]<uint>)&Sequence,
         "OpenClipboard" => (nint)(delegate* unmanaged[Stdcall]<nint, int>)&Open,
         "CloseClipboard" or "EmptyClipboard" => (nint)(delegate* unmanaged[Stdcall]<int>)&Success,
         "GetClipboardData" => (nint)(delegate* unmanaged[Stdcall]<uint, nint>)&Get,
@@ -120,6 +130,12 @@ public sealed class NativeBindingTests
     /// <returns>Whether the simulated owner was passed.</returns>
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
     private static int Open(nint owner) => owner == Owner ? 1 : 0;
+
+    /// <summary>Simulates a full-width revision.</summary>
+    /// <returns>Maximum unsigned sequence.</returns>
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static uint Sequence() => uint.MaxValue;
 
     /// <summary>Returns native success.</summary>
     /// <returns>The success DWORD.</returns>

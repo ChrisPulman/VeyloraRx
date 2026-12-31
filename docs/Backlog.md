@@ -165,7 +165,9 @@ Checked items describe implemented changes. Unchecked items still require develo
 
 - [ ] F09–F13: add direct supported device providers only where observed state, availability, cancellation and failures can be reported correctly. Preserve current Windows Settings/media handoffs.
 - [ ] F14–F15: implement consent-based notification mirroring and island prioritization; preserve original notification actions, lock redaction and independent privacy indicators.
-- [ ] F16: qualify text clipboard privacy flags and lock behaviour. Design image support, encryption, retention and safe paste as distinct features before enabling persistent history.
+- [x] F16. [Reject stale clipboard reads](Clipboard-privacy.md) after clearing or a session transition. Confirm unlock, check producer opt-outs before and after rendering, skip file selections and self-writes, and test with simulated data.
+- [x] F16. [Design separate opt-ins](Clipboard-privacy.md#future-features) for image support, encrypted persistence, retention and safe paste.
+- [ ] F16. Qualify privacy flags, self-write sequence timing, slow producers and actual lock, disconnect and reconnect behavior in isolated Windows sessions. Keep persistence disabled until the remaining safeguards are implemented and tested.
 - [ ] F17: qualify file reference lifetime and native snipping; implement OLE virtual drops, annotations and picker only with bounded data and cleanup.
 - [x] F18. Select and persist [Windows time zones](../README.md#appointment-time-zones) per appointment, resolve relative dates in the selected zone and handle skipped and repeated times.
 - [x] F18. Add a [searchable time-zone picker and day agenda](../README.md#calendar-and-appointment-picker) with keyboard and mouse navigation, month boundaries, explicit completion state and Windows date settings.

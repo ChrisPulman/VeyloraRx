@@ -18,6 +18,9 @@ internal sealed unsafe class WindowsClipboardNative : IClipboardNative
     /// <summary>The process-lifetime Kernel32 module.</summary>
     private static readonly nint Kernel32 = NativeLibrary.Load("kernel32.dll", typeof(WindowsClipboardNative).Assembly, DllImportSearchPath.System32);
 
+    /// <summary>The bound clipboard sequence query.</summary>
+    private readonly delegate* unmanaged[Stdcall]<uint> _sequence;
+
     /// <summary>The bound OpenClipboard export.</summary>
     private readonly delegate* unmanaged[Stdcall]<nint, int> _openClipboard;
 
@@ -64,6 +67,7 @@ internal sealed unsafe class WindowsClipboardNative : IClipboardNative
     /// <param name="resolve">The native export resolver.</param>
     internal WindowsClipboardNative(Func<string, nint> resolve)
     {
+        _sequence = (delegate* unmanaged[Stdcall]<uint>)resolve("GetClipboardSequenceNumber");
         _openClipboard = (delegate* unmanaged[Stdcall]<nint, int>)resolve("OpenClipboard");
         _closeClipboard = (delegate* unmanaged[Stdcall]<int>)resolve("CloseClipboard");
         _emptyClipboard = (delegate* unmanaged[Stdcall]<int>)resolve("EmptyClipboard");
@@ -77,6 +81,9 @@ internal sealed unsafe class WindowsClipboardNative : IClipboardNative
         _globalUnlock = (delegate* unmanaged[Stdcall]<nint, int>)resolve("GlobalUnlock");
         _globalSize = (delegate* unmanaged[Stdcall]<nint, nuint>)resolve("GlobalSize");
     }
+
+    /// <inheritdoc/>
+    public uint Sequence => _sequence();
 
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

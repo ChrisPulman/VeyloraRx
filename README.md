@@ -113,7 +113,7 @@ If a plan change cannot be saved, VeyloraRx keeps the previous plan. An expired 
   <img src="docs/Performance.png" width="49%" alt="Performance with CPU and memory charts and battery status">
 </p>
 
-Opt-in clipboard history keeps eligible text in memory. Capture requires Windows session monitoring and an unlocked session. Session changes clear the history, current query and displayed results. Locking during takeover releases Windows controls. Use **Resume VeyloraRx** after unlocking.
+Opt-in [clipboard history](docs/Clipboard-privacy.md) keeps eligible text in memory and skips file selections, producer exclusions and the shell’s own clipboard writes. Capture requires Windows session monitoring and an unlocked session. Session changes clear the history, current query and displayed results. Locking during takeover releases Windows controls. Use **Resume VeyloraRx** after unlocking.
 
 If settings cannot be loaded, VeyloraRx tries the backup, then defaults, with takeover disabled. It preserves the original file. When the file changes externally, a local edit offers cancellation, reload or an explicit overwrite. A damaged plans file is preserved in a separate recovery copy. An unreadable shelf is protected against writes.
 
