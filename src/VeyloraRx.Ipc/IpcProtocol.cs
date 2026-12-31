@@ -22,7 +22,7 @@ public static class IpcProtocol
     /// <param name="response">The safe response.</param>
     /// <returns>The JSON envelope.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static string FormatResponse(IpcResponse response) => Encoding.UTF8.GetString(IpcJson.SerializeResponse(response));
+    public static string FormatResponse(IpcResponse response) => Encoding.UTF8.GetString(IpcJson.SerializeResponse(response).Span);
 
     /// <summary>Performs the bounded protocol operation.</summary>
     /// <param name="stream">The stream.</param>
@@ -54,9 +54,9 @@ public static class IpcProtocol
     /// <exception cref="ArgumentNullException">The operation failed with ArgumentNullException.</exception>
     /// <exception cref="InvalidOperationException">The operation failed with InvalidOperationException.</exception>
     /// <exception cref="InvalidDataException">The operation failed with InvalidDataException.</exception>
-    internal static async ValueTask WriteFrameAsync(Stream stream, byte[] payload, CancellationToken cancellationToken)
+    internal static async ValueTask WriteFrameAsync(Stream stream, ReadOnlyMemory<byte> payload, CancellationToken cancellationToken)
     {
-        if (payload.Length <= 0 || payload.Length > MaximumFrameLength)
+        if (payload.IsEmpty || payload.Length > MaximumFrameLength)
         {
             throw new InvalidDataException("Invalid frame length.");
         }

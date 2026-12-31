@@ -10,6 +10,9 @@ namespace VeyloraRx.Ipc.Tests;
 /// <summary>Checks the entire closed JSON schema and AOT-safe wire representation.</summary>
 public sealed class JsonTests
 {
+    /// <summary>Failure status on the wire.</summary>
+    private const string ErrorStatus = "error";
+
     /// <summary>Retains all request and reply fields including Unicode and revisions.</summary>
     /// <returns>The verification task.</returns>
     [Test]
@@ -24,10 +27,58 @@ public sealed class JsonTests
         await Assert.That(parsed.Version).IsEqualTo(request.Version);
         await Assert.That(parsed.ExpectedRevision).IsEqualTo(Revision);
         await Assert.That(parsed.Arguments.AsSpan().SequenceEqual(request.Arguments)).IsTrue();
-        var response = new IpcResponse(Identifier, "error", Revision, "safe display", new("stable", "safe explanation"));
+        var response = new IpcResponse(Identifier, ErrorStatus, Revision, "safe display", new("stable", "safe explanation"));
         var reply = IpcClient.ReadResponse(IpcJson.SerializeResponse(response), Identifier);
         await Assert.That(reply).IsEqualTo(response);
         await Assert.That(IpcProtocol.FormatResponse(response)).Contains("safe explanation");
+    }
+
+    /// <summary>Checks that replacing a failed request and reply leaves no stale wire fields.</summary>
+    /// <returns>The verification task.</returns>
+    [Test]
+    public async Task ReplacesFailureWithFreshExchange()
+    {
+        var prior = new IpcRequest(0, "old", "search", ["previous"], 1);
+        var request = prior with { Version = 1, RequestId = "new", Command = "status", Arguments = [], ExpectedRevision = null };
+        var sent = IpcJson.ParseRequest(IpcJson.SerializeRequest(request))!;
+        await Assert.That(sent.Version).IsEqualTo(1);
+        await Assert.That(sent.Command).IsEqualTo("status");
+        await Assert.That(sent.Arguments.Length).IsEqualTo(0);
+        await Assert.That(sent.ExpectedRevision).IsNull();
+        var failure = new IpcResponse(prior.RequestId, ErrorStatus, 1, "old", new("failed", "Failure"));
+        var success = failure with { RequestId = sent.RequestId, Status = "ok", Revision = 0, Result = "ready", Error = null };
+        var received = IpcClient.ReadResponse(IpcJson.SerializeResponse(success), request.RequestId);
+        await Assert.That(received).IsEqualTo(new("new", "ok", Result: "ready"));
+        await Assert.That(failure.Error!.Message).IsEqualTo("Failure");
+    }
+
+    /// <summary>Rejects ambiguous status or error fields after correlation.</summary>
+    /// <returns>The verification task.</returns>
+    [Test]
+    public async Task RejectsInvalidResponses()
+    {
+        const string Id = "reply";
+        var error = new IpcError("failed", "Invalid argument");
+        IpcResponse[] invalid =
+        [
+            new(Id, null!),
+            new(Id, "unknown"),
+            new(Id, "ok", Error: error),
+            new(Id, ErrorStatus),
+            new(Id, ErrorStatus, Error: error with { Code = " " }),
+            new(Id, ErrorStatus, Error: error with { Message = null! }),
+        ];
+        foreach (var response in invalid)
+        {
+            var bytes = IpcJson.SerializeResponse(response);
+            await Assert.That(() => IpcClient.ReadResponse(bytes, Id)).Throws<InvalidDataException>();
+        }
+
+        foreach (var status in new[] { "ok", "pending", "handed_off" })
+        {
+            var response = new IpcResponse(Id, status);
+            await Assert.That(IpcClient.ReadResponse(IpcJson.SerializeResponse(response), Id)).IsEqualTo(response);
+        }
     }
 
     /// <summary>Applies defaults for absent and explicitly nullable fields.</summary>

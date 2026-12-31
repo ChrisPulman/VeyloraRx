@@ -166,6 +166,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F24. Bound pending desktop commands to eight even after pipe timeouts. Reject overflow, release pending requests at shutdown and [verify the queue in Release and Native AOT](Verification.md#command-queue-verification).
 - [x] F24. Verify stalled desktop commands, expiration during dispatch and shutdown on a private desktop. Repeat full coverage with the scanned local ReactiveDB build.
 - [x] F24. [Test command deadlines on real local pipes](Verification.md#named-pipe-deadlines-and-recovery). Keep the listener running after invalid lengths, incomplete frames and eight expired callbacks. Verify client cancellation on a missing reply.
+- [x] F24. [Keep command listeners available](../src/VeyloraRx.Ipc/README.md) after oversized replies. Reject inconsistent status and error fields, report CLI protocol failures without retries and reuse the written JSON buffer.
 - [ ] F24: exercise persistent command variants and remaining rejection cases on published builds, check remaining Windows handoffs and qualify local transport security and deadlines.
 
 ## Controls and optional tools

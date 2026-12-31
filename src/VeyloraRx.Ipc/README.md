@@ -18,6 +18,10 @@ If all eight handlers remain occupied after a timeout, the listener returns a co
 
 The desktop retains at most eight commands waiting for the UI thread. A request that expires while waiting keeps its place until the UI consumes the callback and skips execution. Once execution starts, a client timeout can leave the outcome unknown. Check the resulting state before retrying. A full or stopped queue returns an error with code `busy` and the request ID. Shutdown releases queued arguments and wakes callers. For emergency recovery, `VeyloraRx.exe --restore` remains independent of this queue.
 
+The client accepts only the four documented statuses. An `error` requires a code and message, and successful replies cannot carry error details. The CLI returns exit code 1 and `protocol_error` for malformed, mismatched or truncated replies. Check the resulting state before repeating an action.
+
+When the serialized result exceeds 65,536 bytes, the server sends a correlated `response_too_large` error. Only that error reaches the delivery callback. If a rejected request has an overlong identifier and even its rejection exceeds the limit, the server closes the connection without reporting delivery. Other connections remain available. Both writers pass the JSON buffer directly to the framing code.
+
 The optional delivery callback is invoked only after the response has been written and the client closes its pipe end. Extra client bytes, a timeout or a failed write do not trigger that callback. This supports orderly shutdown after replying without treating a queued write as completed delivery.
 
 `VeyloraRxCtl help` and `version` work locally; `--json` emits one envelope. Recognized topics are forwarded to the host. Host composition supplies topic support, destructive-action confirmation, offline settings handling, launch handling, pagination and pending-operation IDs. Unsupported topics must return an explicit error. PATH and profile changes are never performed automatically.

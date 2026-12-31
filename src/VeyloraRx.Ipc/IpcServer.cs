@@ -20,8 +20,14 @@ public sealed partial class IpcServer
     /// <summary>Maximum simultaneous connections.</summary>
     internal const int ClientLimit = 8;
 
+    /// <summary>Unsuccessful command reply.</summary>
+    private const string ErrorStatus = "error";
+
     /// <summary>Pipe buffer size.</summary>
     private const int BufferSize = 4_096;
+
+    /// <summary>Maximum identifier length guaranteed to fit in a failure reply.</summary>
+    private const int MaximumRequestId = 128;
 
     /// <summary>Transport timeout.</summary>
     private const int TransportTimeoutSeconds = 5;
@@ -157,10 +163,23 @@ public sealed partial class IpcServer
         }
 
         var request = IpcJson.ParseRequest(payload);
+        var id = request?.RequestId ?? string.Empty;
         var response = IsValid(request)
             ? await DispatchAsync(request!, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false)
-            : new IpcResponse(request?.RequestId ?? string.Empty, "error", Error: new IpcError("invalid_request", "Unsupported or invalid request."));
-        await IpcProtocol.WriteFrameAsync(pipe, IpcJson.SerializeResponse(response), cancellationToken).ConfigureAwait(false);
+            : new IpcResponse(id, ErrorStatus, Error: new IpcError("invalid_request", "Unsupported or invalid request."));
+        var encoded = IpcJson.SerializeResponse(response);
+        if (encoded.Length > IpcProtocol.MaximumFrameLength)
+        {
+            if (id.Length > MaximumRequestId)
+            {
+                return;
+            }
+
+            response = new(id, ErrorStatus, Error: new("response_too_large", "Reply exceeds the transport limit. Check the command outcome before retrying."));
+            encoded = IpcJson.SerializeResponse(response);
+        }
+
+        await IpcProtocol.WriteFrameAsync(pipe, encoded, cancellationToken).ConfigureAwait(false);
 
         // DisconnectNamedPipe discards unread bytes. Wait for the one-request client
         // to close its end after reading the response, bounded by the original deadline.
@@ -215,7 +234,6 @@ public sealed partial class IpcServer
     /// <returns>The operation result.</returns>
     private static bool IsValid(IpcRequest? request)
     {
-        const int MaximumRequestId = 128;
         const int MaximumCommand = 64;
         const int MaximumArguments = 128;
         const int MaximumArgumentLength = 8_192;
@@ -277,7 +295,7 @@ public sealed partial class IpcServer
     {
         if (!await CallbackSlots.WaitAsync(0, cancellationToken).ConfigureAwait(false))
         {
-            return new(request.RequestId, "error", Error: new("busy", "All command handlers are occupied."));
+            return new(request.RequestId, ErrorStatus, Error: new("busy", "All command handlers are occupied."));
         }
 
         try
