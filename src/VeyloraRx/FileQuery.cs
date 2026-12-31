@@ -1,0 +1,318 @@
+// Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
+// Chris Pulman and contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+
+using System.Globalization;
+using System.Runtime.InteropServices;
+using VeyloraRx.Shelf;
+
+namespace VeyloraRx;
+
+/// <summary>Combines explicit filename, metadata and literal text conditions.</summary>
+internal sealed class FileQuery
+{
+    /// <summary>Literal content operator.</summary>
+    private const string Content = "content";
+
+    /// <summary>Modification time operator.</summary>
+    private const string Modified = "modified";
+
+    /// <summary>Parsed conditions, evaluated in inexpensive-first order.</summary>
+    private readonly (string Kind, string Value)[] _conditions;
+
+    /// <summary>All required literals in a single streaming search.</summary>
+    private readonly List<string>? _literals;
+
+    /// <summary>Comparison operands parsed once for the entire search.</summary>
+    private readonly List<(string Kind, string Operator, long Expected)> _comparisons = [];
+
+    /// <summary>Initializes a new instance of the <see cref="FileQuery"/> class.</summary>
+    /// <param name="conditions">Parsed conditions.</param>
+    private FileQuery((string Kind, string Value)[] conditions)
+    {
+        _conditions = conditions;
+        Name = string.Empty;
+        foreach (var condition in conditions)
+        {
+            if (condition.Kind is "size" or Modified)
+            {
+                Compile(condition.Kind, condition.Value);
+                continue;
+            }
+
+            if (condition.Kind == Content)
+            {
+                (_literals ??= []).Add(condition.Value);
+                continue;
+            }
+
+            var literal = condition.Kind == "ext" ? $".{condition.Value.TrimStart('.')}" : condition.Value;
+            if (condition.Kind is "name" or "ext" && literal.Length > Name.Length)
+            {
+                Name = literal;
+            }
+        }
+    }
+
+    /// <summary>Gets the most selective literal filename prefilter.</summary>
+    internal string Name { get; }
+
+    /// <summary>Gets a value indicating whether matching requires content reads.</summary>
+    internal bool ReadsContent => _literals is not null;
+
+    /// <summary>Parses explicit operators while retaining ordinary filename terms.</summary>
+    /// <param name="query">Search expression.</param>
+    /// <returns>Conditions or null for an ordinary filename search.</returns>
+    internal static FileQuery? Parse(string query)
+    {
+        if (!query.Contains(':'))
+        {
+            return null;
+        }
+
+        var conditions = new List<(string Kind, string Value)>();
+        var explicitQuery = false;
+        var start = 0;
+        while (start < query.Length)
+        {
+            if (char.IsWhiteSpace(query[start]))
+            {
+                start++;
+                continue;
+            }
+
+            var end = TokenEnd(query, start);
+            var word = query[start..end];
+            var separator = word.IndexOf(':');
+            var kind = separator < 0 ? string.Empty : word[..separator].ToLowerInvariant();
+            if (Recognized(kind))
+            {
+                explicitQuery = true;
+                conditions.Add((kind, word[(separator + 1)..].Trim('"')));
+            }
+            else
+            {
+                conditions.Add(("name", word.Trim('"')));
+            }
+
+            start = end;
+        }
+
+        return explicitQuery ? new([.. conditions]) : null;
+    }
+
+    /// <summary>Applies cheap path predicates before metadata and content reads.</summary>
+    /// <param name="path">Candidate file.</param>
+    /// <param name="token">Cancellation of the active search.</param>
+    /// <returns>Whether every condition matches.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal bool Matches(string path, CancellationToken token) => Matches(path, static () => false, token);
+
+    /// <summary>Applies conditions while observing a superseded launcher request.</summary>
+    /// <param name="path">Candidate file.</param>
+    /// <param name="obsolete">Whether a newer request has superseded this search.</param>
+    /// <param name="token">Cancellation of the active search.</param>
+    /// <returns>Whether every condition matches.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal bool Matches(string path, Func<bool> obsolete, CancellationToken token) => Matches(path, null, obsolete, token);
+
+    /// <summary>Uses the current folder snapshot when one is available.</summary>
+    /// <param name="path">Candidate path.</param>
+    /// <param name="entry">Metadata already obtained during folder enumeration.</param>
+    /// <param name="obsolete">Reports a superseding query.</param>
+    /// <param name="token">Query lifetime.</param>
+    /// <returns>Whether every condition is satisfied.</returns>
+    internal bool Matches(string path, FolderItem? entry, Func<bool> obsolete, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return MatchesPath(path) && MatchesData(path, entry, obsolete, token);
+    }
+
+    /// <summary>Tests packed path text before allocating a file system path.</summary>
+    /// <param name="path">The complete candidate path.</param>
+    /// <returns>Whether all literal path conditions match.</returns>
+    internal bool MatchesPath(ReadOnlySpan<char> path)
+    {
+        foreach (var condition in _conditions)
+        {
+            if (!Cheap(path, condition.Kind, condition.Value))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Checks metadata and text after the candidate passed its path predicates.</summary>
+    /// <param name="path">Candidate file.</param>
+    /// <param name="entry">Optional snapshot metadata.</param>
+    /// <param name="obsolete">Whether a newer search is pending.</param>
+    /// <param name="token">Search lifetime.</param>
+    /// <returns>Whether all remaining predicates match.</returns>
+    internal bool MatchesData(string path, FolderItem? entry, Func<bool> obsolete, CancellationToken token) =>
+        MetadataMatches(path, entry) && (!ReadsContent || TextFileSearch.ContainsAll(path, CollectionsMarshal.AsSpan(_literals), obsolete, token));
+
+    /// <summary>Finds the end of one quoted search term.</summary>
+    /// <param name="query">Expression.</param>
+    /// <param name="start">Term offset.</param>
+    /// <returns>The exclusive end.</returns>
+    private static int TokenEnd(string query, int start)
+    {
+        var end = start;
+        var quoted = false;
+        while (end < query.Length && (quoted || !char.IsWhiteSpace(query[end])))
+        {
+            if (query[end] == '"')
+            {
+                quoted = !quoted;
+            }
+
+            end++;
+        }
+
+        return end;
+    }
+
+    /// <summary>Recognizes supported operators.</summary>
+    /// <param name="kind">Operator name.</param>
+    /// <returns>Whether the operator is supported.</returns>
+    private static bool Recognized(string kind) => kind is "name" or "path" or "ext" or "size" or Modified or Content;
+
+    /// <summary>Matches a condition without opening the candidate.</summary>
+    /// <param name="path">Candidate path.</param>
+    /// <param name="kind">Operator.</param>
+    /// <param name="value">Literal value.</param>
+    /// <returns>Whether the path is eligible.</returns>
+    private static bool Cheap(ReadOnlySpan<char> path, string kind, string value) => kind switch
+    {
+        "name" => Path.GetFileName(path).Contains(value.AsSpan(), StringComparison.OrdinalIgnoreCase),
+        "path" => path.Contains(value, StringComparison.OrdinalIgnoreCase),
+        "ext" => Path.GetExtension(path).TrimStart('.').Equals(value.AsSpan().TrimStart('.'), StringComparison.OrdinalIgnoreCase),
+        _ => true,
+    };
+
+    /// <summary>Compares two numeric metadata values.</summary>
+    /// <param name="actual">Actual metadata.</param>
+    /// <param name="expected">Requested metadata.</param>
+    /// <param name="comparison">Operator.</param>
+    /// <returns>Whether the comparison holds.</returns>
+    private static bool Compare(long actual, long expected, ReadOnlySpan<char> comparison) => comparison switch
+        {
+            ">" => actual > expected,
+            ">=" => actual >= expected,
+            "<" => actual < expected,
+            "<=" => actual <= expected,
+            "" or "=" => actual == expected,
+            _ => false,
+        };
+
+    /// <summary>Decodes a metadata operand.</summary>
+    /// <param name="kind">Metadata kind.</param>
+    /// <param name="operand">Requested value.</param>
+    /// <param name="expected">Decoded value.</param>
+    /// <returns>Whether decoding succeeds.</returns>
+    private static bool Expected(string kind, ReadOnlySpan<char> operand, out long expected)
+    {
+        if (kind != Modified)
+        {
+            return Size(operand, out expected);
+        }
+
+        var valid = DateTime.TryParse(operand, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var date);
+        expected = date.Ticks;
+        return valid;
+    }
+
+    /// <summary>Reads a byte count with optional binary KB or MB units.</summary>
+    /// <param name="value">User supplied count.</param>
+    /// <param name="size">Byte count.</param>
+    /// <returns>Whether the input is valid.</returns>
+    private static bool Size(ReadOnlySpan<char> value, out long size)
+    {
+        const long Kilobyte = 1024;
+        const long Megabyte = Kilobyte * Kilobyte;
+        const int SuffixLength = 2;
+        var multiplier = 1L;
+        if (value.EndsWith("KB", StringComparison.OrdinalIgnoreCase))
+        {
+            multiplier = Kilobyte;
+            value = value[..^SuffixLength];
+        }
+        else if (value.EndsWith("MB", StringComparison.OrdinalIgnoreCase))
+        {
+            multiplier = Megabyte;
+            value = value[..^SuffixLength];
+        }
+
+        size = 0;
+        if (!long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var parsed) || parsed > long.MaxValue / multiplier)
+        {
+            return false;
+        }
+
+        size = parsed * multiplier;
+        return true;
+    }
+
+    /// <summary>Reads live metadata once for an indexed candidate that may have moved.</summary>
+    /// <param name="path">Candidate filename.</param>
+    /// <returns>The current file information, or null for inaccessible files.</returns>
+    private static FolderItem? Inspect(string path)
+    {
+        try
+        {
+            var information = new FileInfo(path);
+            return information.Exists
+                ? new FolderItem(string.Empty, false, information.Length, information.LastWriteTimeUtc.Ticks) { Attributes = information.Attributes }
+                : null;
+        }
+        catch (Exception error) when (DriveCatalog.Recoverable(error))
+        {
+            return null;
+        }
+    }
+
+    /// <summary>Separates the comparison and operand before scanning candidates.</summary>
+    /// <param name="kind">Size or last modification time.</param>
+    /// <param name="expression">Comparison and value.</param>
+    private void Compile(string kind, string expression)
+    {
+        var length = 0;
+        while (length < expression.Length && expression[length] is '<' or '>' or '=')
+        {
+            length++;
+        }
+
+        var valid = Expected(kind, expression.AsSpan(length), out var expected);
+        _comparisons.Add((kind, valid ? expression[..length] : "invalid", expected));
+    }
+
+    /// <summary>Uses available snapshot metadata or one live lookup for all predicates.</summary>
+    /// <param name="path">Candidate.</param>
+    /// <param name="entry">Optional folder metadata.</param>
+    /// <returns>Whether metadata matches.</returns>
+    private bool MetadataMatches(string path, FolderItem? entry)
+    {
+        if (_comparisons.Count == 0)
+        {
+            return true;
+        }
+
+        if ((entry ?? Inspect(path)) is not { } item || item.IsDirectory || (item.Attributes & (SyncState.Remote | FileAttributes.ReparsePoint)) != 0)
+        {
+            return false;
+        }
+
+        foreach (var comparison in _comparisons)
+        {
+            var actual = comparison.Kind == "size" ? item.Size : item.ModifiedTicks;
+            if (!Compare(actual, comparison.Expected, comparison.Operator))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+}

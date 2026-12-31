@@ -47,8 +47,69 @@ public sealed class ExplorerFilesTests
             await Assert.That(await File.ReadAllTextAsync(copy)).IsEqualTo(OriginalBytes);
             await Assert.That(await File.ReadAllTextAsync(source)).IsEqualTo("changed bytes");
             await Assert.That(() => ExplorerFiles.Copy(source, Path.Combine(root.FullName, "missing"), CancellationToken.None)).Throws<Win32Exception>();
-            await Assert.That(() => ExplorerFiles.Copy(target, root.FullName, CancellationToken.None)).Throws<NotSupportedException>();
+            await Assert.That(() => ExplorerFiles.Copy(target, root.FullName, CancellationToken.None)).Throws<Win32Exception>();
             await Assert.That(() => ExplorerFiles.Copy(Path.Combine(root.FullName, "absent.txt"), target, CancellationToken.None)).Throws<FileNotFoundException>();
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    /// <summary>Copies nested, hidden and empty entries while rejecting merges and recursive destinations.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task CopiesFolderTree()
+    {
+        var root = Directory.CreateTempSubdirectory(DirectoryPrefix);
+        try
+        {
+            var source = root.CreateSubdirectory(FolderName);
+            var child = source.CreateSubdirectory("nested");
+            var empty = child.CreateSubdirectory("empty");
+            var hidden = Path.Combine(child.FullName, ItemName);
+            await File.WriteAllTextAsync(hidden, OriginalBytes);
+            File.SetAttributes(hidden, FileAttributes.Hidden);
+            var target = root.CreateSubdirectory($"{FolderName}-other").FullName;
+            await Assert.That(() => ExplorerFiles.Copy(source.FullName, source.FullName, CancellationToken.None)).Throws<IOException>();
+            await Assert.That(() => ExplorerFiles.Copy(source.FullName, child.FullName, CancellationToken.None)).Throws<IOException>();
+            await Assert.That(Directory.Exists(Path.Join(child.FullName, FolderName))).IsFalse();
+            await Assert.That(() => ExplorerFiles.Copy(source.FullName, Path.Join(root.FullName, UnusedPath), CancellationToken.None)).Throws<Win32Exception>();
+            ExplorerFiles.Copy(source.FullName + Path.DirectorySeparatorChar, target, CancellationToken.None);
+            var copied = Path.Join(target, FolderName, child.Name);
+            await Assert.That(Directory.Exists(Path.Join(copied, empty.Name))).IsTrue();
+            await Assert.That(await File.ReadAllTextAsync(Path.Join(copied, ItemName))).IsEqualTo(OriginalBytes);
+            await Assert.That(() => ExplorerFiles.Copy(source.FullName, target, CancellationToken.None)).Throws<Win32Exception>();
+            await Assert.That(await File.ReadAllTextAsync(hidden)).IsEqualTo(OriginalBytes);
+            await Assert.That(() => ExplorerFiles.CheckEntry(FileAttributes.ReparsePoint, hidden)).Throws<NotSupportedException>();
+            await Assert.That(() => ExplorerFiles.CheckEntry(FileAttributes.Offline, hidden)).Throws<NotSupportedException>();
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    /// <summary>Stops at the supported depth without merging or removing existing entries.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task BoundsTreeDepth()
+    {
+        const int Depth = 128;
+        var root = Directory.CreateTempSubdirectory(DirectoryPrefix);
+        try
+        {
+            var source = root.CreateSubdirectory(FolderName);
+            var deepest = source;
+            for (var level = 0; level < Depth; level++)
+            {
+                deepest = deepest.CreateSubdirectory("d");
+            }
+
+            var target = root.CreateSubdirectory("destination");
+            await Assert.That(() => ExplorerFiles.Copy(source.FullName, target.FullName, CancellationToken.None)).Throws<NotSupportedException>();
+            await Assert.That(Directory.Exists(Path.Combine(target.FullName, FolderName))).IsTrue();
+            await Assert.That(Directory.Exists(deepest.FullName)).IsTrue();
         }
         finally
         {
@@ -136,6 +197,33 @@ public sealed class ExplorerFilesTests
         }
     }
 
+    /// <summary>Exercises native chunk accounting and ZIP input bytes without a progress pre-scan.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task ReportsTransferBytes()
+    {
+        const int Completed = 2;
+        const int Size = (3 * 1024 * 1024) + 127;
+        var root = Directory.CreateTempSubdirectory(DirectoryPrefix);
+        try
+        {
+            var path = Path.Join(root.FullName, ItemName);
+            var bytes = new byte[Size];
+            Array.Fill(bytes, (byte)1);
+            await File.WriteAllBytesAsync(path, bytes);
+            var meter = new TransferMeter(CancellationToken.None);
+            ExplorerFiles.CopyTracked(path, root.CreateSubdirectory("copy").FullName, meter);
+            meter.CompleteItem();
+            await Assert.That(meter.Read()).IsEqualTo((1, (long)Size));
+            ExplorerFiles.CreateZipTracked(root.FullName, "archive", [path], meter);
+            await Assert.That(meter.Read()).IsEqualTo((Completed, (long)Size + Size));
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
     /// <summary>Honors pre-start cancellation and the unmanaged callback ABI without touching user data.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
@@ -159,7 +247,7 @@ public sealed class ExplorerFilesTests
     /// <returns>The native progress action.</returns>
     private static unsafe uint InvokeProgress(CancellationToken token)
     {
-        var state = GCHandle.Alloc(token);
+        var state = GCHandle.Alloc(new TransferMeter(token));
         try
         {
             var callback = (delegate* unmanaged[Stdcall]<nint, nint, uint>)&ExplorerFiles.Progress;

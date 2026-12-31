@@ -12,10 +12,14 @@ internal sealed partial class Desktop
     /// <summary>Live file windows, addressed by their own top-level handles.</summary>
     private readonly Dictionary<nint, ExplorerWindow> _explorers = [];
 
+    /// <summary>Gets the independent windows for dispatch by their native handles.</summary>
+    internal IReadOnlyDictionary<nint, ExplorerWindow> Explorers => _explorers;
+
     /// <summary>Creates a browser without starting another shell, recovery guard or drive scan.</summary>
     /// <param name="directory">Initial directory or an empty drive overview.</param>
+    /// <param name="additional">Additional folders to open as inactive tabs.</param>
     /// <returns>New window controller.</returns>
-    internal ExplorerWindow OpenExplorer(string directory)
+    internal ExplorerWindow OpenExplorer(string directory, ReadOnlySpan<string> additional = default)
     {
         const uint AppWindow = 0x40000;
         const uint Resizable = 0x02CF0000;
@@ -34,13 +38,34 @@ internal sealed partial class Desktop
         _explorers.Add(handle, browser);
         try
         {
-            browser.Initialize(directory);
+            browser.Initialize(directory, additional);
             return browser;
         }
         catch
         {
             browser.Dispose();
             throw;
+        }
+    }
+
+    /// <summary>Opens a bounded selection in one independent window without launching files.</summary>
+    /// <param name="folders">All folders from one validated selection.</param>
+    /// <returns>Empty on success, otherwise an error for the invoking view.</returns>
+    private string OpenFolderWindow(ReadOnlySpan<string> folders)
+    {
+        if (folders.IsEmpty)
+        {
+            return "Select up to eight folders or drives.";
+        }
+
+        try
+        {
+            _ = OpenExplorer(folders[0], folders[1..]);
+            return string.Empty;
+        }
+        catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception)
+        {
+            return $"Could not open a file window. {error.Message}";
         }
     }
 

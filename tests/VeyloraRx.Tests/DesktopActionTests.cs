@@ -45,8 +45,8 @@ public sealed partial class DesktopTests
         var trace = await run.Task.WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds));
         string[] expected =
         [
-            "top", "bottom", TrueText, FalseText, LightTheme, LightTheme, "Help", ">", "Plans", "1", "1",
-            TrueText, TrueText, FalseText, FalseText, "0", "0", "0", "Notifications", "1", "Notifications",
+            "top", "bottom", TrueText, FalseText, LightTheme, LightTheme, "Help", ">", "Calendar", TrueText, TrueText, TrueText, "Plans", "1", nameof(ShellPage.Notifications), TrueText, "1",
+            TrueText, TrueText, FalseText, FalseText, "0", "0", "0", nameof(ShellPage.Notifications), "1", nameof(ShellPage.Notifications),
             "2", "Calendar", "revealed", "alongside", "resume", "unsupported", "unsupported", TrueText, FalseText,
         ];
         await Assert.That(string.Join('|', trace)).IsEqualTo(string.Join('|', expected));
@@ -118,6 +118,30 @@ public sealed partial class DesktopTests
         trace.Add(model.State.Page.ToString());
         InvokeIsolatedRow(host, model, new(string.Empty, "prefix", ">"));
         trace.Add(model.State.Query);
+        TraceCalendarInput(host, model, trace);
+    }
+
+    /// <summary>Exercises the real calendar list and input without saving an appointment.</summary>
+    /// <param name="host">The private desktop.</param>
+    /// <param name="model">The shell state.</param>
+    /// <param name="trace">Observed transitions.</param>
+    private static void TraceCalendarInput(Desktop host, ShellModel model, List<string> trace)
+    {
+        _ = Call(host, "calendar");
+        var edit = GetFocus();
+        var list = GetDlgItem(GetParent(edit), ResultsControl);
+        var bar = FindWindow(HostClass, HostTitle);
+        var today = model.Rows[1].Target;
+        _ = SendMessage(list, SelectRowMessage, 1, 0);
+        _ = SendMessage(bar, CommandMessage, ActivateRow, 0);
+        trace.Add(model.State.Page.ToString());
+        trace.Add((model.State.Query == today).ToString());
+        _ = SetWindowText(edit, "+ review tomorrow 12:00 tz:eastern stan");
+        var index = model.Rows.FindIndex(static row => row.Target == "Eastern Standard Time");
+        _ = SendMessage(list, SelectRowMessage, (nuint)index, 0);
+        _ = SendMessage(bar, CommandMessage, ActivateRow, 0);
+        trace.Add((model.State.Query == "+ review tomorrow 12:00 tz:Eastern Standard Time").ToString());
+        trace.Add((GetFocus() == edit && model.Plans.Rows.Count == 0).ToString());
     }
 
     /// <summary>Exercises task creation, rejection, completion and completed timer restart.</summary>
@@ -131,7 +155,10 @@ public sealed partial class DesktopTests
         InvokeIsolatedRow(host, model, new(string.Empty, Plan, "+ Isolated task"));
         trace.Add(model.State.Page.ToString());
         trace.Add(model.Plans.Rows.Count.ToString(CultureInfo.InvariantCulture));
-        InvokeIsolatedRow(host, model, new(string.Empty, Plan, "invalid command"));
+        InvokeIsolatedRow(host, model, new(string.Empty, Plan, "+ travel tomorrow 09:00 tz:Missing zone"));
+        trace.Add(model.State.Page.ToString());
+        trace.Add(model.Alerts[0].Contains("Windows time zone", StringComparison.Ordinal).ToString());
+        InvokeIsolatedRow(host, model, new(string.Empty, "dismiss", "0"));
         trace.Add(model.Plans.Rows.Count.ToString(CultureInfo.InvariantCulture));
         InvokeIsolatedRow(host, model, new(string.Empty, TaskAction, model.Plans.Rows[0].Id.ToString("D")));
         trace.Add(model.Plans.Rows[0].IsCompleted.ToString());

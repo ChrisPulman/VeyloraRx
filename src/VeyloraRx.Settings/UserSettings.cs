@@ -29,6 +29,9 @@ public sealed record UserSettings
     /// <summary>Gets whether clipboard history is enabled.</summary>
     public bool ClipboardHistory { get; init; }
 
+    /// <summary>Gets whether connected-drive names can be loaded from and saved to the local database.</summary>
+    public bool PersistDriveCache { get; init; } = true;
+
     /// <summary>Gets the dock screen edge.</summary>
     public string DockEdge { get; init; } = "bottom";
 

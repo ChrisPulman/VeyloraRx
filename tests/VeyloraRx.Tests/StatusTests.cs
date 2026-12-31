@@ -60,6 +60,53 @@ public sealed class StatusTests
         await Assert.That(TileText.Icon(new("Display", "screens", "All"))).IsEqualTo("\uE7F4");
     }
 
+    /// <summary>Checks accelerator labels and Reveal routing on the rows actually presented to users.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task Access_KeyboardActions_ShowTheirGesture()
+    {
+        const string Direct = "control";
+        var expected = new Dictionary<string, (string Verb, string Label)>(StringComparer.Ordinal)
+        {
+            ["magnifier-zoom-in"] = (ShellModel.NativeVerb, "Win + Plus"),
+            ["magnifier-zoom-out"] = (ShellModel.NativeVerb, "Win + Minus"),
+            ["magnifier-close"] = (ShellModel.NativeVerb, "Win + Esc"),
+            ["narrator-toggle"] = (ShellModel.NativeVerb, "Win + Ctrl + Enter"),
+            ["on-screen-keyboard"] = (ShellModel.NativeVerb, "Win + Ctrl + O"),
+            ["live-captions"] = (ShellModel.NativeVerb, "Win + Ctrl + L"),
+            ["color-filters-toggle"] = (ShellModel.NativeVerb, "Win + Ctrl + C"),
+            ["high-contrast-toggle"] = (Direct, "Left Alt + Left Shift + Print Screen"),
+            ["mouse-keys-toggle"] = (Direct, "Left Alt + Left Shift + Num Lock"),
+            ["voice-typing-focus"] = (ShellModel.NativeVerb, "Win + Alt + H"),
+            ["input-language-next"] = (ShellModel.NativeVerb, "Win + Space"),
+            ["input-language-previous"] = (ShellModel.NativeVerb, "Win + Shift + Space"),
+            ["input-option-previous"] = (ShellModel.NativeVerb, "Win + Ctrl + Space"),
+        };
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var model = new ShellModel(root.FullName, root.FullName);
+            model.State.Open(ShellPage.Access);
+            model.Project();
+            foreach (var row in model.Rows)
+            {
+                if (!expected.Remove(row.Target, out var action))
+                {
+                    continue;
+                }
+
+                await Assert.That(row.Verb).IsEqualTo(action.Verb);
+                await Assert.That(WindowsShortcuts.Badge(row)).IsEqualTo(action.Label);
+            }
+
+            await Assert.That(expected).IsEmpty();
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
     /// <summary>Measures the warmed access catalogue, the ring buffer and both chart writers.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
@@ -84,6 +131,22 @@ public sealed class StatusTests
             await Assert.That(allocated).IsEqualTo(0L);
             await Assert.That(model.Rows.Count).IsEqualTo(Controls.SystemControls.Items.Count + RevealRows);
             await Assert.That(length).IsEqualTo(model.Samples.Capacity + model.Samples.Capacity);
+
+            model.State.SetQuery("ctrl +shift+  esc");
+            model.Project();
+            await Assert.That(model.Rows.Count).IsEqualTo(1);
+            await Assert.That(model.Rows[0].Target).IsEqualTo("task-manager");
+            var badge = WindowsShortcuts.Badge(model.Rows[0]);
+            before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < Iterations; i++)
+            {
+                model.Project();
+                badge = WindowsShortcuts.Badge(model.Rows[0]);
+            }
+
+            allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            await Assert.That(allocated).IsEqualTo(0L);
+            await Assert.That(badge).IsEqualTo("Ctrl + Shift + Esc");
         }
         finally
         {

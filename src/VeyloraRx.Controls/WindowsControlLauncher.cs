@@ -13,6 +13,9 @@ public sealed class WindowsControlLauncher : IControlLauncher
     /// <summary>The key release flag.</summary>
     private const uint KeyUp = 2;
 
+    /// <summary>The flag for keys prefixed with an extended scan code.</summary>
+    private const uint ExtendedKey = 1;
+
     /// <summary>The shell error result ceiling.</summary>
     private const int ShellErrorMaximum = 32;
 
@@ -32,33 +35,64 @@ public sealed class WindowsControlLauncher : IControlLauncher
         ["native:dxdiag.exe"] = ("dxdiag.exe", null),
     };
 
-    /// <summary>The approved native key sequences.</summary>
-    private static readonly Dictionary<string, byte[]> KeySequences = new(StringComparer.Ordinal)
+    /// <summary>Pairs each approved native key sequence with its displayed shortcut. Dedicated media keys have no chord.</summary>
+    private static readonly Dictionary<string, (string? Label, byte[] Keys)> KeySequences = new(StringComparer.Ordinal)
     {
-        ["key:start"] = [0x5B],
-        ["key:run"] = [0x5B, 0x52],
-        ["key:search"] = [0x5B, 0x53],
-        ["key:quick-settings"] = [0x5B, 0x41],
-        ["key:notifications"] = [0x5B, 0x4E],
-        ["key:tray"] = [0x5B, 0x42],
-        ["key:task-view"] = [0x5B, 0x09],
-        ["key:task-manager"] = [0x11, 0x10, 0x1B],
-        ["key:clipboard"] = [0x5B, 0x56],
-        ["key:cast"] = [0x5B, 0x4B],
-        ["key:projection"] = [0x5B, 0x50],
-        ["key:emoji"] = [0x5B, 0xBE],
-        ["key:dictation"] = [0x5B, 0x48],
-        ["key:widgets"] = [0x5B, 0x57],
-        ["key:gamebar"] = [0x5B, 0x47],
-        ["key:snap"] = [0x5B, 0x5A],
-        ["key:accessibility"] = [0x5B, 0x55],
-        ["key:win-x"] = [0x5B, 0x58],
-        ["key:volume-up"] = [0xAF],
-        ["key:volume-down"] = [0xAE],
-        ["key:mute"] = [0xAD],
-        ["key:play"] = [0xB3],
-        ["key:next"] = [0xB0],
-        ["key:previous"] = [0xB1],
+        ["key:start"] = ("Win", [0x5B]),
+        ["key:run"] = ("Win + R", [0x5B, 0x52]),
+        ["key:search"] = ("Win + S", [0x5B, 0x53]),
+        ["key:quick-settings"] = ("Win + A", [0x5B, 0x41]),
+        ["key:notifications"] = ("Win + N", [0x5B, 0x4E]),
+        ["key:tray"] = ("Win + B", [0x5B, 0x42]),
+        ["key:task-view"] = ("Win + Tab", [0x5B, 0x09]),
+        ["key:task-manager"] = ("Ctrl + Shift + Esc", [0x11, 0x10, 0x1B]),
+        ["key:clipboard"] = ("Win + V", [0x5B, 0x56]),
+        ["key:cast"] = ("Win + K", [0x5B, 0x4B]),
+        ["key:projection"] = ("Win + P", [0x5B, 0x50]),
+        ["key:emoji"] = ("Win + .", [0x5B, 0xBE]),
+        ["key:dictation"] = ("Win + H", [0x5B, 0x48]),
+        ["key:widgets"] = ("Win + W", [0x5B, 0x57]),
+        ["key:gamebar"] = ("Win + G", [0x5B, 0x47]),
+        ["key:snap"] = ("Win + Z", [0x5B, 0x5A]),
+        ["key:accessibility"] = ("Win + U", [0x5B, 0x55]),
+
+        // Numeric keypad plus/minus avoid layout-dependent OEM punctuation keys.
+        ["key:magnifier-zoom-in"] = ("Win + Plus", [0x5B, 0x6B]),
+        ["key:magnifier-zoom-out"] = ("Win + Minus", [0x5B, 0x6D]),
+        ["key:magnifier-close"] = ("Win + Esc", [0x5B, 0x1B]),
+        ["key:narrator-toggle"] = ("Win + Ctrl + Enter", [0x5B, 0x11, 0x0D]),
+        ["key:on-screen-keyboard"] = ("Win + Ctrl + O", [0x5B, 0x11, 0x4F]),
+        ["key:live-captions"] = ("Win + Ctrl + L", [0x5B, 0x11, 0x4C]),
+        ["key:color-filters-toggle"] = ("Win + Ctrl + C", [0x5B, 0x11, 0x43]),
+
+        // Windows specifies the left Alt and Shift keys for these two gestures.
+        ["key:high-contrast-toggle"] = ("Left Alt + Left Shift + Print Screen", [0xA4, 0xA0, 0x2C]),
+        ["key:mouse-keys-toggle"] = ("Left Alt + Left Shift + Num Lock", [0xA4, 0xA0, 0x90]),
+        ["key:voice-typing-focus"] = ("Win + Alt + H", [0x5B, 0x12, 0x48]),
+        ["key:input-language-next"] = ("Win + Space", [0x5B, 0x20]),
+        ["key:input-language-previous"] = ("Win + Shift + Space", [0x5B, 0x10, 0x20]),
+        ["key:input-option-previous"] = ("Win + Ctrl + Space", [0x5B, 0x11, 0x20]),
+        ["key:taskbar-focus"] = ("Win + T", [0x5B, 0x54]),
+        ["key:sound-output"] = ("Win + Ctrl + V", [0x5B, 0x11, 0x56]),
+        ["key:clock-flyout"] = ("Win + Alt + D", [0x5B, 0x12, 0x44]),
+        ["key:quick-assist"] = ("Win + Ctrl + Q", [0x5B, 0x11, 0x51]),
+        ["key:jump-list-1"] = ("Win + Alt + 1", [0x5B, 0x12, 0x31]),
+        ["key:jump-list-2"] = ("Win + Alt + 2", [0x5B, 0x12, 0x32]),
+        ["key:jump-list-3"] = ("Win + Alt + 3", [0x5B, 0x12, 0x33]),
+        ["key:jump-list-4"] = ("Win + Alt + 4", [0x5B, 0x12, 0x34]),
+        ["key:jump-list-5"] = ("Win + Alt + 5", [0x5B, 0x12, 0x35]),
+        ["key:jump-list-6"] = ("Win + Alt + 6", [0x5B, 0x12, 0x36]),
+        ["key:jump-list-7"] = ("Win + Alt + 7", [0x5B, 0x12, 0x37]),
+        ["key:jump-list-8"] = ("Win + Alt + 8", [0x5B, 0x12, 0x38]),
+        ["key:jump-list-9"] = ("Win + Alt + 9", [0x5B, 0x12, 0x39]),
+        ["key:jump-list-10"] = ("Win + Alt + 0", [0x5B, 0x12, 0x30]),
+        ["key:win-x"] = ("Win + X", [0x5B, 0x58]),
+        ["key:volume-up"] = (null, [0xAF]),
+        ["key:volume-down"] = (null, [0xAE]),
+        ["key:mute"] = (null, [0xAD]),
+        ["key:play"] = (null, [0xB3]),
+        ["key:next"] = (null, [0xB0]),
+        ["key:previous"] = (null, [0xB1]),
     };
 
     /// <summary>The shell launch implementation.</summary>
@@ -107,26 +141,14 @@ public sealed class WindowsControlLauncher : IControlLauncher
     public unsafe void Execute(SystemControl control)
     {
         ArgumentNullException.ThrowIfNull(control);
-        var registered = false;
-        foreach (var item in SystemControls.Items)
-        {
-            if (item != control)
-            {
-                continue;
-            }
-
-            registered = true;
-            break;
-        }
-
-        if (!registered)
+        if (!SystemControls.IsRegistered(control))
         {
             throw new ArgumentException("Only registered controls can be launched.", nameof(control));
         }
 
-        if (KeySequences.TryGetValue(control.Target, out var keys))
+        if (KeySequences.TryGetValue(control.Target, out var binding))
         {
-            ReadOnlySpan<int> modifiers = [0x10, 0x11, 0x12, 0x5B, 0x5C];
+            ReadOnlySpan<int> modifiers = [0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5];
             foreach (var modifier in modifiers)
             {
                 if (_keyState(modifier) < 0)
@@ -135,7 +157,7 @@ public sealed class WindowsControlLauncher : IControlLauncher
                 }
             }
 
-            SendSequence(keys, 0);
+            SendSequence(binding.Keys, 0);
             return;
         }
 
@@ -168,10 +190,16 @@ public sealed class WindowsControlLauncher : IControlLauncher
         }
     }
 
+    /// <summary>Looks up the label paired with the exact keys used for dispatch.</summary>
+    /// <param name="target">The registered keyboard destination.</param>
+    /// <returns>The shortcut or null for destinations without a chord.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal static string? Shortcut(string target) => KeySequences.GetValueOrDefault(target).Label;
+
     /// <summary>Identifies shell chords without diverting volume or media keys from the foreground application.</summary>
     /// <param name="target">An allowlisted destination.</param>
     /// <returns>Whether the shortcut begins with the Windows key.</returns>
-    internal static bool UsesWindowsKey(string target) => KeySequences.TryGetValue(target, out var keys) && keys[0] == 0x5B;
+    internal static bool UsesWindowsKey(string target) => KeySequences.TryGetValue(target, out var binding) && binding.Keys[0] == 0x5B;
 
     /// <summary>Sends each key with an unconditional release, including partial failures.</summary>
     /// <param name="keys">The approved sequence.</param>
@@ -183,14 +211,25 @@ public sealed class WindowsControlLauncher : IControlLauncher
             return;
         }
 
+        var key = keys[index];
+        var flags = key is 0x5B or 0x2C or 0x90 ? ExtendedKey : 0;
+        byte scan = key switch
+        {
+            0x5B => 0x5B,
+            0x2C => 0x37,
+            0x90 => 0x45,
+            0xA0 => 0x2A,
+            0xA4 => 0x38,
+            _ => 0,
+        };
         try
         {
-            _key(keys[index], 0, 0, 0);
+            _key(key, scan, flags, 0);
             SendSequence(keys, index + 1);
         }
         finally
         {
-            _key(keys[index], 0, KeyUp, 0);
+            _key(key, scan, flags | KeyUp, 0);
         }
     }
 }

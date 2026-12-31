@@ -63,7 +63,8 @@ public sealed partial class DesktopTests
     {
         try
         {
-            const uint DesktopAccess = 0x0083;
+            const uint CreateMenu = 0x0004;
+            const uint DesktopAccess = 0x0083 | CreateMenu;
             var original = NativeMethods.GetThreadDesktop(NativeMethods.GetCurrentThreadId());
             using var desktop = NativeMethods.CreateDesktop($"VeyloraRx-{Guid.NewGuid():N}", 0, 0, 0, DesktopAccess, 0);
             if (desktop.IsInvalid || NativeMethods.SetThreadDesktop(desktop) == 0)

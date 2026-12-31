@@ -74,6 +74,8 @@ internal static class TileText
     /// <returns>The resulting action value.</returns>
     internal static string Action(in Tile row) => row.ConfirmRemoval ? ConfirmationAction(row.Verb) : row.Verb switch
     {
+        ShellModel.RebuildVerb => "Rebuild",
+        ShellModel.CacheVerb => "Toggle",
         "copy" => "Copy",
         "task" => "Update",
         "window" => "Switch",
@@ -118,6 +120,13 @@ internal static class TileText
         "screens" => "Choose all screens, the primary screen, or follow the active window.",
         "task" => "Update this task or timer. Press Delete in the list to remove it.",
         "workspace" => "Manage your virtual desktops with Windows Task View.",
+        ShellModel.NativeVerb => row.Target switch
+        {
+            "color-filters-toggle" => "Enable the shortcut in Colour filters settings first. This action shows the Windows taskbar.",
+            "live-captions" => "Show the Windows taskbar and open live captions. Windows may ask you to set up a language.",
+            "magnifier-zoom-in" => "Show the Windows taskbar and open Magnifier, or zoom in if it is already running.",
+            _ => "Show the Windows taskbar and send this shortcut. Resume VeyloraRx when ready.",
+        },
         ShellModel.ArrangeVerb => row.Target == "Undo"
             ? "Restore window positions from your last arrangement in this session."
             : "Arrange visible windows on this display. Undo restores the previous positions.",
@@ -134,7 +143,10 @@ internal static class TileText
         "theme" => "\uE790",
         "layout" or "edge" or "Layouts" => Layout,
         "Help" or "prefix" => "\uE897",
-        "clock" => "\uE917",
+        ShellModel.RebuildVerb => "\uE72C",
+        ShellModel.CacheVerb => "\uEDA2",
+        ShellModel.EditPlanVerb => "\uE787",
+        ShellModel.ZoneVerb or "clock" => "\uE917",
         "explorer" or "shelf" or "browse" => "\uE8B7",
         _ => "\uE8F1",
     };
@@ -164,11 +176,14 @@ internal static class TileText
     private static string ToolHint(string? verb) => verb switch
     {
         "quit" => "Restore Windows controls and close VeyloraRx.",
-        ShellModel.NativeVerb => "Show the Windows taskbar and send this shortcut. Resume VeyloraRx when ready.",
         ShellModel.ConflictVerb => "Confirm overwrite replaces external edits. Cancel keeps the file unchanged.",
+        ShellModel.RebuildVerb => "Rescan connected drives now. Search results return as files are checked.",
+        ShellModel.CacheVerb => "Off keeps new drive scans in memory. Existing cached names stay on disk.",
         "rescan" => "Recheck the search folders and restart any unavailable file watchers.",
         "control" => "Hand this action to Windows using the system control.",
         "theme" => "Apply these colours to the launcher, bar and dock.",
+        ShellModel.EditPlanVerb => "Open this date or edit the appointment without saving.",
+        ShellModel.ZoneVerb => "Use this time zone. Review the appointment before adding it.",
         "plan" => "Add this item to your local plans.",
         "copy" => "Copy the selected text to the Windows clipboard.",
         "shelf" => "Open the saved item. Delete removes just the reference.",

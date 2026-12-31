@@ -132,10 +132,11 @@ internal sealed partial class Palette
     /// <param name="applicationIcon">The borrowed preview image for this paint.</param>
     private void Preview(nint dc, NativeRect card, in Tile row, Windows.ApplicationIcon? applicationIcon)
     {
-        const int TitleHeight = 48;
+        const int TitleHeight = 60;
         const int AboveAction = 76;
         const int LabelSize = 30;
         const uint Wrapped = 0x10 | 0x800 | 1;
+        const uint WrappedTitle = Wrapped | 0x2000 | 0x8000; // DT_EDITCONTROL | DT_END_ELLIPSIS
         Round(dc, card, Surface, Line, PreviewRadius);
         var center = (card.Left + card.Right) / Half;
         var art = IllustrationHeight(card);
@@ -146,13 +147,16 @@ internal sealed partial class Palette
 
         var label = Box(card.Left, card.Top + art, card.Right, card.Top + art + Scale(LabelSize));
         Text(dc, CategoryTitle(row), label, Small, Accent, Center);
-        var title = Box(card.Left + Scale(Gutter), label.Bottom, card.Right - Scale(Gutter), label.Bottom + Scale(TitleHeight));
-        Text(dc, row.Title ?? "No results", title, row.Chart.IsEmpty ? Heading : Strong, Foreground, Center);
-        var hint = Box(card.Left + Scale(InlineIcon), title.Bottom + Scale(Padding), card.Right - Scale(InlineIcon), card.Bottom - Scale(AboveAction));
+        var titleTop = label.Bottom + Scale(Padding);
+        var title = Box(card.Left + Scale(Gutter), titleTop, card.Right - Scale(Gutter), titleTop + Scale(TitleHeight));
+        var height = DrawLabel(dc, row.Title ?? "No results", title, row.Chart.IsEmpty ? Heading : Strong, Foreground, WrappedTitle);
+        var hintBottom = card.Bottom - Scale(AboveAction);
+        var hintTop = Math.Min(hintBottom, titleTop + height + Scale(Inset));
+        var hint = Box(card.Left + Scale(InlineIcon), hintTop, card.Right - Scale(InlineIcon), hintBottom);
         var description = TileText.Hint(row);
         if (Path.IsPathFullyQualified(description))
         {
-            Text(dc, description, hint with { Bottom = hint.Top + Scale(LabelSize) }, Small, Muted, Center | PathEllipsis);
+            Text(dc, description, hint with { Bottom = Math.Min(hintBottom, hint.Top + Scale(LabelSize)) }, Small, Muted, Center | PathEllipsis);
             return;
         }
 

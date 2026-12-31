@@ -46,6 +46,34 @@ The evidence archive includes FilesFiltered.log, FilesFilteredRepeat.log, FilesF
 
 The query probe measures packed-page matching with a reusable result list and a 50-hit limit. The desktop uses 2,048-entry pages, merges live and local results and offers up to 60 hits. The probe excludes drive discovery, cold storage, client transport, rendering, shell icon requests and startup. The folder measurement includes metadata enumeration and sorting. Neither probe bounds end-to-end latency or peak memory on a large, busy or remote volume.
 
+### Repair scan comparison
+
+The Windows x64 Native AOT probe `ProfileFiles.exe --repair-pages` creates and retains a unique synthetic database, closes it and reopens it. It compares 180,000 names in 44 packed pages against an independently materialized inventory. Both paths use the same open ReactiveDB instance. Each run uses two warmups and 12 measured passes.
+
+| Comparison | Median ms, first / repeat | p95 ms, first / repeat | Allocated bytes per pass |
+| --- | ---: | ---: | ---: |
+| Load and validate each previous search page, then compare | 25.819 / 22.575 | 35.134 / 25.048 | 382,968 |
+| Compare the complete stored row directly | 1.409 / 0.877 | 2.341 / 1.060 | 624 |
+
+The baseline measures the previous page decoding and byte comparison work without retaining an extra list. The direct comparison uses the unchanged-generation path in `ReplacePagesAsync`. Both exclude enumeration, fresh packing, database open and deserialization, changed-row writes, checkpoint, query and UI work. The allocation counter measures the calling thread. The probe rejects a comparison that resumes on a different thread. This fixture uses 4,096 names per page. The desktop scanner uses 2,048.
+
+### Warm drive page reuse
+
+The [Native AOT file probe](../tools/ProfileFiles.cs) ran with `--warm-pages` on Windows x64 build 26300. It prepares 180,000 synthetic names in 88 validated pages with up to 2,048 paths per page and 16 directory prefixes. Each row measures 30 passes after two warmups. The one-rename case changes the last path in the final partial page on every pass relative to the original snapshot. The probe checks the number of reused page instances. The following repeat ran after the solution build, tests and publish finished.
+
+| Packing step | Reused pages | Median ms | p95 ms | Managed bytes per pass |
+| --- | ---: | ---: | ---: | ---: |
+| Repack all paths | 0 | 83.940 | 99.267 | 10,344,990 |
+| Compare unchanged paths | 88 | 3.903 | 5.586 | 0 |
+| One rename | 87 | 5.062 | 7.076 | 105,632 |
+
+The earlier run overlapped a build and recorded medians of 96.232, 3.657 and 4.484 ms respectively. Both runs excluded enumeration, cache I/O, initial validation, publication, search and rendering. Changes in enumeration order can force many pages to rebuild. These numbers describe packing alone. The [later storage benchmark](Files.md#incremental-drive-commits) measures atomic commits of the drive header and changed pages.
+
+```text
+dotnet publish tools/ProfileFiles.cs -c Release -r win-x64 -o artifacts/warm-pages
+artifacts\warm-pages\ProfileFiles.exe --warm-pages
+```
+
 ### Opening independent Explorer windows
 
 The [window probe](../tools/ProfileExplorer.cs) sent a status request to a dedicated, already running Native AOT `VeyloraRx --safe` session and then requested three windows 750 ms apart. Each sample measures the time from sending the local IPC request to receiving the reply. It includes creating the frame and controls and scheduling the initial read. It excludes shell startup and does not measure when file enumeration, icon loading or first paint finishes.
@@ -184,6 +212,51 @@ Windows x64, build 26300, 31 December 2026. The first row follows 32 warmup cycl
 | 1,024 | 1904.67 | 0 | 4,591,616 | 153 | 0 | 5 |
 
 All 4,096 calls to `Show` succeeded. The measured loops allocated no managed bytes on the calling thread. Private commit varied and the handle count rose by one after warmup. These figures include calls to Windows on a development machine. They do not measure visible frame latency, GPU memory or allocations in the compositor.
+
+## Filtered folder rows
+
+Run the published Windows x64 `ProfileFiles.exe --folder-order` to compare the array and compact APIs on a read-only snapshot. Each measurement used 10 warmups and 100 timed queries against 4,950 entries. The probe checked every projected index against the array result outside the timed section. Both runs overlapped other build or test work.
+
+| Query and order | Matches | Array bytes/query | Compact bytes/query | Compact median ms, first / repeat | Compact p95 ms, first / repeat |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `.dll` ascending | 3,642 | 14,592 | 7,312 | 0.299 / 0.303 | 0.423 / 0.547 |
+| `.dll` descending | 3,642 | 14,592 | 7,312 | 0.307 / 0.318 | 0.521 / 0.568 |
+| `kernel32.dll` | 1 | — | 0 | 0.151 / 0.209 | 0.267 / 0.284 |
+| Empty query | 4,950 | — | 0 | <0.001 | <0.001 |
+
+The broad filter saved 7,280 managed bytes per query in both runs. Array medians ranged from 0.300 to 0.343 ms. Timing variation prevents a reliable speed claim. The allocation counter covers the calling thread with a warm scratch pool. Enumeration, sorting, UI delivery, rendering and drive search are outside this measurement. Scattered results spanning more than 65,535 positions use full-width indexes.
+
+## Folder sort direction
+
+The Windows x64 Native AOT probe read 4,950 entries from the Windows system directory once per run. It measured 100 batches of 32 direction switches on the Name column after 10 warmup batches. The previous implementation cloned all entries and physically reversed the two groups. The updated implementation creates one opposite view on first use and reuses the pair. These measurements exclude that first allocation, directory enumeration, filtering, painting and switching columns.
+
+| Run | Previous allocation per batch | Updated allocation per batch | Previous median per switch | Updated median per switch |
+| --- | ---: | ---: | ---: | ---: |
+| First | 5,071,104 B | 0 B | 27.08 µs | 3.12 ns |
+| Repeat during build | 5,071,104 B | 0 B | 60.64 µs | 9.38 ns |
+
+The nanosecond figures divide the batch time by 32 and are close to the clock resolution. The allocation difference is the more reliable comparison. In the first run, filtering the updated snapshot for `.dll` matched 3,642 rows in both directions, took 0.241 and 0.242 ms at the median and allocated 14,592 B for each index array. The prior medians were 0.245 and 0.242 ms with the same allocations.
+
+Publish `tools/ProfileFiles.cs` for win-x64 and run `ProfileFiles.exe --folder-order` to repeat the read-only test on the installed system directory. Counts depend on the machine.
+
+## Worker notifications
+
+The shell posts one message when worker results first arrive and runs up to 16 callbacks on the UI thread. If work remains after a batch, the next message runs another batch. A failed post leaves the work queued. The next producer or message pump iteration retries the notification. This includes deferred shutdown after command delivery.
+
+The [Native AOT probe](../tools/ProfileInbox.cs) compares the earlier one-post-per-callback loop with the production inbox. Both post to the probe thread's own Windows queue. The measurements include enqueue, posting, retrieval and execution of a reused counting callback. They exclude painting, worker contention, process startup and application callback allocations. TUnit separately checks concurrent producers, retry, reentrant enqueue and exception handling.
+
+Run `dotnet publish tools/ProfileInbox.cs -c Release -r win-x64 -o artifacts/inbox-probe` followed by `artifacts\inbox-probe\ProfileInbox.exe`. Each case warms up 10 times before 101 measured bursts. The table shows the second run on Windows 10.0.26300.10253. All cases measured zero managed bytes on the probe thread across the measured bursts.
+
+| Callbacks | Posting strategy | Messages | Median µs | p95 µs | p99 µs |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | Per callback | 1 | 2.70 | 2.80 | 2.90 |
+| 1 | Batched | 1 | 2.70 | 2.80 | 2.80 |
+| 16 | Per callback | 16 | 30.30 | 31.40 | 48.60 |
+| 16 | Batched | 1 | 3.10 | 3.20 | 3.20 |
+| 1,024 | Per callback | 1,024 | 2,122.00 | 3,293.00 | 3,382.00 |
+| 1,024 | Batched | 64 | 151.10 | 227.90 | 503.90 |
+
+The first run recorded 2,260.70 µs and 157.70 µs medians for the same 1,024-callback comparison. These timings describe a single-threaded burst on this machine.
 
 ## What the probes establish
 

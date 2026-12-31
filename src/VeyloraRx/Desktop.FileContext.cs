@@ -1,0 +1,333 @@
+// Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
+// Chris Pulman and contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+
+using VeyloraRx.Core;
+using static VeyloraRx.NativeMethods;
+
+namespace VeyloraRx;
+
+/// <summary>Routes file list context commands without replacing the current projection.</summary>
+internal sealed partial class Desktop
+{
+    /// <summary>Windows context request from a child control.</summary>
+    internal const uint FileContextMessage = 0x007B;
+
+    /// <summary>Mark the entire visible projection.</summary>
+    internal const int MarkAll = 1;
+
+    /// <summary>Remove the current marks.</summary>
+    internal const int MarkNone = 2;
+
+    /// <summary>Open the single selected file or folder.</summary>
+    internal const int OpenItem = 3;
+
+    /// <summary>Prevents a second context request from changing selection during native tracking.</summary>
+    private bool _trackingFileMenu;
+
+    /// <summary>Rejects late command delivery even when Windows has already dismissed the menu.</summary>
+    private bool _fileMenuCancelled;
+
+    /// <summary>Gets the native menu allocator.</summary>
+    internal Func<nint> CreateFileMenu { get; init; } = CreatePopupMenu;
+
+    /// <summary>Gets the synchronous desktop menu tracker.</summary>
+    internal Func<nint, uint, int, int, nint, nint, int> TrackFileMenu { get; init; } = TrackPopupMenuEx;
+
+    /// <summary>Gets a value indicating whether a stable folder projection owns the launcher list.</summary>
+    private bool CompactMenuReady => State.Page == ShellPage.Files && !_folderPending && _fileMode.Length == 0;
+
+    /// <summary>Reads bounded native indexes without allocating paths or retaining filenames.</summary>
+    /// <param name="list">Virtual list.</param>
+    /// <param name="rows">Selected index storage.</param>
+    /// <returns>Indexes available in the captured selection.</returns>
+    private static unsafe ReadOnlySpan<int> ReadIndexes(nint list, Span<int> rows)
+    {
+        fixed (int* buffer = rows)
+        {
+            var count = (int)SendMessage(list, SelectedIndexes, (nuint)rows.Length, (nint)buffer);
+            return rows[..Math.Max(0, count)];
+        }
+    }
+
+    /// <summary>Positions keyboard requests at the caret and selects a pointer target outside the current batch.</summary>
+    /// <param name="list">Virtual list.</param>
+    /// <param name="data">Packed screen position or minus one.</param>
+    /// <param name="count">Displayed row count.</param>
+    /// <returns>Screen anchor.</returns>
+    private static (int X, int Y) ContextAnchor(nint list, nint data, int count)
+    {
+        const int WordBits = 16;
+        const int CoordinateBits = 32;
+        const uint GetTopIndex = 0x18E;
+        const uint GetItemHeight = 0x1A1;
+        const uint GetCaretIndex = 0x19F;
+        const uint GetSelected = 0x187;
+        var first = (int)SendMessage(list, GetTopIndex, 0, 0);
+        var height = (int)SendMessage(list, GetItemHeight, 0, 0);
+        if (data == -1)
+        {
+            _ = GetWindowRect(list, out var bounds);
+            var caret = (int)SendMessage(list, GetCaretIndex, 0, 0);
+            var half = height >> 1;
+            var offset = (Math.Max(0, caret - first) * height) + half;
+            return (bounds.Left + half, Math.Min(bounds.Top + offset, bounds.Bottom));
+        }
+
+        var x = (short)data;
+        var y = (short)(data >> WordBits);
+        var point = (uint)(int)x | ((long)y << CoordinateBits);
+        _ = MapWindowPoints(0, list, ref point, 1);
+        _ = GetClientRect(list, out var client);
+        var row = ExplorerWindow.DropIndex(point, client, first, height);
+        if ((uint)row >= (uint)count)
+        {
+            _ = SendMessage(list, SetSelection, 0, -1);
+        }
+        else if (SendMessage(list, GetSelected, (nuint)row, 0) <= 0)
+        {
+            SelectFileRow(list, row);
+        }
+
+        return (x, y);
+    }
+
+    /// <summary>Withdraws an active file menu before yielding Windows input or clearing session data.</summary>
+    private void CancelFileMenu()
+    {
+        if (!_trackingFileMenu || _fileMenuCancelled)
+        {
+            return;
+        }
+
+        _fileMenuCancelled = true;
+        _ = EndMenu();
+    }
+
+    /// <summary>Ends modal input before posting shutdown to the outer message pump.</summary>
+    private void QuitDesktop()
+    {
+        CancelFileMenu();
+        PostQuitMessage(0);
+    }
+
+    /// <summary>Honours a guard request even when its window notification is behind the menu result.</summary>
+    /// <returns>Whether the pending action must be discarded.</returns>
+    private bool CheckMenuReveal()
+    {
+        if (!RevealPending)
+        {
+            return false;
+        }
+
+        Reveal();
+        return true;
+    }
+
+    /// <summary>Uses a private return value so the popup never posts a delayed toolbar command.</summary>
+    /// <param name="owner">Parent frame.</param>
+    /// <param name="list">File list.</param>
+    /// <param name="data">Context position.</param>
+    /// <param name="view">Displayed folder snapshot.</param>
+    /// <returns>Chosen command or zero.</returns>
+    private int FilePopup(nint owner, nint list, nint data, FolderView view)
+    {
+        const uint ReturnCommand = 0x182;
+        const uint Unavailable = 0x3;
+        if (_trackingFileMenu || CheckMenuReveal())
+        {
+            return 0;
+        }
+
+        var menu = CreateFileMenu();
+        if (menu == 0)
+        {
+            return 0;
+        }
+
+        try
+        {
+            var (x, y) = ContextAnchor(list, data, view.Count);
+            var selected = SelectedFileCount(list);
+            Span<int> before = stackalloc int[Math.Clamp(selected, 0, MaximumItems)];
+            var captured = ReadIndexes(list, before);
+            BuildFileMenu(menu, view, selected, captured);
+            _fileMenuCancelled = false;
+            _trackingFileMenu = true;
+            var command = TrackFileMenu(menu, ReturnCommand, x, y, owner, 0);
+            if (CheckMenuReveal() || _fileMenuCancelled || (GetMenuState(menu, (uint)command, 0) & Unavailable) != 0)
+            {
+                return 0;
+            }
+
+            Span<int> after = stackalloc int[Math.Clamp(selected, 0, MaximumItems)];
+            return selected == SelectedFileCount(list) && captured.SequenceEqual(ReadIndexes(list, after)) ? command : 0;
+        }
+        finally
+        {
+            _trackingFileMenu = false;
+            _ = DestroyMenu(menu);
+        }
+    }
+
+    /// <summary>Builds one menu for both file surfaces.</summary>
+    /// <param name="menu">Owned popup.</param>
+    /// <param name="view">Captured projection.</param>
+    /// <param name="selected">Native selection count.</param>
+    /// <param name="rows">Bounded selected indexes.</param>
+    private void BuildFileMenu(nint menu, FolderView view, int selected, ReadOnlySpan<int> rows)
+    {
+        const uint Separator = 0x800;
+        var single = rows.Length == 1 ? view.Row(rows[0], true) : default;
+        var disabled = selected is < 1 or > MaximumItems ? 1U : 0U;
+        if (CanShowProperties(single))
+        {
+            _ = AppendMenu(menu, 0, OpenItem, "&Open\tEnter");
+            if (single.Verb == FileItem)
+            {
+                _ = AppendMenu(menu, 0, (nuint)FilePart.OpenWith, "Open &with…");
+            }
+        }
+
+        if (view.Directory.Length > 0 && _operation is null)
+        {
+            _ = AppendMenu(menu, disabled, (nuint)FilePart.Cut, "Cu&t\tCtrl+X");
+            _ = AppendMenu(menu, disabled, (nuint)FilePart.Copy, "&Copy\tCtrl+C");
+            _ = AppendMenu(menu, 0, (nuint)FilePart.Paste, "&Paste here\tCtrl+V");
+            _ = AppendMenu(menu, selected == 1 ? 0U : 1U, (nuint)FilePart.Rename, "Rena&me…");
+            _ = AppendMenu(menu, disabled, (nuint)FilePart.Zip, "Compress to &ZIP…");
+            _ = AppendMenu(menu, 0, (nuint)FilePart.New, "New &folder…");
+            _ = AppendMenu(menu, 0, (nuint)FilePart.NewText, "New te&xt document…");
+        }
+
+        _ = AppendMenu(menu, disabled, (nuint)FilePart.CopyPath, "Copy as pat&h\tCtrl+Shift+C");
+        _ = AppendMenu(menu, Separator, 0, string.Empty);
+        _ = AppendMenu(menu, 0, MarkAll, "Select &all\tCtrl+A");
+        _ = AppendMenu(menu, 0, MarkNone, "Select &none\tCtrl+Shift+A");
+        _ = AppendMenu(menu, 0, (nuint)FilePart.Invert, "&Invert selection\tCtrl+I");
+        _ = AppendMenu(menu, Separator, 0, string.Empty);
+        _ = AppendMenu(menu, 0, (nuint)FilePart.Windows, "Show in Windows &Explorer");
+        _ = AppendMenu(menu, disabled, (nuint)FilePart.Properties, "P&roperties\tAlt+Enter");
+    }
+
+    /// <summary>Applies commands only after the caller validates the projection following the modal loop.</summary>
+    /// <param name="list">File list.</param>
+    /// <param name="command">Returned command.</param>
+    private void ApplyMarks(nint list, int command)
+    {
+        if (command is MarkAll or MarkNone)
+        {
+            _ = SendMessage(list, SetSelection, command == MarkAll ? 1U : 0U, -1);
+        }
+        else if (command == (int)FilePart.Invert)
+        {
+            InvertFileSelection(list, SelectedFileCount(list));
+        }
+    }
+
+    /// <summary>Handles a launcher list request while the Files page is active.</summary>
+    /// <param name="data">Context position.</param>
+    private void CompactContext(nint data)
+    {
+        if (!CompactMenuReady)
+        {
+            return;
+        }
+
+        var view = _files;
+        var command = FilePopup(Panel, ListWindow, data, view);
+        if (!CompactMenuReady || !ReferenceEquals(view, _files))
+        {
+            return;
+        }
+
+        ApplyMarks(ListWindow, command);
+        ReadCompactSelection();
+        try
+        {
+            if (command == OpenItem)
+            {
+                ActivateFileRow(CurrentRow);
+            }
+            else if (command > OpenItem && command != (int)FilePart.Invert)
+            {
+                CompactPopupAction((FilePart)command);
+            }
+        }
+        catch (System.ComponentModel.Win32Exception error)
+        {
+            CompleteHandoff(error.Message);
+        }
+    }
+
+    /// <summary>Uses existing transfers and name prompts after validating the captured view.</summary>
+    /// <param name="part">Enabled menu action.</param>
+    private void CompactPopupAction(FilePart part)
+    {
+        if (part == FilePart.Paste)
+        {
+            PasteCompactSelection();
+            return;
+        }
+
+        CaptureCompactSelection(true);
+        if (part == FilePart.Windows)
+        {
+            OpenWindowsExplorer(true);
+            return;
+        }
+
+        if (part is FilePart.Copy or FilePart.Cut)
+        {
+            StagePaths(Panel, _menuPaths.Length > 0 ? _menuPaths : [_fileSelection.Target], part == FilePart.Cut);
+            return;
+        }
+
+        FileCommand(part switch
+        {
+            FilePart.New => "new",
+            FilePart.NewText => NewTextAction,
+            FilePart.Zip => ZipAction,
+            FilePart.Rename => RenameAction,
+            FilePart.OpenWith => OpenWithAction,
+            FilePart.CopyPath => CopyPathAction,
+            _ => PropertiesAction,
+        });
+    }
+
+    /// <summary>Standalone list routing.</summary>
+    internal sealed partial class ExplorerWindow
+    {
+        /// <summary>Gets a value indicating whether the current tab can accept list commands.</summary>
+        private bool BrowserMenuReady => !_owner.IsClosed && !_pending && _mode.Length == 0;
+
+        /// <summary>Rejects commands for a tab replaced during menu tracking.</summary>
+        /// <param name="data">Context position.</param>
+        private void BrowserContext(nint data)
+        {
+            if (!BrowserMenuReady)
+            {
+                return;
+            }
+
+            var view = _view;
+            var command = _host.FilePopup(Window, _list, data, view);
+            if (!BrowserMenuReady || !ReferenceEquals(view, _view))
+            {
+                return;
+            }
+
+            _host.ApplyMarks(_list, command);
+            ReadSelection();
+            Repaint();
+            if (command == OpenItem)
+            {
+                OpenSelected();
+            }
+            else if (command > OpenItem && command != (int)FilePart.Invert)
+            {
+                Activate((FilePart)command);
+            }
+        }
+    }
+}

@@ -8,10 +8,11 @@
 
 ## Current launch routes
 
-Select **Windows shortcuts and settings** in the launcher or open it with `VeyloraRxCtl access`. The optional argument filters titles, IDs and target names. A filter never executes a control. Select a row to invoke it.
+Select **Windows shortcuts and settings** in the launcher or open it with `VeyloraRxCtl access`. The optional argument filters titles, IDs, target names and keyboard shortcuts. Type `Win+Ctrl+Enter`, `Win +Ctrl+ Enter` or `Win + Ctrl + Enter` to find Narrator. Search for a complete key name such as `Esc` or `Print Screen` to find shortcuts that use it. A filter never executes a control. Select a row to invoke it.
 
 | Try this filter | Windows destination |
 | --- | --- |
+| `Ctrl+Shift+Esc`, `Win+Space` | Task Manager or the next keyboard layout |
 | `shell:` | [Explorer destinations](#explorer-destinations) and Control Panel |
 | `start`, `run`, `search` | Start menu, Run dialog or Windows Search |
 | `quick-settings`, `notification-center`, `tray-focus` | Quick Settings, notifications or the original notification area |
@@ -25,9 +26,61 @@ Select **Windows shortcuts and settings** in the launcher or open it with `Veylo
 | `privacy-voiceactivation`, `privacy-broadfilesystemaccess` | Voice activation or file system privacy |
 | `windowsupdate-history`, `windowsupdate-options` | Update history or advanced update options |
 
-The catalogue includes 146 actions. VeyloraRx uses application icons where available and [Segoe Fluent Icons](https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font) for the remaining commands. The [accessibility results](Accessibility.png) show the distinct symbols for this group.
+The catalogue includes 245 actions. VeyloraRx uses application icons where available and [Segoe Fluent Icons](https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font) for the remaining commands. The [accessibility results](Accessibility.png) show the distinct symbols for this group.
 
 Windows resolves the [documented Settings destinations](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings) according to operating system version, policy and device capabilities. Shortcuts beginning with the Windows key release VeyloraRx takeover first. Start and tray behaviour remains subject to the OS and its policies. Volume and media keys leave takeover unchanged. A held modifier prevents a synthetic chord. **Show Windows controls** remains the fallback for direct interaction, including tray overflow and original notification actions. These routes still require the matrix checks below.
+
+## Direct Settings pages
+
+Type a filter in **Windows shortcuts and settings** or prefix it with a comma in the launcher to search only Windows controls. For example, `,sound-defaultinputproperties` finds the default microphone properties. From a terminal, `VeyloraRxCtl access "optional updates"` shows the matching row. Select it to open the Windows page. These filters cannot supply arbitrary launch arguments.
+
+| Filter | Destination |
+| --- | --- |
+| `display-advanced` | Display refresh rate, per-app graphics and default graphics |
+| `sound-devices`, `sound-defaultinputproperties`, `sound-defaultoutputproperties` | Audio device list, default microphone and speaker properties |
+| `quietmoments`, `quiethours` | Do not disturb schedule, presentations, games and focus settings |
+| `energyrecommendations`, `batterysaver` | Energy recommendations, battery saver and app usage |
+| `network-advancedsettings`, `network-wifisettings`, `network-cellular` | Adapter settings, saved Wi-Fi networks and cellular service |
+| `personalization-start`, `themes`, `personalization-lighting` | Start menu and folders, themes and dynamic lighting |
+| `workplace`, `otherusers`, `assignedaccess` | Work or school accounts, other users and kiosk setup |
+| `privacy-` | App access to folders, screen captures, contacts, calls, notifications and other data |
+| `search-permissions`, `search-moredetails` | Windows Search permissions and indexing settings |
+| `windowsupdate-`, `delivery-optimization` | Active hours, optional updates, restart options and update bandwidth |
+| `activation`, `developers` | Activation and developer settings |
+
+Opening a page leaves the decision to change a setting with the user. Windows may redirect or omit a page on some builds or devices. Tests verify the registered URI and handoff with a recording adapter. The live destination still needs the build and device checks below.
+
+## Native taskbar and quick actions
+
+Type a phrase or chord in the launcher or Windows access panel. For example, `VeyloraRxCtl access "jump list"` shows the available positions. Selecting a row reveals Windows before sending the [Windows shortcut](https://support.microsoft.com/en-us/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec). The Resume window is shown without requesting activation. On failure the shell records a local alert and leaves the panel closed. Resume explicitly to see the alert.
+
+| Search by ID | Shortcut | Windows action |
+| --- | --- | --- |
+| `taskbar-focus` | Win+T | Focus taskbar applications. Repeat the physical shortcut to cycle through them. |
+| `jump-list-1` through `jump-list-10` | Win+Alt+1 through Win+Alt+9, then Win+Alt+0 | Open the jump list for the corresponding pinned position on the Windows taskbar. An empty slot may do nothing. These are independent of VeyloraRx pins. |
+| `sound-output` | Win+Ctrl+V | Open output selection, spatial audio and the mixer on supported Windows builds. |
+| `clock-flyout` | Win+Alt+D | Toggle the Windows date and time flyout. |
+| `quick-assist` | Win+Ctrl+Q | Request Quick Assist. Windows controls availability and connection consent. |
+
+[Dispatch tests](../tests/VeyloraRx.Controls.Tests/TaskbarControlsTests.cs) verify the key sequence and reverse releases without sending input to other applications. [Private desktop tests](../tests/VeyloraRx.Tests/WindowsHandoffTests.cs) check a rejected handoff. Physical focus, taskbar ordering and feature availability still require comparison with the stock desktop.
+
+## Accessibility and input
+
+Search for `toggle` to compare the [accessibility shortcuts](Accessibility-actions.png) without invoking them. Search for `input` to see the [keyboard layout shortcuts](Input-layouts.png).
+
+Use `VeyloraRxCtl access magnifier` to see the actions and the separate settings page. Windows-key shortcuts reveal Windows before dispatch. The two Left Alt combinations leave the dock in place. Release held modifiers before invoking a shortcut.
+
+| Search by ID | Action and shortcut |
+| --- | --- |
+| `magnifier-zoom-in`, `magnifier-zoom-out`, `magnifier-close` | Open or zoom in with Win+Plus, zoom out with Win+Minus, or close with Win+Esc |
+| `narrator-toggle`, `on-screen-keyboard` | Toggle Narrator with Win+Ctrl+Enter or the on-screen keyboard with Win+Ctrl+O |
+| `live-captions`, `color-filters-toggle` | Open live captions with Win+Ctrl+L or toggle colour filters with Win+Ctrl+C |
+| `high-contrast-toggle`, `mouse-keys-toggle` | Press Left Alt+Left Shift with Print Screen for high contrast or Num Lock for Mouse Keys |
+| `voice-typing-focus` | Focus an open voice typing window with Win+Alt+H |
+| `input-language-next`, `input-language-previous` | Next layout with Win+Space or previous layout with Win+Shift+Space |
+| `input-option-previous` | Return to the previously selected input option with Win+Ctrl+Space |
+
+Windows controls the [accessibility shortcuts](https://support.microsoft.com/en-us/accessibility/windows/windows-keyboard-shortcuts-for-accessibility) and [keyboard layout selection](https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows). The colour filter shortcut must be enabled in Settings. [Live captions](https://support.microsoft.com/en-us/accessibility/windows/use-live-captions-to-better-understand-audio) can require first-use setup. Keyboard changes depend on the installed layouts. The automated tests check the requested key sequence and cleanup. Confirm the observed effect on each supported Windows build.
 
 ## Administration and diagnostics
 
@@ -44,32 +97,34 @@ VeyloraRx resolves eight registered consoles through the system copy of `mmc.exe
 
 ## Explorer destinations
 
-Open the [VeyloraRx browser](Files.md) with `VeyloraRxCtl files`. Use **Actions → Open in Windows File Explorer** for the current folder, shell extensions, Recycle Bin operations, security properties, bulk transfers and cross-volume moves. **Windows File Explorer** remains a separate launcher command. The file browser keeps its copy or move selection within the session and leaves the Windows clipboard alone.
+Open the [VeyloraRx browser](Files.md) with `VeyloraRxCtl files`. Choose **Recycle Bin** or **Network** in the sidebar or compact **Actions** menu. Windows handles any subsequent actions, including restore. Use **Actions → Open in Windows File Explorer** for the current folder, shell extensions, security properties, bulk transfers and cross-volume moves. **Windows File Explorer** remains a separate launcher command. The file browser keeps its copy or move selection within the session and leaves the Windows clipboard alone.
 
 Use `VeyloraRxCtl access shell:` to filter the panel. Select a row to open it. For a direct handoff use `VeyloraRxCtl folder downloads --json`. The client accepts a single lower-case ID and VeyloraRx checks it against this fixed list. Arbitrary paths, URI input and unrelated controls are rejected.
 
-| Folder ID | Windows destination |
-| --- | --- |
-| `this-pc` | This PC |
-| `downloads` | Downloads |
-| `documents` | Documents |
-| `pictures` | Pictures |
-| `videos` | Videos |
-| `music` | Music |
-| `desktop` | Desktop |
-| `recycle-bin` | Recycle Bin |
-| `network-folder` | Network |
-| `control-panel` | Control Panel |
-| `apps-folder` | All applications |
-| `windows-tools` | Windows Tools |
-| `network-connections` | Network connections |
-| `printers-folder` | Printers |
-| `fonts-folder` | Fonts |
-| `libraries` | Libraries |
-| `profile` | User profile |
-| `recent-items` | Recent items |
-| `send-to` | Send to destinations |
-| `startup-folder` | Startup folder |
+In a standalone file window, press **Ctrl+L** and enter a name from the last column. Matching ignores case and requires the entire address. Windows opens the destination separately.
+
+| Folder ID | Windows destination | Address |
+| --- | --- | --- |
+| `this-pc` | This PC | `shell:MyComputerFolder` |
+| `downloads` | Downloads | `shell:Downloads` |
+| `documents` | Documents | `shell:Personal` |
+| `pictures` | Pictures | `shell:My Pictures` |
+| `videos` | Videos | `shell:My Video` |
+| `music` | Music | `shell:My Music` |
+| `desktop` | Desktop | `shell:Desktop` |
+| `recycle-bin` | Recycle Bin | `shell:RecycleBinFolder` |
+| `network-folder` | Network | `shell:NetworkPlacesFolder` |
+| `control-panel` | Control Panel | `shell:ControlPanelFolder` |
+| `apps-folder` | All applications | `shell:AppsFolder` |
+| `windows-tools` | Windows Tools | `shell:Common Administrative Tools` |
+| `network-connections` | Network connections | `shell:ConnectionsFolder` |
+| `printers-folder` | Printers | `shell:PrintersFolder` |
+| `fonts-folder` | Fonts | `shell:Fonts` |
+| `libraries` | Libraries | `shell:Libraries` |
+| `profile` | User profile | `shell:Profile` |
+| `recent-items` | Recent items | `shell:Recent` |
+| `send-to` | Send to destinations | `shell:SendTo` |
+| `startup-folder` | Startup folder | `shell:Startup` |
 
 [![Explorer destinations in the Windows access panel](Folders.png)](Folders.png)
 

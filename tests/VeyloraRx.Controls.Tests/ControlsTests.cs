@@ -14,7 +14,7 @@ public sealed class ControlsTests
     private const string Display = "display";
 
     /// <summary>The expected catalogue size.</summary>
-    private const int ControlCount = 146;
+    private const int ControlCount = 245;
 
     /// <summary>The successful shell result.</summary>
     private const int Success = 33;
@@ -23,13 +23,20 @@ public sealed class ControlsTests
     private const int Failure = 32;
 
     /// <summary>The expected URI launches.</summary>
-    private const int UriCount = 119;
+    private const int UriCount = 191;
 
     /// <summary>The expected keyboard events.</summary>
-    private const int KeyCount = 96;
+    private const int KeyCount = 248;
 
     /// <summary>The key release flag.</summary>
     private const uint KeyUp = 2;
+
+    /// <summary>Keyboard controls that leave focus with the current desktop application.</summary>
+    private static readonly string[] ForegroundControls =
+    [
+        "task-manager", "volume-up", "volume-down", "mute", "play", "next", "previous",
+        "high-contrast-toggle", "mouse-keys-toggle",
+    ];
 
     /// <summary>Verifies administration tools use absolute native paths and bounded arguments.</summary>
     /// <returns>The test task.</returns>
@@ -106,6 +113,47 @@ public sealed class ControlsTests
         }
     }
 
+    /// <summary>Checks compact input, visible labels and aliases without accepting arbitrary key sequences.</summary>
+    /// <returns>The test task.</returns>
+    [Test]
+    public async Task ShortcutSearchUsesOnlyRegisteredBindings()
+    {
+        const int PowerAliases = 4;
+        var compact = SystemControls.Search("  win+ctrl+enter  ");
+        var spaced = SystemControls.Search("Win + Ctrl + Enter");
+        var contrast = SystemControls.Search("Left Alt+Left Shift+Print Screen");
+        await Assert.That(compact.Count).IsEqualTo(1);
+        await Assert.That(compact[0].Id).IsEqualTo("narrator-toggle");
+        await Assert.That(spaced.Count).IsEqualTo(1);
+        await Assert.That(spaced[0]).IsEqualTo(compact[0]);
+        await Assert.That(contrast.Count).IsEqualTo(1);
+        await Assert.That(contrast[0].Id).IsEqualTo("high-contrast-toggle");
+        await Assert.That(SystemControls.Search("Win+X").Count).IsEqualTo(PowerAliases);
+        await Assert.That(SystemControls.Search("Win+Ctrl+Alt+Unknown")).IsEmpty();
+        await Assert.That(SystemControls.Shortcut("mute")).IsNull();
+        await Assert.That(SystemControls.Shortcut("not-registered")).IsNull();
+        await Assert.That(static () => SystemControls.Matches(null!, "test")).Throws<ArgumentNullException>();
+        await Assert.That(static () => SystemControls.Matches(SystemControls.Items[0], null!)).Throws<ArgumentNullException>();
+        await Assert.That(static () => SystemControls.Execute("Win+X")).Throws<ArgumentException>();
+    }
+
+    /// <summary>Checks complete key names, mixed chord separators and malformed input.</summary>
+    /// <returns>The test task.</returns>
+    [Test]
+    public async Task ShortcutKeysAndMixedSpacing()
+    {
+        var narrator = SystemControls.Search("Win +Ctrl+\t Enter")[0];
+        await Assert.That(narrator.Id).IsEqualTo("narrator-toggle");
+        await Assert.That(SystemControls.Matches(narrator, "Enter")).IsTrue();
+        await Assert.That(SystemControls.Matches(narrator, "nte")).IsFalse();
+        await Assert.That(SystemControls.Matches(narrator, "Ctrl  +  EN")).IsTrue();
+        await Assert.That(SystemControls.Matches(narrator, "Win +  Ctrl+Enter+")).IsFalse();
+        await Assert.That(SystemControls.Matches(narrator, "Win +  Ctrl++Enter")).IsFalse();
+        await Assert.That(SystemControls.Search("Left Alt\t+Left Shift +  Print Screen")[0].Id).IsEqualTo("high-contrast-toggle");
+        const int LongPaste = 1024;
+        await Assert.That(SystemControls.Search($"Win + Ctrl + Enter{new string('x', LongPaste)}")).IsEmpty();
+    }
+
     /// <summary>Verifies documented settings pages resolve to their fixed destinations.</summary>
     /// <returns>The test task.</returns>
     [Test]
@@ -120,6 +168,25 @@ public sealed class ControlsTests
             "easeofaccess-mousepointer", "easeofaccess-narrator", "easeofaccess-speechrecognition", "easeofaccess-cursor",
             "easeofaccess-visualeffects", "privacy-activityhistory", "privacy-feedback", "privacy-broadfilesystemaccess",
             "privacy-voiceactivation", "findmydevice", "windowsupdate-options", "windowsupdate-history",
+            "display-advanced", "display-advancedgraphics", "display-advancedgraphics-default",
+            "sound-devices", "sound-defaultinputproperties", "sound-defaultoutputproperties", "quiethours",
+            "quietmomentsscheduled", "quietmomentspresentation", "quietmomentsgame", "energyrecommendations",
+            "batterysaver", "batterysaver-usagedetails", "crossdevice", "mobile-devices", "pen-button",
+            "keyboard-advanced", "devicestyping-hwkbtextsuggestions", "network-wifisettings",
+            "network-advancedsettings", "network-cellular", "network-dialup", "personalization-start",
+            "personalization-start-places", "personalization-lighting", "personalization-textinput",
+            "personalization-touchkeyboard", "themes", "appsforwebsites", "videoplayback", "workplace",
+            "otherusers", "assignedaccess", "family-group", "regionformatting", "speech", "gaming-gamebar",
+            "gaming-gamedvr", "privacy-accountinfo", "privacy-appdiagnostics",
+            "privacy-automaticfiledownloads", "privacy-calendar", "privacy-callhistory", "privacy-contacts",
+            "privacy-documents", "privacy-downloadsfolder", "privacy-email", "privacy-eyetracker",
+            "privacy-graphicscaptureprogrammatic", "privacy-graphicscapturewithoutborder",
+            "privacy-speechtyping", "privacy-messaging", "privacy-motion", "privacy-musiclibrary",
+            "privacy-notifications", "privacy-customdevices", "privacy-phonecalls", "privacy-pictures",
+            "privacy-radios", "privacy-speech", "privacy-tasks", "privacy-videos", "search-permissions",
+            "search-moredetails", "activation", "developers", "windowsupdate-activehours",
+            "windowsupdate-optionalupdates", "windowsupdate-restartoptions", "delivery-optimization",
+            "delivery-optimization-activity", "delivery-optimization-advanced",
         ];
         foreach (var id in ids)
         {
@@ -226,16 +293,21 @@ public sealed class ControlsTests
         {
             SystemControls.Execute(item.Id, launcher);
             var native = item.Target.StartsWith("key:", StringComparison.Ordinal)
-                && item.Id is not ("task-manager" or "volume-up" or "volume-down" or "mute" or "play" or "next" or "previous");
+                && Array.IndexOf(ForegroundControls, item.Id) < 0;
             await Assert.That(SystemControls.RequiresNativeDesktop(item)).IsEqualTo(native);
         }
 
         await Assert.That(targets.Count).IsEqualTo(UriCount);
         await Assert.That(events.Count).IsEqualTo(KeyCount);
-        await Assert.That(events[0]).IsEqualTo(((byte)0x5B, 0U));
-        await Assert.That(events[1]).IsEqualTo(((byte)0x5B, KeyUp));
+        await Assert.That(events[0]).IsEqualTo(((byte)0x5B, 1U));
+        await Assert.That(events[1]).IsEqualTo(((byte)0x5B, 1U | KeyUp));
         await Assert.That(() => launcher.Execute(null!)).Throws<ArgumentNullException>();
         await Assert.That(() => launcher.Execute(new("bad", "Bad", "file:bad"))).Throws<ArgumentException>();
+        var unknownChord = SystemControls.Items[0] with { Target = "key:unknown" };
+        await Assert.That(SystemControls.RequiresNativeDesktop(unknownChord)).IsFalse();
+        await Assert.That(() => launcher.Execute(unknownChord)).Throws<ArgumentException>();
+        await Assert.That(events.Count).IsEqualTo(KeyCount);
+        await Assert.That(targets.Count).IsEqualTo(UriCount);
         var modified = SystemControls.Items[0] with { Id = "changed", Title = "Changed", Target = "file:bad" };
         await Assert.That(() => launcher.Execute(modified)).Throws<ArgumentException>();
         await Assert.That(() => SystemControls.Execute("bad", launcher)).Throws<ArgumentException>();

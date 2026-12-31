@@ -1,0 +1,98 @@
+// Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
+// Chris Pulman and contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+
+using VeyloraRx.Clipboard;
+using static VeyloraRx.NativeMethods;
+
+namespace VeyloraRx;
+
+/// <summary>Receives physical file drops independently of shelf references.</summary>
+internal sealed partial class Desktop
+{
+    /// <summary>Copies dropped items into the loaded directory on the active tab.</summary>
+    internal sealed partial class ExplorerWindow
+    {
+        /// <summary>Tracks whether the shell can target this frame.</summary>
+        private bool _acceptsDrops;
+
+        /// <summary>Maps fixed-height virtual rows without truncating the index to a 16-bit word.</summary>
+        /// <param name="point">Signed list client coordinates packed into a POINT.</param>
+        /// <param name="client">Visible client area excluding scroll bars.</param>
+        /// <param name="first">First visible row.</param>
+        /// <param name="height">Physical height of one list row.</param>
+        /// <returns>The candidate row or minus one for background.</returns>
+        internal static int DropIndex(long point, NativeRect client, int first, int height)
+        {
+            const int CoordinateBits = 32;
+            var x = (int)point;
+            var y = (int)(point >> CoordinateBits);
+            return (uint)x >= (uint)client.Right || (uint)y >= (uint)client.Bottom || first < 0 || height <= 0
+                ? -1
+                : first + (y / height);
+        }
+
+        /// <summary>Advertises a target only while the displayed folder is usable.</summary>
+        private void UpdateDropTarget()
+        {
+            var enabled = !_pending && _mode.Length == 0 && _view.Directory.Length > 0;
+            if (_acceptsDrops == enabled)
+            {
+                return;
+            }
+
+            _acceptsDrops = enabled;
+            DragAcceptFiles(Window, enabled ? 1 : 0);
+        }
+
+        /// <summary>Captures the target from the current tab and list scroll position before dispatching file work.</summary>
+        /// <param name="point">Client coordinates relative to the frame.</param>
+        /// <returns>Destination folder for this drop.</returns>
+        private string DropDestination(long point)
+        {
+            const uint GetTopIndex = 0x18E;
+            const uint GetItemHeight = 0x1A1;
+            _ = MapWindowPoints(Window, _list, ref point, 1);
+            _ = GetClientRect(_list, out var client);
+            var first = (int)SendMessage(_list, GetTopIndex, 0, 0);
+            var height = (int)SendMessage(_list, GetItemHeight, 0, 0);
+            return _view.DropDirectory(DropIndex(point, client, first, height));
+        }
+
+        /// <summary>Consumes the native payload exactly once, even when navigation or another operation intervenes.</summary>
+        /// <param name="drop">Shell-owned file list transferred by WM_DROPFILES.</param>
+        private void ReceiveDrop(nint drop)
+        {
+            try
+            {
+                if (!_acceptsDrops || _host._operation is not null)
+                {
+                    _status = "Open a folder and wait for any current operation to finish.";
+                    return;
+                }
+
+                var sources = ClipboardText.ReadDrop(drop);
+                if (sources.Length == 0)
+                {
+                    _status = "Drop up to 1,024 files or folders with complete paths.";
+                    return;
+                }
+
+                if (DragQueryPoint(drop, out var point) == 0)
+                {
+                    _status = "Drop inside the folder window.";
+                    return;
+                }
+
+                var destination = DropDestination(point);
+                _host.StartTransfer("copy", sources, destination, string.Empty);
+                _status = $"Copying to {destination}…";
+            }
+            finally
+            {
+                DragFinish(drop);
+                Repaint();
+            }
+        }
+    }
+}

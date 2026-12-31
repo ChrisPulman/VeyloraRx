@@ -15,6 +15,12 @@ public sealed partial class DesktopTests
     /// <summary>IPC recovery request.</summary>
     private const string RevealCommand = "reveal";
 
+    /// <summary>IPC explicit retry request.</summary>
+    private const string ResumeCommand = "resume";
+
+    /// <summary>IPC mode query.</summary>
+    private const string StatusCommand = "status";
+
     /// <summary>Timer notification to the bar.</summary>
     private const uint HealthTick = 0x113;
 
@@ -30,7 +36,7 @@ public sealed partial class DesktopTests
     public async Task GuardedSessionTransitions()
     {
         var trace = await SessionTrace(CheckReservation);
-        await Assert.That(trace).IsEqualTo("takeover|True|True|True|revealed|0|alongside|True|True|True");
+        await Assert.That(trace).IsEqualTo("takeover|True|True|True|revealed|0|revealed|True|True|True");
     }
 
     /// <summary>Runs both real message pumps on a non-interactive desktop.</summary>
@@ -49,6 +55,252 @@ public sealed partial class DesktopTests
     {
         var trace = await SessionTrace(CheckCallbackFailure);
         await Assert.That(trace).IsEqualTo("1|True|True");
+    }
+
+    /// <summary>Checks interruption at each claim boundary stops further appbar registrations.</summary>
+    /// <param name="boundary">Platform operation that interrupts ownership.</param>
+    /// <param name="reconfigure">Whether to interrupt a running display reconfiguration.</param>
+    /// <param name="interruption">Guard loss, event request, or native Reveal notification.</param>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    [Arguments("hide", false, 0)]
+    [Arguments("hide", false, 1)]
+    [Arguments("register", false, 0)]
+    [Arguments("register", false, 1)]
+    [Arguments("register", false, 2)]
+    [Arguments("reserve", false, 0)]
+    [Arguments("reserve", false, 1)]
+    [Arguments("reserve", false, 2)]
+    [Arguments("move", false, 0)]
+    [Arguments("move", false, 1)]
+    [Arguments("release", true, 0)]
+    [Arguments("release", true, 1)]
+    [Arguments("display", true, 0)]
+    [Arguments("display", true, 1)]
+    [Arguments("register", true, 0)]
+    [Arguments("register", true, 1)]
+    [Arguments("register", true, 2)]
+    [Arguments("reserve", true, 0)]
+    [Arguments("reserve", true, 1)]
+    [Arguments("reserve", true, 2)]
+    [Arguments("move", true, 0)]
+    [Arguments("move", true, 1)]
+    public async Task ReservationInterruptionRevealsWindows(string boundary, bool reconfigure, int interruption)
+    {
+        var trace = await SessionTrace(() => InterruptReservation(boundary, reconfigure, interruption));
+        await Assert.That(trace).IsEqualTo("True|revealed|True|True|True|takeover|True");
+    }
+
+    /// <summary>Releases all claims when ownership changes during an appbar callback.</summary>
+    /// <param name="requestReveal">Whether to request Reveal instead of losing the guard.</param>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task AppBarCallbackChecksOwnership(bool requestReveal)
+    {
+        var trace = await SessionTrace(() =>
+        {
+            using var root = new SessionRoot();
+            using var request = new ManualResetEvent(false);
+            using var probe = new GuardProbe { Ready = true };
+            using var recovery = new RecoverySession(probe);
+            using var model = new ShellModel(root.Path, root.Path);
+            using var host = new Desktop(model, recovery, layout: probe) { RevealRequest = request };
+            host.Prepare(false);
+            _ = Call(host, RevealCommand);
+            _ = Call(host, ResumeCommand);
+            var registered = probe.Registered;
+            probe.DuringReserve = () =>
+            {
+                if (requestReveal)
+                {
+                    _ = request.Set();
+                }
+                else
+                {
+                    probe.Ready = false;
+                }
+            };
+            _ = SendMessage(host.Bar, AppBarChangedMessage, 1, 0);
+            return
+            [
+                Call(host, StatusCommand),
+                (!probe.Hidden && probe.Reserved.Count == 0 && probe.Registered == registered).ToString(),
+                (IsWindowVisible(host.ResumeWindow) != 0 && IsWindowVisible(host.Bar) == 0).ToString(),
+            ];
+        });
+        await Assert.That(trace).IsEqualTo("revealed|True|True");
+    }
+
+    /// <summary>Returns native access before a reservation failure leaves the native callback.</summary>
+    /// <param name="failureAt">Claim whose negotiation throws.</param>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    [Arguments(1)]
+    [Arguments(2)]
+    public async Task ReservationFailureReleasesPriorClaims(int failureAt)
+    {
+        const int ResumeCommandId = 101;
+        var trace = await SessionTrace(() =>
+        {
+            using var root = new SessionRoot();
+            using var probe = new GuardProbe { Ready = true };
+            using var recovery = new RecoverySession(probe);
+            using var model = new ShellModel(root.Path, root.Path);
+            using var host = new Desktop(model, recovery, layout: probe);
+            host.Prepare(false);
+            _ = Call(host, RevealCommand);
+            probe.DuringReserve = () =>
+            {
+                if (probe.Registered == failureAt)
+                {
+                    throw new InvalidOperationException("Reservation failed");
+                }
+            };
+            _ = SendMessage(host.ResumeWindow, 0x111, ResumeCommandId, 0);
+            var nativeAccess = !probe.Hidden && probe.Reserved.Count == 0;
+            return [host.Pump().ToString(System.Globalization.CultureInfo.InvariantCulture), nativeAccess.ToString()];
+        });
+        await Assert.That(trace).IsEqualTo("1|True");
+    }
+
+    /// <summary>Injects ownership loss without touching the interactive desktop or system appbars.</summary>
+    /// <param name="boundary">Operation where ownership changes.</param>
+    /// <param name="reconfigure">Whether initial takeover precedes the interruption.</param>
+    /// <param name="interruption">Guard loss, event, or native message.</param>
+    /// <returns>Claim count, recovery visibility, and retry observations.</returns>
+    private static List<string> InterruptReservation(string boundary, bool reconfigure, int interruption)
+    {
+        using var root = new SessionRoot();
+        using var request = new ManualResetEvent(false);
+        using var probe = new GuardProbe { Ready = true };
+        using var recovery = new RecoverySession(probe);
+        using var model = new ShellModel(root.Path, root.Path);
+        var interrupted = false;
+        var inject = false;
+        Desktop? host = null;
+        void Interrupt()
+        {
+            if (!inject || interrupted)
+            {
+                return;
+            }
+
+            interrupted = true;
+            InterruptOwnership(probe, request, host!, interruption);
+        }
+
+        using var desktop = new Desktop(model, recovery, layout: probe) { RevealRequest = request, EnumerateDisplays = () => ReadInterruptedDisplays(boundary, Interrupt) };
+        host = desktop;
+        host.Prepare(false);
+        _ = Call(host, RevealCommand);
+        if (reconfigure)
+        {
+            _ = Call(host, ResumeCommand);
+        }
+
+        var before = probe.Registered;
+        SetInterruption(probe, boundary, Interrupt);
+        inject = true;
+        if (reconfigure)
+        {
+            _ = SendMessage(host.Bar, ApplyLayout, 0, 0);
+        }
+        else
+        {
+            _ = Call(host, ResumeCommand);
+        }
+
+        var expected = boundary is "hide" or "release" or "display" ? 0 : 1;
+        var trace = new List<string>
+        {
+            (interrupted && probe.Registered - before == expected).ToString(),
+            Call(host, StatusCommand),
+            (!probe.Hidden && probe.Reserved.Count == 0).ToString(),
+            (IsWindowVisible(host.ResumeWindow) != 0).ToString(),
+            (IsWindowVisible(host.Bar) == 0).ToString(),
+        };
+        probe.Ready = true;
+        _ = Call(host, ResumeCommand);
+        trace.Add(Call(host, StatusCommand));
+        trace.Add((probe.Hidden && probe.Reserved.Count >= 2 && IsWindowVisible(host.ResumeWindow) == 0).ToString());
+        return trace;
+    }
+
+    /// <summary>Injects recovery between releasing old claims and acquiring new ones.</summary>
+    /// <param name="boundary">Selected interruption boundary.</param>
+    /// <param name="interrupt">One-shot recovery request.</param>
+    /// <returns>The private desktop topology.</returns>
+    private static DisplayMonitor[] ReadInterruptedDisplays(string boundary, Action interrupt)
+    {
+        if (boundary == "display")
+        {
+            interrupt();
+        }
+
+        return MonitorTopology.Enumerate();
+    }
+
+    /// <summary>Changes the simulated ownership at a selected platform boundary.</summary>
+    /// <param name="probe">Simulated shell and watchdog.</param>
+    /// <param name="request">Independent recovery signal.</param>
+    /// <param name="host">Host receiving native notifications.</param>
+    /// <param name="interruption">Guard loss, event, or message.</param>
+    private static void InterruptOwnership(GuardProbe probe, ManualResetEvent request, Desktop host, int interruption)
+    {
+        if (interruption == 0)
+        {
+            probe.Ready = false;
+        }
+        else if (interruption == 1)
+        {
+            _ = request.Set();
+        }
+        else
+        {
+            _ = SendMessage(host.Bar, Desktop.RevealMessage, 0, 0);
+        }
+    }
+
+    /// <summary>Installs the interruption on one appbar or recovery operation.</summary>
+    /// <param name="probe">Platform receiving the callback.</param>
+    /// <param name="boundary">Selected operation.</param>
+    /// <param name="interrupt">One-shot interruption.</param>
+    private static void SetInterruption(GuardProbe probe, string boundary, Action interrupt)
+    {
+        switch (boundary)
+        {
+            case "hide":
+            {
+                probe.DuringHide = interrupt;
+                break;
+            }
+
+            case "register":
+            {
+                probe.DuringRegister = interrupt;
+                break;
+            }
+
+            case "reserve":
+            {
+                probe.DuringReserve = interrupt;
+                break;
+            }
+
+            case "move":
+            {
+                probe.DuringMove = interrupt;
+                break;
+            }
+
+            case "release":
+            {
+                probe.DuringRemove = interrupt;
+                break;
+            }
+        }
     }
 
     /// <summary>Runs a synchronous test with all native state owned by the new window thread.</summary>
@@ -87,8 +339,8 @@ public sealed partial class DesktopTests
     /// <returns>Observed ownership and navigation state.</returns>
     private static List<string> CheckReservation()
     {
-        const string Status = "status";
-        const string Resume = "resume";
+        const string Status = StatusCommand;
+        const string Resume = ResumeCommand;
         using var root = new SessionRoot();
         using var probe = new GuardProbe { Ready = true };
         using var recovery = new RecoverySession(probe);
@@ -147,6 +399,9 @@ public sealed partial class DesktopTests
         _ = SendMessage(bar, HealthTick, 0, 0);
         model.State.Open(ShellPage.Calendar);
         _ = SendMessage(bar, HealthTick, 0, 0);
+        model.State.SetQuery("+ test tomorrow 09:00 tz:");
+        _ = SendMessage(bar, HealthTick, 0, 0);
+        model.State.SetQuery(string.Empty);
         var panel = FindWindow(HostClass, "VeyloraRx  /  Calendar");
         _ = SendMessage(panel, AppBarChangedMessage, 1, 0);
         _ = SendMessage(panel, Close, 0, 0);
@@ -177,7 +432,7 @@ public sealed partial class DesktopTests
         {
             host.Prepare(false);
             _ = Call(host, RevealCommand);
-            _ = Call(host, "resume");
+            _ = Call(host, ResumeCommand);
             fail = true;
             _ = PostMessage(FindWindow(HostClass, HostTitle), ApplyLayout, 0, 0);
             status = host.Pump();
@@ -229,6 +484,9 @@ public sealed partial class DesktopTests
         /// <summary>Gets the number of layout notifications.</summary>
         internal int Moves { get; private set; }
 
+        /// <summary>Gets the cumulative number of registration attempts.</summary>
+        internal int Registered { get; private set; }
+
         /// <summary>Gets the current work-area claims.</summary>
         internal HashSet<nint> Reserved { get; } = [];
 
@@ -240,6 +498,18 @@ public sealed partial class DesktopTests
 
         /// <summary>Gets or sets an action after the simulated taskbar changes.</summary>
         internal Action? DuringHide { get; set; }
+
+        /// <summary>Gets or sets an action after appbar registration.</summary>
+        internal Action? DuringRegister { get; set; }
+
+        /// <summary>Gets or sets an action during work-area negotiation.</summary>
+        internal Action? DuringReserve { get; set; }
+
+        /// <summary>Gets or sets an action after an appbar move.</summary>
+        internal Action? DuringMove { get; set; }
+
+        /// <summary>Gets or sets an action after an existing claim is released.</summary>
+        internal Action? DuringRemove { get; set; }
 
         /// <inheritdoc/>
         public bool ArmGuard(nint hostWindow, uint revealMessage)
@@ -274,19 +544,33 @@ public sealed partial class DesktopTests
         public void Reveal(nint hostWindow) => Hidden = false;
 
         /// <inheritdoc/>
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        public void Register(nint window, uint callbackMessage) => Reserved.Add(window);
+        public void Register(nint window, uint callbackMessage)
+        {
+            _ = Reserved.Add(window);
+            Registered++;
+            DuringRegister?.Invoke();
+        }
 
         /// <inheritdoc/>
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        public DisplayBounds Reserve(nint window, AppBarEdge edge, DisplayBounds bounds) => bounds;
+        public DisplayBounds Reserve(nint window, AppBarEdge edge, DisplayBounds bounds)
+        {
+            DuringReserve?.Invoke();
+            return bounds;
+        }
 
         /// <inheritdoc/>
-        public void Move(nint window, DisplayBounds bounds) => Moves++;
+        public void Move(nint window, DisplayBounds bounds)
+        {
+            Moves++;
+            DuringMove?.Invoke();
+        }
 
         /// <inheritdoc/>
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        public void Remove(nint window) => Reserved.Remove(window);
+        public void Remove(nint window)
+        {
+            _ = Reserved.Remove(window);
+            DuringRemove?.Invoke();
+        }
 
         /// <inheritdoc/>
         public void Dispose()

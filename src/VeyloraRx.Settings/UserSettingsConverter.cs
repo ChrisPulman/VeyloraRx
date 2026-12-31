@@ -53,6 +53,7 @@ internal sealed class UserSettingsConverter : JsonConverter<UserSettings>
 
         writer.WriteEndArray();
         writer.WriteBoolean("clipboardHistory", value.ClipboardHistory);
+        writer.WriteBoolean("persistDriveCache", value.PersistDriveCache);
         writer.WriteString("dockEdge", value.DockEdge);
         writer.WriteBoolean("showClock", value.ShowClock);
         writer.WriteBoolean("dockReserve", value.DockReserve);
@@ -117,6 +118,11 @@ internal sealed class UserSettingsConverter : JsonConverter<UserSettings>
     /// <returns>Updated settings.</returns>
     private static UserSettings ApplyOther(UserSettings settings, JsonProperty property)
     {
+        if (property.NameEquals("persistDriveCache"))
+        {
+            return settings with { PersistDriveCache = property.Value.GetBoolean() };
+        }
+
         if (property.NameEquals("showClock"))
         {
             return settings with { ShowClock = property.Value.GetBoolean() };

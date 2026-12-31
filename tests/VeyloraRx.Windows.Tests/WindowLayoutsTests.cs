@@ -109,6 +109,7 @@ public sealed partial class WindowLayoutsTests
         var platform = new FakeLayoutPlatform { Workspace = new(1, new(Left, Top, Right, Bottom), 0, 0, [first, second]) };
         var session = new WindowLayouts(platform, Environment.CurrentManagedThreadId);
         var results = new List<bool> { session.Arrange(InvalidKind) == 0, session.Undo() == 0, session.Arrange(WindowLayoutKind.Columns, count) == count, platform.Anchor == count };
+        session.ForgetWindow(count + 1);
         platform.FailedHandle = count;
         results.Add(session.Undo() == 1);
         results.Add(session.Undo() == 0);
@@ -117,6 +118,16 @@ public sealed partial class WindowLayoutsTests
         results.Add(session.Undo() == 0);
         platform.FailedHandle = 0;
         results.Add(session.Arrange(WindowLayoutKind.Grid) == count);
+        session.ForgetWindow(1);
+        results.Add(session.Undo() == 1 && platform.Restored[^1] == second);
+        results.Add(session.Arrange(WindowLayoutKind.Grid) == count);
+        platform.DuringApply = session.ForgetWindow;
+        var prior = platform.Applied.Count;
+        results.Add(session.Arrange(WindowLayoutKind.Grid) == 0);
+        results.Add(platform.Applied.Count == prior + 1);
+        results.Add(session.Undo() == 1 && platform.Restored[^1] == second);
+        platform.DuringApply = null;
+        results.Add(session.Arrange(WindowLayoutKind.Grid) == count);
         platform.Workspace = platform.Workspace with { Targets = [] };
         results.Add(session.Arrange(WindowLayoutKind.Rows) == 0);
         results.Add(session.Undo() == count);
@@ -124,6 +135,7 @@ public sealed partial class WindowLayoutsTests
         results.Add(session.Arrange(WindowLayoutKind.Columns) == 1);
         results.Add(session.Arrange(WindowLayoutKind.Rows) == 1);
         session.Dispose();
+        session.ForgetWindow(1);
         session.Dispose();
         results.Add(platform.Disposed);
         results.Add(session.Arrange(WindowLayoutKind.Grid) == 0);

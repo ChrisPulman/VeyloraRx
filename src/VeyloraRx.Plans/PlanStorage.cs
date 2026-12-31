@@ -49,6 +49,11 @@ internal static class PlanStorage
             writer.WriteNumber(nameof(entry.Recurrence), (int)entry.Recurrence);
             writer.WriteBoolean(nameof(entry.IsAllDay), entry.IsAllDay);
             writer.WriteNumber(nameof(entry.RecurrenceDay), entry.RecurrenceDay);
+            if (entry.ZoneId is not null)
+            {
+                writer.WriteString(nameof(entry.ZoneId), entry.ZoneId);
+            }
+
             if (entry.DueAt.HasValue)
             {
                 writer.WriteString(nameof(entry.DueAt), entry.DueAt.Value);
@@ -144,6 +149,12 @@ internal static class PlanStorage
     /// <exception cref="JsonException">Calendar metadata is invalid.</exception>
     private static void ReadRecurrenceProperty(PlanEntry entry, JsonProperty property)
     {
+        if (property.NameEquals(nameof(entry.ZoneId)))
+        {
+            entry.ZoneId = property.Value.GetString();
+            return;
+        }
+
         if (property.NameEquals(nameof(entry.Recurrence)))
         {
             entry.Recurrence = (PlanRecurrence)property.Value.GetInt32();

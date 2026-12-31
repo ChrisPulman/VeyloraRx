@@ -68,6 +68,9 @@ public sealed partial class WindowEvents : IDisposable
     /// <summary>Gets whether all event hooks were installed successfully.</summary>
     public bool IsListening => Volatile.Read(ref _disposed) == 0;
 
+    /// <summary>Gets the UI-thread observer for window creation and destruction before refresh coalescing.</summary>
+    public Action<nint>? LifetimeChanged { get; init; }
+
     /// <summary>Allows the next event to post a notification. Call before refreshing the window list.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Acknowledge() => Interlocked.Exchange(ref _pending, 0);
@@ -112,6 +115,17 @@ public sealed partial class WindowEvents : IDisposable
             return;
         }
 
+        if (eventType is 0x8000 or 0x8001)
+        {
+            LifetimeChanged?.Invoke(window);
+        }
+
+        RequestRefresh();
+    }
+
+    /// <summary>Coalesces refresh requests while permitting retry after a failed post.</summary>
+    private void RequestRefresh()
+    {
         if (Interlocked.CompareExchange(ref _pending, 1, 0) == 0 && !_native.Post(_hostWindow, _message))
         {
             _ = Interlocked.Exchange(ref _pending, 0);

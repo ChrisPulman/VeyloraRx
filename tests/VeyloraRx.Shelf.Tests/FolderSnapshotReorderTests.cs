@@ -70,6 +70,7 @@ public class FolderSnapshotReorderTests
             }
         }
 
+        await CheckReverse(initial);
         await Assert.That(snapshot[0].Name).IsEqualTo("a-folder");
         await Assert.That(snapshot[2].Name).IsEqualTo("a.txt");
         await Assert.That(snapshot.Descending).IsFalse();
@@ -107,5 +108,17 @@ public class FolderSnapshotReorderTests
         {
             Directory.Delete(path, true);
         }
+    }
+
+    /// <summary>Confirms paired views preserve identity and index bounds.</summary>
+    /// <param name="initial">Retained metadata in either direction.</param>
+    /// <returns>Direction assertions.</returns>
+    private static async Task CheckReverse(FolderSnapshot initial)
+    {
+        var reverse = initial.Reorder(initial.Order, !initial.Descending, CancellationToken.None);
+        await Assert.That(ReferenceEquals(initial, reverse.Reorder(initial.Order, initial.Descending, CancellationToken.None))).IsTrue();
+        await Assert.That(ReferenceEquals(reverse, initial.Reorder(initial.Order, !initial.Descending, CancellationToken.None))).IsTrue();
+        await Assert.That(() => reverse[-1]).Throws<IndexOutOfRangeException>();
+        await Assert.That(() => reverse[reverse.Count]).Throws<IndexOutOfRangeException>();
     }
 }

@@ -147,6 +147,7 @@ public class FolderSnapshotTests
         var snapshot = FolderSnapshot.Read(folder.Path, FolderOrder.Name, false, 1, CancellationToken.None);
         await Assert.That(snapshot.Count).IsEqualTo(0);
         await Assert.That(snapshot.Truncated).IsFalse();
+        await Assert.That(snapshot.Match("anything", CancellationToken.None).Count).IsEqualTo(0);
         await Assert.That(snapshot.Filter("anything").Length).IsEqualTo(0);
         await File.WriteAllTextAsync(Path.Combine(folder.Path, "first"), string.Empty);
         snapshot = FolderSnapshot.Read(folder.Path, FolderOrder.Name, false, 1, CancellationToken.None);
@@ -173,13 +174,53 @@ public class FolderSnapshotTests
         var snapshot = FolderSnapshot.Read(folder.Path, FolderOrder.Name, CancellationToken.None);
         await Assert.That(string.Join(',', snapshot.Filter("TXT"))).IsEqualTo("0,3");
         await Assert.That(string.Join(',', snapshot.Filter(string.Empty))).IsEqualTo("0,1,2,3");
-        await Assert.That(snapshot.Filter("missing").Length).IsEqualTo(0);
+        const string MissingQuery = "missing";
+        await Assert.That(snapshot.Filter(MissingQuery).Length).IsEqualTo(0);
         await Assert.That(snapshot.Filter("[1]")[0]).IsEqualTo(1);
         await Assert.That(snapshot.Count).IsEqualTo(names.Length);
         await Assert.That(() => snapshot.Filter(null!)).Throws<ArgumentNullException>();
         using var cancellation = new CancellationTokenSource();
         await cancellation.CancelAsync();
         await Assert.That(() => snapshot.Filter("x", cancellation.Token)).Throws<OperationCanceledException>();
+        await Assert.That(() => snapshot.Match(null!, CancellationToken.None)).Throws<ArgumentNullException>();
+        await Assert.That(() => snapshot.Match(string.Empty, cancellation.Token)).Throws<OperationCanceledException>();
+        var reversed = snapshot.Reorder(snapshot.Order, true, CancellationToken.None);
+        foreach (var source in new[] { snapshot, reversed })
+        {
+            foreach (var query in new[] { string.Empty, MissingQuery, "[1]", "TxT" })
+            {
+                var expected = source.Filter(query);
+                var matches = source.Match(query, CancellationToken.None);
+                await Assert.That(matches.Count).IsEqualTo(expected.Length);
+                for (var index = 0; index < expected.Length; index++)
+                {
+                    await Assert.That(matches[index]).IsEqualTo(expected[index]);
+                }
+            }
+        }
+    }
+
+    /// <summary>Retains ranges and sparse rows after scratch storage is reused.</summary>
+    /// <returns>A task representing the test.</returns>
+    [Test]
+    public async Task OwnsLogicalRowsAcrossOffsetBoundary()
+    {
+        const int Start = 11;
+        const int Last = Start + ushort.MaxValue;
+        int[][] cases = [[], [Start], [Start, Start + 1], [Start, Start + 1, Last], [Start, Last + 1]];
+        foreach (var expected in cases)
+        {
+            var scratch = (int[])expected.Clone();
+            var matches = new FolderMatches(scratch);
+            Array.Clear(scratch);
+            await Assert.That(matches.Count).IsEqualTo(expected.Length);
+            await Assert.That(() => matches[-1]).Throws<ArgumentOutOfRangeException>();
+            await Assert.That(() => matches[matches.Count]).Throws<ArgumentOutOfRangeException>();
+            for (var index = 0; index < matches.Count; index++)
+            {
+                await Assert.That(matches[index]).IsEqualTo(expected[index]);
+            }
+        }
     }
 
     /// <summary>Rejects invalid settings and propagates directory and cancellation failures.</summary>

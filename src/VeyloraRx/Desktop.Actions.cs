@@ -80,6 +80,12 @@ internal sealed partial class Desktop
     /// <summary>Gets the clipboard writer for explicitly selected results.</summary>
     internal Func<nint, string, bool> WriteClipboard { get; init; } = ClipboardText.WriteText;
 
+    /// <summary>Gets the file reference reader for explicit Windows paste requests.</summary>
+    internal Func<nint, string[]> ReadFileClipboard { get; init; } = ClipboardText.ReadFiles;
+
+    /// <summary>Gets the file reference writer for explicit Copy commands.</summary>
+    internal Func<nint, ReadOnlySpan<string>, bool> WriteFileClipboard { get; init; } = ClipboardText.WriteFiles;
+
     /// <summary>Gets the handler for allowlisted Windows controls.</summary>
     internal Action<string> ExecuteControl { get; init; } = SystemControls.Execute;
 
@@ -90,7 +96,7 @@ internal sealed partial class Desktop
     internal Func<nint, string, int> LaunchFile { get; init; } = ShellLaunch.Open;
 
     /// <summary>Gets the current row.</summary>
-    private Tile CurrentRow => State.SelectedIndex < ResultCount ? ResultAt(State.SelectedIndex) : default;
+    private Tile CurrentRow => _compactCount == 1 && State.SelectedIndex < ResultCount ? ResultAt(State.SelectedIndex) : default;
 
     /// <summary>Constructs a candidate from the current settings snapshot.</summary>
     /// <param name="row">The selected setting.</param>
@@ -101,6 +107,7 @@ internal sealed partial class Desktop
         "layout" => settings with { Layout = row.Target },
         "screens" => settings with { Displays = row.Target },
         "takeover" => settings with { Takeover = !settings.Takeover },
+        ShellModel.CacheVerb => settings with { PersistDriveCache = !settings.PersistDriveCache },
         "history" => settings with { ClipboardHistory = !settings.ClipboardHistory },
         "clock" => settings with { ShowClock = !settings.ShowClock },
         "reserve" => settings with { DockReserve = !settings.DockReserve },
@@ -203,12 +210,27 @@ internal sealed partial class Desktop
             }
         }
 
+        _compactCount = 1;
+        if (State.Page == ShellPage.Files)
+        {
+            SelectFileRow(ListWindow, index);
+        }
+        else
+        {
+            _ = SendMessage(ListWindow, SelectListItem, (nuint)index, 0);
+        }
+
+        UpdateSelectionActions();
+    }
+
+    /// <summary>Updates commands without collapsing an extended native selection.</summary>
+    private void UpdateSelectionActions()
+    {
         UpdatePinActions();
         UpdatePreview();
-        _ = SendMessage(ListWindow, SelectListItem, (nuint)index, 0);
         var action = GetDlgItem(Panel, ActionButton);
         Caption(GetDlgItem(Panel, DisplayButton), CurrentRow.Verb == WindowVerb ? "Snap" : "Layout");
-        Caption(action, TileText.Action(PreviewRow));
+        Caption(action, _compactCount > 1 ? $"{_compactCount:N0} selected" : TileText.Action(PreviewRow));
         _ = EnableWindow(action, CurrentRow.Title is null ? 0 : 1);
         _ = InvalidateRect(Panel, 0, 0);
     }
@@ -226,7 +248,15 @@ internal sealed partial class Desktop
     /// <param name="code">List notification.</param>
     private void ListActivated(int code)
     {
-        State.Select((int)SendMessage(ListWindow, Selection, 0, 0));
+        if (State.Page == ShellPage.Files)
+        {
+            ReadCompactSelection();
+        }
+        else
+        {
+            State.Select((int)SendMessage(ListWindow, Selection, 0, 0));
+        }
+
         if (code == DoubleClick)
         {
             InvokeCurrent();
@@ -265,7 +295,7 @@ internal sealed partial class Desktop
                 break;
             }
 
-            case UpButton or ViewButton or FilesButton:
+            case >= UpButton and <= InvertButton:
             {
                 FileToolbar(id);
                 break;
@@ -519,7 +549,10 @@ internal sealed partial class Desktop
         catch (Exception error) when (error is System.Text.Json.JsonException or Win32Exception or IOException or ArgumentException or UnauthorizedAccessException or InvalidOperationException)
         {
             _model.AddAlert(error.Message);
-            Open(ShellPage.Notifications);
+            if (!_revealed)
+            {
+                Open(ShellPage.Notifications);
+            }
         }
     }
 
@@ -564,10 +597,9 @@ internal sealed partial class Desktop
                 break;
             }
 
-            case "prefix":
+            case "prefix" or ShellModel.EditPlanVerb or ShellModel.ZoneVerb:
             {
-                Open(ShellPage.Search);
-                SetText(row.Target);
+                EditInput(row);
                 break;
             }
 
@@ -579,18 +611,13 @@ internal sealed partial class Desktop
 
             case "quit":
             {
-                PostQuitMessage(0);
+                QuitDesktop();
                 break;
             }
 
             case "plan":
             {
-                if (_model.Plans.Execute(row.Target))
-                {
-                    Open(ShellPage.Plans);
-                    Refresh();
-                }
-
+                CreatePlan(row.Target);
                 break;
             }
 
@@ -727,6 +754,35 @@ internal sealed partial class Desktop
         }
     }
 
+    /// <summary>Keeps calendar and appointment choices on the current page.</summary>
+    /// <param name="row">The selected edit action.</param>
+    private void EditInput(in Tile row)
+    {
+        if (row.Verb == "prefix")
+        {
+            Open(ShellPage.Search);
+        }
+
+        SetText(ShellModel.PlanInput(State.Query, row));
+        _ = SetFocus(Edit);
+    }
+
+    /// <summary>Shows the new plan or explains why the schedule was rejected.</summary>
+    /// <param name="command">The selected launcher command.</param>
+    private void CreatePlan(string command)
+    {
+        if (_model.Plans.Execute(command))
+        {
+            Open(ShellPage.Plans);
+            Refresh();
+        }
+        else
+        {
+            _model.AddAlert("Plan not saved. Check the date, time, Windows time zone or timer duration. A clock change can skip a time.");
+            Open(ShellPage.Notifications);
+        }
+    }
+
     /// <summary>Completes a task or changes the state of a countdown.</summary>
     /// <param name="id">The id.</param>
     private void ChangeTask(Guid id)
@@ -765,6 +821,12 @@ internal sealed partial class Desktop
     /// <param name="interactive">Whether this was a local user action.</param>
     private void Preference(in Tile row, bool interactive = false)
     {
+        if (row.Verb == ShellModel.RebuildVerb)
+        {
+            RebuildDriveCache();
+            return;
+        }
+
         if (row.Verb == "rescan")
         {
             RequestRepair();
@@ -789,6 +851,7 @@ internal sealed partial class Desktop
             return;
         }
 
+        ApplyCachePreference();
         Reposition();
         Refresh();
     }

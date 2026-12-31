@@ -36,6 +36,8 @@ public sealed class TileTextTests
     /// <param name="expected">Expected glyph.</param>
     /// <returns>The asynchronous test.</returns>
     [Test]
+    [Arguments(ShellModel.RebuildVerb, "", "\uE72C")]
+    [Arguments(ShellModel.CacheVerb, "", "\uEDA2")]
     [Arguments("open", "Windows", TileText.Windows)]
     [Arguments("open", "Access", "\uE8A9")]
     [Arguments("open", "Performance", "\uE9D9")]
@@ -73,6 +75,8 @@ public sealed class TileTextTests
     [Arguments("layout", "", "\uECA5")]
     [Arguments("edge", "", "\uECA5")]
     [Arguments("prefix", "", "\uE897")]
+    [Arguments(ShellModel.ZoneVerb, "", "\uE917")]
+    [Arguments(ShellModel.EditPlanVerb, "", "\uE787")]
     [Arguments("clock", "", "\uE917")]
     [Arguments("explorer", "", "\uE8B7")]
     [Arguments("shelf", "", "\uE8B7")]
@@ -97,6 +101,8 @@ public sealed class TileTextTests
     [Arguments("screens", "Apply")]
     [Arguments("arrange", "Apply")]
     [Arguments("none", "Waiting")]
+    [Arguments(ShellModel.RebuildVerb, "Rebuild")]
+    [Arguments(ShellModel.CacheVerb, "Toggle")]
     [Arguments(null, "Waiting")]
     [Arguments("unknown", "Open")]
     public async Task Actions(string? verb, string expected) =>
@@ -112,8 +118,13 @@ public sealed class TileTextTests
     [Arguments("open", "Settings", "Change themes, display layouts")]
     [Arguments("open", "Access", "Open Start")]
     [Arguments("open", "Performance", "See recent CPU")]
+    [Arguments(ShellModel.RebuildVerb, "", "Rescan connected drives")]
+    [Arguments(ShellModel.CacheVerb, "", "Existing cached names")]
     [Arguments("rescan", "", "Recheck the search folders")]
     [Arguments("native", "", "Show the Windows taskbar")]
+    [Arguments("native", "color-filters-toggle", "Enable the shortcut in Colour filters settings")]
+    [Arguments("native", "live-captions", "set up a language")]
+    [Arguments("native", "magnifier-zoom-in", "open Magnifier")]
     [Arguments("conflict", "", "Confirm overwrite")]
     [Arguments("open", "Controls", "Quick access to sound")]
     [Arguments("open", "Pins", "Keep your favourite apps here.")]
@@ -134,6 +145,8 @@ public sealed class TileTextTests
     [Arguments("quit", "", "Restore Windows controls and close")]
     [Arguments("control", "", "Hand this action to Windows")]
     [Arguments("theme", "", "Apply these colours")]
+    [Arguments(ShellModel.ZoneVerb, "", "Use this time zone")]
+    [Arguments(ShellModel.EditPlanVerb, "", "Open this date")]
     [Arguments("plan", "", "Add this item to your local plans.")]
     [Arguments("copy", "", "Copy the selected text")]
     [Arguments("shelf", "", "Delete removes just the reference.")]
@@ -149,8 +162,10 @@ public sealed class TileTextTests
     {
         string[] names =
         [
+            ShellModel.CacheVerb, ShellModel.RebuildVerb, "rebuild-drive-cache", "db",
             "open", "reveal", "control", "screens", "launch", "workspace", "desktop", "window", "task", "plan", "copy", "quit",
-            "dismiss", "theme", "layout", "arrange", "snap", "Layouts", "none", "edge", "prefix", "clock", "explorer", "shelf", "Windows", "Controls", "Settings",
+            "dismiss", "theme", "layout", "arrange", "snap", "Layouts", "none", "edge", "prefix", ShellModel.ZoneVerb, ShellModel.EditPlanVerb,
+            "clock", "explorer", "shelf", "Windows", "Controls", "Settings",
             "Files", "file", "browse", "file-action", "sort",
             "Access", "Performance", "rescan", "native", "conflict", "Pins", "Clipboard", "Shelf", "Plans", "Calendar", "Notifications", "Power", "Help",
         ];

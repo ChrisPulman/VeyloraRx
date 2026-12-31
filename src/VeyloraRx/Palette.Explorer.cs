@@ -15,7 +15,8 @@ internal sealed partial class Palette
     /// <param name="layout">Current layout.</param>
     /// <param name="label">Path or error status.</param>
     /// <param name="count">Visible result count.</param>
-    internal void ExplorerFrame(nint dc, NativeRect client, ExplorerLayout layout, string label, int count)
+    /// <param name="transfer">Shared status while a transfer is active.</param>
+    internal void ExplorerFrame(nint dc, NativeRect client, ExplorerLayout layout, string label, int count, string? transfer = null)
     {
         const int FooterStart = 118;
         var search = layout.Search;
@@ -35,7 +36,8 @@ internal sealed partial class Palette
 
         var baseLine = Box(Scale(Inset), footer, client.Right - Scale(Inset), client.Bottom);
         Text(dc, $"{count:N0} items", baseLine, Small, Foreground, SingleLine);
-        Text(dc, label, baseLine with { Left = Scale(FooterStart) }, Small, Muted, SingleLine | PathEllipsis);
+        var right = transfer is null ? baseLine.Right : layout.Cancel.Left - Scale(Padding);
+        Text(dc, transfer ?? label, baseLine with { Left = Scale(FooterStart), Right = right }, Small, Muted, SingleLine | PathEllipsis);
     }
 
     /// <summary>Draws an accessible native command with its Fluent symbol.</summary>
