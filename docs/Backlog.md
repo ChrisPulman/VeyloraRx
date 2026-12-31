@@ -163,6 +163,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F24, F28. [Coalesce worker messages](Native-AOT-evidence.md#worker-notifications), rearm after a failed post, and check bounded delivery. Verify published panel commands, aliases, concurrent status clients and acknowledged shutdown on the safe host.
 - [x] F24. Bound pending desktop commands to eight even after pipe timeouts. Reject overflow, release pending requests at shutdown and [verify the queue in Release and Native AOT](Verification.md#command-queue-verification).
 - [x] F24. Verify stalled desktop commands, expiration during dispatch and shutdown on a private desktop. Repeat full coverage with the scanned local ReactiveDB build.
+- [x] F24. [Test command deadlines on real local pipes](Verification.md#named-pipe-deadlines-and-recovery). Keep the listener running after invalid lengths, incomplete frames and eight expired callbacks. Verify client cancellation on a missing reply.
 - [ ] F24: exercise persistent command variants and remaining rejection cases on published builds, check remaining Windows handoffs and qualify local transport security and deadlines.
 
 ## Controls and optional tools

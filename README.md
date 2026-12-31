@@ -161,7 +161,7 @@ For co-development, point `VeyloraRxReactiveDBProject` at a trusted local `React
 
 With neither setting, MSBuild uses the pinned NuGet package. The [verification notes](docs/Verification.md) identify the tested source revision and an unresolved Defender detection for the packaged dependency.
 
-The publish check writes separate `VeyloraRx.exe` and `VeyloraRxCtl.exe` outputs under `artifacts/publish` and rejects sidecar DLLs. The test check uses TUnit and Microsoft Testing Platform, writes Cobertura reports under `artifacts/coverage` and fails on incomplete coverage. The [verified Release run](docs/Verification.md) passed 1,155 tests with 100% line and branch coverage of VeyloraRx production sources, including automatic properties. The raw reports also include the locally built ReactiveDB dependency.
+The publish check writes separate `VeyloraRx.exe` and `VeyloraRxCtl.exe` outputs under `artifacts/publish` and rejects sidecar DLLs. The test check uses TUnit and Microsoft Testing Platform, writes Cobertura reports under `artifacts/coverage` and fails on incomplete coverage. The [verified Release run](docs/Verification.md) passed 1,488 tests with 100% line and branch coverage of VeyloraRx production sources, including automatic properties. The raw reports also include the locally built ReactiveDB dependency.
 
 ### Portable ZIP
 
