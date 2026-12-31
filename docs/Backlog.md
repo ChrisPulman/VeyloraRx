@@ -169,6 +169,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [ ] F17: qualify file reference lifetime and native snipping; implement OLE virtual drops, annotations and picker only with bounded data and cleanup.
 - [x] F18. Select and persist [Windows time zones](../README.md#appointment-time-zones) per appointment, resolve relative dates in the selected zone and handle skipped and repeated times.
 - [x] F18. Add a [searchable time-zone picker and day agenda](../README.md#calendar-and-appointment-picker) with keyboard and mouse navigation, month boundaries, explicit completion state and Windows date settings.
+- [x] F18. Skip timer scans until the next deadline, sample one instant per snapshot and test simulated wake, clock rollback and restart alongside recurring all-day appointments.
 - [ ] F18. Qualify the agenda and picker with Narrator, localized zone names, live clock changes and sleep transitions for recurring and all-day appointments.
 - [ ] F19: implement optional weather/HTTPS calendar feeds with consent, attribution, bounded parsing/recurrence, timeouts and protected private URLs.
 - [ ] F20: measure idle power and battery use for the 30-reading history and add opt-in external agent/usage summaries without keys, command history or transcripts.

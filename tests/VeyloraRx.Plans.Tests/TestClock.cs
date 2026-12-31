@@ -12,8 +12,15 @@ internal sealed class TestClock : TimeProvider
     /// <inheritdoc/>
     public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
 
+    /// <summary>Gets the number of samples taken.</summary>
+    internal int Reads { get; private set; }
+
     /// <inheritdoc/>
-    public override DateTimeOffset GetUtcNow() => _now;
+    public override DateTimeOffset GetUtcNow()
+    {
+        Reads++;
+        return _now;
+    }
 
     /// <summary>Advances test time.</summary>
     /// <param name="duration">The elapsed duration.</param>
