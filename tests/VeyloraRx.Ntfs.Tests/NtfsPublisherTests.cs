@@ -122,7 +122,6 @@ public sealed partial class NtfsLinkTests
     /// <returns>Asynchronous assertions.</returns>
     private static async Task VerifyCacheAsync(DirectoryInfo folder, NtfsImage image, string last, CancellationToken token)
     {
-        const int Limit = 2;
         await Assert.That(image.Pages.Length).IsEqualTo(1);
         var path = Path.Join(folder.FullName, "index.dbrx");
         var volume = folder.Root.FullName;
@@ -131,6 +130,20 @@ public sealed partial class NtfsLinkTests
             await cache.ReplacePagesAsync(volume, [DrivePage.Load(image.Pages[0], volume)], image.Cursor, token);
         }
 
+        await VerifyReopenedAsync(folder, image, last, token);
+    }
+
+    /// <summary>Reads a previously committed generation without writing any replacement pages.</summary>
+    /// <param name="folder">Temporary cache directory.</param>
+    /// <param name="image">Expected checkpoint.</param>
+    /// <param name="last">Expected authorized result.</param>
+    /// <param name="token">Request lifetime.</param>
+    /// <returns>Asynchronous assertions.</returns>
+    private static async Task VerifyReopenedAsync(DirectoryInfo folder, NtfsImage image, string last, CancellationToken token)
+    {
+        const int Limit = 2;
+        var path = Path.Join(folder.FullName, "index.dbrx");
+        var volume = folder.Root.FullName;
         await using var reopened = await DriveCache.OpenAsync(path, token);
         var generation = reopened.ReadGeneration(volume);
         await Assert.That(generation.Cursor == image.Cursor).IsTrue();

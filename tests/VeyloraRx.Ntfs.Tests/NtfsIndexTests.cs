@@ -8,7 +8,7 @@ using static VeyloraRx.Ntfs.Tests.NtfsTableSource;
 namespace VeyloraRx.Ntfs.Tests;
 
 /// <summary>Checks the reference table against controlled binary MFT and journal responses.</summary>
-public sealed class NtfsIndexTests
+public sealed partial class NtfsIndexTests
 {
     /// <summary>Leaf used for nested paths.</summary>
     private const string Inside = "inside";
