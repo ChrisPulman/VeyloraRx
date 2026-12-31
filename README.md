@@ -115,7 +115,7 @@ If a plan change cannot be saved, VeyloraRx keeps the previous plan. An expired 
 
 Opt-in clipboard history keeps eligible text in memory. Capture requires Windows session monitoring and an unlocked session. Session changes clear the history, current query and displayed results. Locking during takeover releases Windows controls. Use **Resume VeyloraRx** after unlocking.
 
-If settings cannot be loaded, VeyloraRx tries the backup, then defaults, with takeover disabled. It preserves the original file. When the file changes externally, a local edit offers cancellation, reload or an explicit overwrite. A damaged plans file is preserved in a separate recovery copy. An unreadable shelf is protected against writes.
+If settings cannot be loaded, VeyloraRx tries the backup, then defaults, with takeover disabled. [Settings recovery](docs/Settings-writers.md) keeps the validated backup and saves a displaced primary separately during explicit repair. If another window is saving, retry when it finishes. When the file changes externally, a local edit offers cancellation, reload or an explicit overwrite. A damaged plans file is preserved in a separate recovery copy. An unreadable shelf is protected against writes.
 
 Preferences live in `%APPDATA%\VeyloraRx\settings.json`. Plans and shelf references live under `%LOCALAPPDATA%\VeyloraRx`.
 
