@@ -116,6 +116,10 @@ public sealed partial class RecoveryJournal
                         pending[count] = index;
                         count++;
                     }
+                    else if (platform.IsGone(window))
+                    {
+                        retiredPrimary |= !window.Secondary;
+                    }
                     else
                     {
                         complete = false;
@@ -137,7 +141,7 @@ public sealed partial class RecoveryJournal
             }
         }
 
-        return (batch is null || batch.Confirm(platform, windows, pending[..count])) && complete;
+        return (batch is null || batch.Confirm(platform, windows, pending[..count], ref retiredPrimary)) && complete;
     }
 
     /// <summary>Hides one surface only while its matching durable transaction is still owned.</summary>
