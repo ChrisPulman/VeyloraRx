@@ -10,6 +10,9 @@ namespace VeyloraRx.Search;
 [System.Diagnostics.DebuggerDisplay("Count = {Count}, Bytes = {_data.Length}")]
 public sealed class DrivePage
 {
+    /// <summary>Maximum packed buffer size.</summary>
+    internal const int MaximumBytes = 16 * 1024 * 1024;
+
     /// <summary>Format identifier.</summary>
     private const int Magic = 0x31505244;
 
@@ -36,9 +39,6 @@ public sealed class DrivePage
 
     /// <summary>Maximum entries per page.</summary>
     private const int MaximumCount = 4_096;
-
-    /// <summary>Maximum packed buffer size.</summary>
-    private const int MaximumBytes = 16 * 1024 * 1024;
 
     /// <summary>Maximum Windows path characters.</summary>
     private const int MaximumPathLength = 32_767;
@@ -191,6 +191,34 @@ public sealed class DrivePage
         return new(data, count);
     }
 
+    /// <summary>Reuses this validated page and its filter when every freshly enumerated path matches in order.</summary>
+    /// <param name="paths">Current fully qualified paths in enumeration order.</param>
+    /// <returns>This page on an exact match, otherwise a newly packed page.</returns>
+    public DrivePage Refresh(IReadOnlyList<string> paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        if (paths.Count != _count)
+        {
+            return Create(paths);
+        }
+
+        var records = MemoryMarshal.Cast<byte, int>(_data.AsSpan(HeaderSize, EntrySize * _count));
+        for (var i = 0; i < _count; i++)
+        {
+            var record = records.Slice(i * EntryFields, EntryFields);
+            var path = paths[i].AsSpan();
+            var directoryLength = record[1];
+            if (path.Length != directoryLength + record[NameLengthField]
+                || !path[..directoryLength].SequenceEqual(MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[0], directoryLength * sizeof(char))))
+                || !path[directoryLength..].SequenceEqual(MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[NameOffsetField], record[NameLengthField] * sizeof(char)))))
+            {
+                return Create(paths);
+            }
+        }
+
+        return this;
+    }
+
     /// <summary>Appends filename substring matches using ordinal case-insensitive comparison.</summary>
     /// <param name="query">Literal filename text, including spaces and punctuation.</param>
     /// <param name="matches">Destination containing any earlier results.</param>
@@ -208,7 +236,7 @@ public sealed class DrivePage
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(matches);
-        if (!MayContain(query))
+        if (updates?.LostEvents == true || !MayContain(query))
         {
             return;
         }
@@ -225,6 +253,31 @@ public sealed class DrivePage
 
             var directory = MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[0], record[1] * sizeof(char)));
             Collect(directory, name, matches, seen, updates);
+        }
+    }
+
+    /// <summary>Visits matching packed paths without allocating a result list or limiting candidates.</summary>
+    /// <param name="query">Mandatory filename fragment, possibly empty.</param>
+    /// <param name="visit">Receives the directory and filename. Return false to stop.</param>
+    public void Visit(string query, Func<ReadOnlySpan<char>, ReadOnlySpan<char>, bool> visit)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(visit);
+        if (!MayContain(query))
+        {
+            return;
+        }
+
+        var records = MemoryMarshal.Cast<byte, int>(_data.AsSpan(HeaderSize, EntrySize * _count));
+        for (var i = 0; i < _count; i++)
+        {
+            var record = records.Slice(i * EntryFields, EntryFields);
+            var name = MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[NameOffsetField], record[NameLengthField] * sizeof(char)));
+            if (name.Contains(query.AsSpan(), StringComparison.OrdinalIgnoreCase)
+                && !visit(MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[0], record[1] * sizeof(char))), name))
+            {
+                return;
+            }
         }
     }
 

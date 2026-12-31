@@ -17,6 +17,7 @@
     <Project Path="src/VeyloraRx.Ipc/VeyloraRx.Ipc.csproj" />
     <Project Path="src/VeyloraRx.Layout/VeyloraRx.Layout.csproj" />
     <Project Path="src/VeyloraRx.Metrics/VeyloraRx.Metrics.csproj" />
+    <Project Path="src/VeyloraRx.Ntfs/VeyloraRx.Ntfs.csproj" />
     <Project Path="src/VeyloraRx.Plans/VeyloraRx.Plans.csproj" />
     <Project Path="src/VeyloraRx.Recovery/VeyloraRx.Recovery.csproj" />
     <Project Path="src/VeyloraRx.Search/VeyloraRx.Search.csproj" />
@@ -35,6 +36,7 @@
     <Project Path="tests/VeyloraRx.Ipc.Tests/VeyloraRx.Ipc.Tests.csproj" />
     <Project Path="tests/VeyloraRx.Layout.Tests/VeyloraRx.Layout.Tests.csproj" />
     <Project Path="tests/VeyloraRx.Metrics.Tests/VeyloraRx.Metrics.Tests.csproj" />
+    <Project Path="tests/VeyloraRx.Ntfs.Tests/VeyloraRx.Ntfs.Tests.csproj" />
     <Project Path="tests/VeyloraRx.Plans.Tests/VeyloraRx.Plans.Tests.csproj" />
     <Project Path="tests/VeyloraRx.Recovery.Tests/VeyloraRx.Recovery.Tests.csproj" />
     <Project Path="tests/VeyloraRx.Search.Tests/VeyloraRx.Search.Tests.csproj" />

@@ -37,7 +37,16 @@ public static partial class DriveScan
     /// <returns>A lazy metadata-only traversal. Inaccessible entries and directory links are skipped.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static IEnumerable<string> Files(string root, CancellationToken token) =>
-        Files(root, OpenDirectory, File.GetAttributes, token);
+        Files(root, static () => { }, token);
+
+    /// <summary>Traverses one root and reports gaps that prevent journal reuse.</summary>
+    /// <param name="root">Directory to traverse.</param>
+    /// <param name="gap">Receives a notification if part of the traversal fails.</param>
+    /// <param name="token">Scan lifetime.</param>
+    /// <returns>Accessible file paths.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static IEnumerable<string> Files(string root, Action gap, CancellationToken token) =>
+        Files(root, OpenDirectory, File.GetAttributes, gap, token);
 
     /// <summary>Isolates failures while probing the supplied volumes.</summary>
     /// <param name="getVolumes">The operating-system volume provider.</param>
@@ -76,52 +85,12 @@ public static partial class DriveScan
     /// <param name="getAttributes">Reads root metadata.</param>
     /// <param name="token">The cooperative cancellation token.</param>
     /// <returns>Fully qualified file names.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static IEnumerable<string> Files(
         string root,
         Func<string, IEnumerator<DriveScanEntry>> openDirectory,
         Func<string, FileAttributes> getAttributes,
-        CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        var fullRoot = Path.GetFullPath(root);
-        if (!CanScan(fullRoot, getAttributes))
-        {
-            yield break;
-        }
-
-        var directories = new Stack<IEnumerator<DriveScanEntry>>();
-        PushDirectory(fullRoot, directories, openDirectory);
-        try
-        {
-            while (directories.TryPeek(out var directory))
-            {
-                token.ThrowIfCancellationRequested();
-                if (!MoveNext(directory))
-                {
-                    directories.Pop().Dispose();
-                    continue;
-                }
-
-                token.ThrowIfCancellationRequested();
-                var entry = directory.Current;
-                if (entry.IsDirectory)
-                {
-                    PushDirectory(entry.Path, directories, openDirectory);
-                }
-                else
-                {
-                    yield return entry.Path;
-                }
-            }
-        }
-        finally
-        {
-            foreach (var directory in directories)
-            {
-                directory.Dispose();
-            }
-        }
-    }
+        CancellationToken token) => Files(root, openDirectory, getAttributes, static () => { }, token);
 
     /// <summary>Accepts ordinary entries without native work and checks only reparse metadata for cloud entries.</summary>
     /// <param name="path">Full entry path.</param>
@@ -174,6 +143,62 @@ public static partial class DriveScan
     internal static uint PlaceholderState(uint attributes, uint tag) =>
         (tag & 0xFFFF0FFF) == 0x9000001A ? NativeMethods.CfGetPlaceholderStateFromAttributeTag(attributes, tag) : uint.MaxValue;
 
+    /// <summary>Traverses using the supplied metadata providers with gap reporting.</summary>
+    /// <param name="root">Directory to traverse.</param>
+    /// <param name="openDirectory">Directory enumerator factory.</param>
+    /// <param name="getAttributes">Metadata reader.</param>
+    /// <param name="gap">Receives notifications of inaccessible paths.</param>
+    /// <param name="token">Scan lifetime.</param>
+    /// <returns>Accessible file paths.</returns>
+    private static IEnumerable<string> Files(
+        string root,
+        Func<string, IEnumerator<DriveScanEntry>> openDirectory,
+        Func<string, FileAttributes> getAttributes,
+        Action gap,
+        CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var fullRoot = Path.GetFullPath(root);
+        if (!CanScan(fullRoot, getAttributes))
+        {
+            gap();
+            yield break;
+        }
+
+        var directories = new Stack<IEnumerator<DriveScanEntry>>();
+        PushDirectory(fullRoot, directories, openDirectory, gap);
+        try
+        {
+            while (directories.TryPeek(out var directory))
+            {
+                token.ThrowIfCancellationRequested();
+                if (!MoveNext(directory, gap))
+                {
+                    directories.Pop().Dispose();
+                    continue;
+                }
+
+                token.ThrowIfCancellationRequested();
+                var entry = directory.Current;
+                if (entry.IsDirectory)
+                {
+                    PushDirectory(entry.Path, directories, openDirectory, gap);
+                }
+                else
+                {
+                    yield return entry.Path;
+                }
+            }
+        }
+        finally
+        {
+            foreach (var directory in directories)
+            {
+                directory.Dispose();
+            }
+        }
+    }
+
     /// <summary>Defers individual drive probes until each can be isolated.</summary>
     /// <returns>The current operating-system drive handles.</returns>
     private static IEnumerable<DriveScanVolume> GetVolumes()
@@ -213,7 +238,7 @@ public static partial class DriveScan
         new FileSystemEnumerable<DriveScanEntry>(
             path,
             static (ref FileSystemEntry entry) => new(entry.ToFullPath(), entry.IsDirectory),
-            new EnumerationOptions { IgnoreInaccessible = true, AttributesToSkip = SkippedAttributes, BufferSize = DirectoryBufferSize })
+            new EnumerationOptions { IgnoreInaccessible = false, AttributesToSkip = SkippedAttributes, BufferSize = DirectoryBufferSize })
         {
             ShouldIncludePredicate = static (ref FileSystemEntry entry) => (entry.Attributes & FileAttributes.ReparsePoint) == 0 || Eligible(entry.ToFullPath(), entry.Attributes),
         }.GetEnumerator();
@@ -222,10 +247,12 @@ public static partial class DriveScan
     /// <param name="path">The directory to open.</param>
     /// <param name="directories">The active depth-first traversal stack.</param>
     /// <param name="openDirectory">The directory metadata provider.</param>
+    /// <param name="gap">Reports an interrupted traversal.</param>
     private static void PushDirectory(
         string path,
         Stack<IEnumerator<DriveScanEntry>> directories,
-        Func<string, IEnumerator<DriveScanEntry>> openDirectory)
+        Func<string, IEnumerator<DriveScanEntry>> openDirectory,
+        Action gap)
     {
         try
         {
@@ -233,14 +260,15 @@ public static partial class DriveScan
         }
         catch (Exception error) when (Unavailable(error))
         {
-            // A directory can disappear or become inaccessible after it was enumerated.
+            gap();
         }
     }
 
     /// <summary>Advances an enumerator while isolating operating-system failures.</summary>
     /// <param name="directory">The active directory handle.</param>
+    /// <param name="gap">Reports an interrupted traversal.</param>
     /// <returns>Whether another entry is available.</returns>
-    private static bool MoveNext(IEnumerator<DriveScanEntry> directory)
+    private static bool MoveNext(IEnumerator<DriveScanEntry> directory, Action gap)
     {
         try
         {
@@ -248,6 +276,7 @@ public static partial class DriveScan
         }
         catch (Exception error) when (Unavailable(error))
         {
+            gap();
             return false;
         }
     }

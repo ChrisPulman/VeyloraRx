@@ -13,6 +13,97 @@ public sealed class DriveUpdatesNativeTests
     /// <summary>Bounds native event arrival.</summary>
     private const int TimeoutSeconds = 5;
 
+    /// <summary>Verifies that content changes refresh predicates without retiring unchanged filenames.</summary>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    public async Task TracksDriveWrites()
+    {
+        using var fixture = new DriveUpdatesFixture();
+        var root = fixture.Root.FullName;
+        const string Note = "note.txt";
+        var path = Path.Combine(root, Note);
+        await File.WriteAllTextAsync(path, "a");
+        var updates = await fixture.StartAsync();
+        updates.TrackWrites();
+        await fixture.ChangedAsync();
+        await File.WriteAllTextAsync(path, "different");
+        await fixture.ChangedAsync();
+        await Assert.That(updates.Contains(path)).IsFalse();
+        updates.OnWrite(this, new(WatcherChangeTypes.Changed, root, Note));
+        updates.TrackWrites();
+        updates.OnWrite(this, new(WatcherChangeTypes.Changed, root, "cache"));
+        updates.OnWrite(this, new(WatcherChangeTypes.Changed, root, Note));
+        await fixture.ChangedAsync();
+        updates.OnWriteError(this, new(new InternalBufferOverflowException()));
+        await updates.Completion;
+        await Assert.That(fixture.Overflows).IsEqualTo(1);
+    }
+
+    /// <summary>Tracks partial metadata support if a volume disappears before the first query.</summary>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    public async Task MissingWriteRoot()
+    {
+        using var fixture = new DriveUpdatesFixture();
+        var updates = await fixture.StartAsync([Path.Join(fixture.Root.FullName, "unmounted")]);
+        updates.TrackWrites();
+        await fixture.ChangedAsync();
+        await Assert.That(updates.Partial).IsTrue();
+    }
+
+    /// <summary>Retries missing roots independently while healthy roots continue reporting writes.</summary>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    public async Task RecoversWriteRoots()
+    {
+        using var fixture = new DriveUpdatesFixture();
+        var parent = fixture.Root.FullName;
+        var healthy = Directory.CreateDirectory(Path.Join(parent, "healthy")).FullName;
+        var first = Path.Join(parent, "first");
+        var second = Path.Join(parent, "second");
+        var updates = await fixture.StartAsync([healthy, first, second, first]);
+        updates.TrackWrites();
+        await fixture.ChangedAsync();
+        const int Missing = 2;
+        await Assert.That(updates.PendingWrites).IsEqualTo(Missing);
+        updates.TrackWrites();
+        await File.WriteAllTextAsync(Path.Join(healthy, "active.txt"), "first");
+        await fixture.ChangedAsync();
+        _ = Directory.CreateDirectory(first);
+        await WaitForRootsAsync(1);
+        await Assert.That(updates.Partial).IsTrue();
+        _ = Directory.CreateDirectory(second);
+        await WaitForRootsAsync(0);
+        await Assert.That(updates.Partial).IsFalse();
+        updates.TrackWrites();
+        await File.WriteAllTextAsync(Path.Join(second, "recovered.txt"), "updated");
+        await fixture.ChangedAsync();
+        await Assert.That(fixture.Overflows).IsEqualTo(0);
+
+        async Task WaitForRootsAsync(int count)
+        {
+            do
+            {
+                await fixture.ChangedAsync();
+            }
+            while (updates.PendingWrites != count);
+        }
+    }
+
+    /// <summary>Retires a pending retry on overflow even before disposal.</summary>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    public async Task OverflowStopsWriteRecovery()
+    {
+        using var fixture = new DriveUpdatesFixture();
+        var updates = await fixture.StartAsync([Path.Join(fixture.Root.FullName, "absent")]);
+        updates.TrackWrites();
+        await fixture.ChangedAsync();
+        updates.OnWriteError(this, new(new InternalBufferOverflowException()));
+        await updates.Completion.WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds));
+        await Assert.That(fixture.Overflows).IsEqualTo(1);
+    }
+
     /// <summary>Receives create, rename, and delete events from a recursive native watch.</summary>
     /// <returns>Assertion completion.</returns>
     [Test]

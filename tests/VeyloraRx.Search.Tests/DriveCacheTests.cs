@@ -19,6 +19,81 @@ public sealed class DriveCacheTests
         new() { TypeInfoResolver = JsonTypeInfoResolver.Combine() },
         new DriveCacheCodec());
 
+    /// <summary>Rejects missing pages and malformed headers without publishing a partial generation.</summary>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task RejectsTornGenerations() =>
+        WithFileAsync(static async path =>
+        {
+            await using (var database = await DatabaseFile.OpenAsync(path, DriveCache.Schema, CancellationToken.None))
+            {
+                _ = await database.WriteAsync(
+                    static async (transaction, token) =>
+                    {
+                        const int Version = DriveCache.FormatVersion;
+                        byte[][] one = [BitConverter.GetBytes(1)];
+                        DriveCacheRow[] invalid =
+                        [
+                            new(@"C:\", Version, []),
+                            new(@"D:\", Version, [[1]]),
+                            new(@"E:\", Version, [BitConverter.GetBytes(-1)]),
+                            new(@"F:\", Version, one),
+                            new(@"G:\", Version, one),
+                            new(DriveCache.PageKey(@"G:\", 0), 0, [[1]]),
+                            new(@"H:\", Version, one),
+                            new(DriveCache.PageKey(@"H:\", 0), Version, []),
+                        ];
+                        _ = await transaction.Create(DriveCache.Definition).InsertAsync(invalid, token);
+                    },
+                    CancellationToken.None);
+            }
+
+            await using var cache = await DriveCache.OpenAsync(path, CancellationToken.None);
+            foreach (var drive in "CDEFGH")
+            {
+                var root = $@"{drive}:\";
+                await Assert.That(() => cache.ReadGeneration(root)).Throws<InvalidDataException>();
+                await cache.ReplaceAsync(root, [[1]], CancellationToken.None);
+                await Assert.That(cache.ReadGeneration(root).Pages[0][0]).IsEqualTo((byte)1);
+            }
+        });
+
+    /// <summary>Migrates a legacy row, retains unchanged buffers, and removes stale keys on shrink.</summary>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task MigratesAndShrinks() =>
+        WithFileAsync(static async path =>
+        {
+            const string Root = @"C:\";
+            await using (var database = await DatabaseFile.OpenAsync(path, DriveCache.Schema, CancellationToken.None))
+            {
+                _ = await database.WriteAsync(
+                    static async (transaction, token) =>
+                    {
+                        _ = await transaction.Create(DriveCache.Definition).InsertAsync([new(Root, DriveCache.LegacyVersion, [[1], [Second]])], token);
+                    },
+                    CancellationToken.None);
+            }
+
+            await using (var cache = await DriveCache.OpenAsync(path, CancellationToken.None))
+            {
+                await Assert.That(cache.ReadGeneration(Root).Pages[1][0]).IsEqualTo(Second);
+                await cache.ReplaceAsync(Root, [[1], [1]], CancellationToken.None);
+                var first = cache.ReadGeneration(Root).Pages[0];
+                await cache.ReplaceAsync(Root, [[1], [Second]], CancellationToken.None);
+                await Assert.That(ReferenceEquals(first, cache.ReadGeneration(Root).Pages[0])).IsTrue();
+                await cache.ReplaceAsync(Root, [[1]], CancellationToken.None);
+            }
+
+            await using var reopened = await DatabaseFile.OpenAsync(path, DriveCache.Schema, CancellationToken.None);
+            var rows = reopened.Current.Open(DriveCache.Definition).Current.Rows;
+            await Assert.That(rows.Count).IsEqualTo((int)Second);
+            await Assert.That(rows.ContainsKey(DriveCache.PageKey(Root, 1))).IsFalse();
+            await Assert.That(rows[DriveCache.PageKey(Root, 0)].Pages[0][0]).IsEqualTo((byte)1);
+        });
+
     /// <summary>Checks ordered restart recovery, independent roots and replacement without stale pages.</summary>
     /// <returns>Assertion completion.</returns>
     [Test]
@@ -77,10 +152,14 @@ public sealed class DriveCacheTests
             await using (var cache = await DriveCache.OpenAsync(path, CancellationToken.None))
             {
                 await cache.ReplacePagesAsync(Root, pages, CancellationToken.None);
+                var identical = DrivePage.Create([@"C:\Files\example.txt"]);
+                await cache.ReplacePagesAsync(Root, [identical], CancellationToken.None);
+                await Assert.That(Snapshot(cache.ReadPages(Root))[0]).IsSameReferenceAs(original.Data);
                 pages[0] = DrivePage.Create([@"C:\other.txt"]);
                 await Assert.That(Snapshot(cache.ReadPages(Root))[0]).IsSameReferenceAs(original.Data);
                 await Assert.That(async () => await cache.ReplacePagesAsync(Root, pages, new(true))).Throws<OperationCanceledException>();
                 await Assert.That(async () => await cache.ReplacePagesAsync(Root, [null!], CancellationToken.None)).Throws<ArgumentNullException>();
+                await Assert.That(async () => await cache.ReplacePagesAsync(Root, [original, null!], CancellationToken.None)).Throws<ArgumentNullException>();
             }
 
             await using var reopened = await DriveCache.OpenAsync(path, CancellationToken.None);
@@ -153,6 +232,27 @@ public sealed class DriveCacheTests
             await Assert.That(Snapshot(finalCache.Read("C:\\"))[0][0]).IsEqualTo(Second);
         });
 
+    /// <summary>Checks that incompressible and compressed pages coexist without loss.</summary>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    public async Task CompactDrivePages()
+    {
+        const int Length = 4096;
+        var random = new byte[Length];
+        System.Security.Cryptography.RandomNumberGenerator.Fill(random);
+        var zeros = new byte[Length];
+        var json = JsonSerializer.Serialize([new("C", 1, [zeros, random])], Metadata);
+        await Assert.That(json.Length).IsLessThan(Length * Second);
+        var pages = JsonSerializer.Deserialize(json, Metadata)![0].Pages;
+        await Assert.That(pages[0].AsSpan().SequenceEqual(zeros)).IsTrue();
+        await Assert.That(pages[1].AsSpan().SequenceEqual(random)).IsTrue();
+        var start = json.IndexOf("[4096,\"", StringComparison.Ordinal) + "[4096,\"".Length;
+        var escaped = json.Insert(start, $"\\u{(int)json[start]:X4}").Remove(start + "\\u0000".Length, 1);
+        await Assert.That(JsonSerializer.Deserialize(escaped, Metadata)![0].Pages[0].AsSpan().SequenceEqual(zeros)).IsTrue();
+        var invalid = json.Replace("[4096,", "[4097,", StringComparison.Ordinal);
+        await Assert.That(() => JsonSerializer.Deserialize(invalid, Metadata)).Throws<JsonException>();
+    }
+
     /// <summary>Checks converter validation for structurally invalid payloads.</summary>
     /// <param name="json">Invalid compact row payload.</param>
     /// <returns>Assertion completion.</returns>
@@ -162,6 +262,11 @@ public sealed class DriveCacheTests
     [Arguments("[[\"C\",99999999999,[]]]")]
     [Arguments("[[\"C\",1,[\"invalid!\"]]]")]
     [Arguments("[[\"C\",1,[],2]]")]
+    [Arguments("[[\"C\",1,[[99999999999,\"AQ==\"]]]]")]
+    [Arguments("[[\"C\",1,[[1,\"AQ==\"]]]]")]
+    [Arguments("[[\"C\",1,[[16777217,\"AQ==\"]]]]")]
+    [Arguments("[[\"C\",1,[[1024,\"invalid!\"]]]]")]
+    [Arguments("[[\"C\",1,[[1024,\"AQ==\"]]]]")]
     public async Task RejectsMalformedRows(string json) =>
         await Assert.That(() => JsonSerializer.Deserialize(json, Metadata)).Throws<JsonException>();
 
