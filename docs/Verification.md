@@ -1,5 +1,13 @@
 # Windows x64 preview verification
 
+## Named pipe deadlines and recovery
+
+Before integration with the updated queue branch, the Release IPC suite passed 51 tests. Mtpunittestmcp reported 379 of 379 lines and 192 of 192 branches in the Release IPC assembly.
+
+On an isolated Windows pipe, a zero-length frame previously terminated the entire listener. After the fix, zero, negative and oversized lengths each closed one connection. A valid request succeeded immediately after each rejection. Incomplete headers and incomplete bodies expired without reaching a handler. A separate server accepted a command and withheld its response until the client canceled and disconnected.
+
+Another test occupied all eight connections with callbacks that waited past cancellation. All eight received cancellation and their pipes closed without delivery notifications. While all eight permits were still held, a ninth request received a correlated `busy` reply. The test then released the callbacks and verified a fresh request and its delivery notification. The production timeout was five seconds and the independent test guard was twenty seconds. A handler that ignores cancellation still holds its callback permit until it returns. These tests used the current Windows session and do not qualify separate sign-ins.
+
 ## Command queue verification
 
 The Release IPC suite passed 48 tests with zero skips. Mtpunittestmcp reported 379 of 379 lines and 190 of 190 branches for VeyloraRx.Ipc. Publishing the same test project for win-x64 with `-p:PublishAot=true` and running the native executable also passed all 48 tests. Coverage came from the managed Release run.

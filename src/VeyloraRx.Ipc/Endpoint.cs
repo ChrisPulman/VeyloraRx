@@ -21,10 +21,12 @@ public static partial class Endpoint
         {
             using var identity = WindowsIdentity.GetCurrent();
             var user = RequireUser(identity.User);
-            using var process = Process.GetCurrentProcess();
-            return $"VeyloraRx.v1.{user.Value}.{GetLogonId(identity.AccessToken)}.{process.SessionId}";
+            return $"VeyloraRx.v1.{user.Value}.{GetLogonId(identity.AccessToken)}.{ProcessSessionId}";
         }
     }
+
+    /// <summary>Gets the session of this process without retaining a process handle.</summary>
+    internal static int ProcessSessionId { get; } = ReadSession();
 
     /// <summary>Reads the authentication identifier from Windows token statistics.</summary>
     /// <param name="token">The current Windows access token.</param>
@@ -53,6 +55,14 @@ public static partial class Endpoint
     /// <exception cref="InvalidOperationException">The identity has no user SID.</exception>
     internal static SecurityIdentifier RequireUser(SecurityIdentifier? user) =>
         user ?? throw new InvalidOperationException("A Windows logon identity is required.");
+
+    /// <summary>Reads the fixed process session once, independently of the caller's token.</summary>
+    /// <returns>The Windows session hosting this process.</returns>
+    private static int ReadSession()
+    {
+        using var process = Process.GetCurrentProcess();
+        return process.SessionId;
+    }
 
     /// <summary>Reads token information from the trusted system library.</summary>
     [LibraryImport("advapi32.dll", SetLastError = true)]
