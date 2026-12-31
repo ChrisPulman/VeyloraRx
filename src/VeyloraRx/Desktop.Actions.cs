@@ -880,16 +880,19 @@ internal sealed partial class Desktop
         try
         {
             var count = Math.Min(MaxFiles, DragQueryFile(drop, uint.MaxValue, null, 0));
+            var paths = new string[count];
+            var accepted = 0;
             char* buffer = stackalloc char[PathCapacity];
             for (uint index = 0; index < count; index++)
             {
                 var length = DragQueryFile(drop, index, buffer, PathCapacity);
                 if (length is > 0 and < PathCapacity - 1)
                 {
-                    _ = _model.Shelf.Add(new(buffer, 0, (int)length));
+                    paths[accepted++] = new(buffer, 0, (int)length);
                 }
             }
 
+            _ = _model.Shelf.AddRange(paths.AsSpan(0, accepted));
             Open(ShellPage.Shelf);
             Refresh();
         }

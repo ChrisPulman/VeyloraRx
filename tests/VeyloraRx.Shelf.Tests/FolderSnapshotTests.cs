@@ -159,6 +159,31 @@ public class FolderSnapshotTests
         await Assert.That(snapshot.Truncated).IsTrue();
     }
 
+    /// <summary>Keeps selected paths in their own groups and filters in display order.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task ReverseMixedSelection()
+    {
+        using var folder = new TestDirectory();
+        foreach (var name in new[] { "alpha", "beta", "gamma" })
+        {
+            _ = Directory.CreateDirectory(Path.Combine(folder.Path, name));
+            await File.WriteAllTextAsync(Path.Combine(folder.Path, $"{name}.txt"), string.Empty);
+        }
+
+        var source = FolderSnapshot.Read(folder.Path, FolderOrder.Name, CancellationToken.None);
+        var reverse = source.Reorder(FolderOrder.Name, true, CancellationToken.None);
+        int[] rows = [0, 1, 3, 5];
+        await Assert.That(reverse.TryReverseSelection(source, rows)).IsTrue();
+        await Assert.That(string.Join(',', rows)).IsEqualTo("1,2,3,5");
+        await Assert.That(source.TryReverseSelection(reverse, rows)).IsTrue();
+        await Assert.That(reverse.TryReverseSelection(reverse, rows)).IsFalse();
+        await Assert.That(string.Join(',', rows)).IsEqualTo("0,1,3,5");
+        var files = reverse.Match("alpha", static item => !item.IsDirectory, CancellationToken.None);
+        await Assert.That(files.Count).IsEqualTo(1);
+        await Assert.That(reverse[files[0]].Name).IsEqualTo("alpha.txt");
+    }
+
     /// <summary>Filters literal case-insensitive substrings while preserving snapshot indexes.</summary>
     /// <returns>A task representing the test.</returns>
     [Test]

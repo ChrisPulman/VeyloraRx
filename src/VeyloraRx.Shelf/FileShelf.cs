@@ -2,9 +2,10 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers;
+using System.Buffers.Text;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace VeyloraRx.Shelf;
@@ -21,6 +22,9 @@ public sealed class FileShelf
 
     /// <summary>Strict path encoding.</summary>
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
+
+    /// <summary>Matches the original line format without a byte-order mark.</summary>
+    private static readonly byte[] LineEnding = StrictUtf8.GetBytes(Environment.NewLine);
 
     /// <summary>Optional storage path.</summary>
     private readonly string? _storagePath;
@@ -61,15 +65,62 @@ public sealed class FileShelf
     public bool Add(string path)
     {
         var item = Path.GetFullPath(path);
-        if (IndexOf(item) >= 0)
+        if (IndexOf(_items, item) >= 0)
         {
             return false;
         }
 
-        var updated = new List<string>(_items) { item };
-        Save(updated);
+        _ = _items.EnsureCapacity(_items.Count + 1);
+        if (_storagePath is not null)
+        {
+            var updated = new List<string>(_items.Count + 1);
+            updated.AddRange(_items);
+            updated.Add(item);
+            Save(updated);
+        }
+
         _items.Add(item);
         return true;
+    }
+
+    /// <summary>Commits a drop in insertion order without publishing partial results.</summary>
+    /// <param name="paths">References supplied by the drop source.</param>
+    /// <returns>The number of new references.</returns>
+    public int AddRange(ReadOnlySpan<string> paths)
+    {
+        if (paths.Length == 1)
+        {
+            return Add(paths[0]) ? 1 : 0;
+        }
+
+        List<string>? candidate = null;
+        foreach (var path in paths)
+        {
+            var item = Path.GetFullPath(path);
+            if (IndexOf(candidate ?? _items, item) >= 0)
+            {
+                continue;
+            }
+
+            candidate ??= [with(_items.Count + Math.Min(MaximumItems, paths.Length)), .. _items];
+            candidate.Add(item);
+            ValidateCount(candidate.Count);
+        }
+
+        if (candidate is null)
+        {
+            return 0;
+        }
+
+        var count = candidate.Count - _items.Count;
+        _ = _items.EnsureCapacity(candidate.Count);
+        Save(candidate);
+        for (var index = _items.Count; index < candidate.Count; index++)
+        {
+            _items.Add(candidate[index]);
+        }
+
+        return count;
     }
 
     /// <summary>Removes a reference without deleting its target.</summary>
@@ -78,7 +129,7 @@ public sealed class FileShelf
     public bool Remove(string path)
     {
         var item = Path.GetFullPath(path);
-        var index = IndexOf(item);
+        var index = IndexOf(_items, item);
         if (index < 0)
         {
             return false;
@@ -98,48 +149,66 @@ public sealed class FileShelf
         _items.Clear();
     }
 
-    /// <summary>Reads at most one byte beyond the persistence limit.</summary>
-    /// <param name="path">Storage path.</param>
-    /// <returns>The buffer and number of bytes read.</returns>
-    private static (byte[] Bytes, int Length) ReadBounded(string path)
-    {
-        using var stream = File.OpenRead(path);
-        var bytes = new byte[MaximumStorageBytes + 1];
-        var length = 0;
-        while (length < bytes.Length)
-        {
-            var read = stream.Read(bytes, length, bytes.Length - length);
-            if (read == 0)
-            {
-                break;
-            }
-
-            length += read;
-        }
-
-        return (bytes, length);
-    }
-
-    /// <summary>Finds a reference.</summary>
+    /// <summary>Finds a reference without capturing a predicate.</summary>
+    /// <param name="items">The candidate or committed paths.</param>
     /// <param name="item">The path.</param>
     /// <returns>The index, or -1.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int IndexOf(string item) => _items.FindIndex(value => StringComparer.OrdinalIgnoreCase.Equals(value, item));
+    private static int IndexOf(List<string> items, string item)
+    {
+        for (var index = 0; index < items.Count; index++)
+        {
+            if (StringComparer.OrdinalIgnoreCase.Equals(items[index], item))
+            {
+                return index;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>Writes one snapshot using a single reusable record buffer.</summary>
+    /// <param name="path">The temporary file.</param>
+    /// <param name="items">The candidate references.</param>
+    /// <param name="capacity">The largest encoded record size.</param>
+    private static void WriteSnapshot(string path, List<string> items, int capacity)
+    {
+        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        var buffer = ArrayPool<byte>.Shared.Rent(capacity);
+        try
+        {
+            foreach (var item in items)
+            {
+                var length = StrictUtf8.GetBytes(item, buffer.AsSpan());
+                _ = Base64.EncodeToUtf8InPlace(buffer, length, out var written);
+                stream.Write(buffer.AsSpan(0, written));
+                stream.Write(LineEnding);
+            }
+
+            stream.Flush(true);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+        }
+    }
 
     /// <summary>Loads and validates a bounded snapshot.</summary>
     /// <param name="path">Storage path.</param>
     /// <returns>Whether the entire snapshot is valid.</returns>
     private bool Load(string path)
     {
-        var (bytes, length) = ReadBounded(path);
+        using var stream = File.OpenRead(path);
+        var length = stream.Length;
         if (length > MaximumStorageBytes)
         {
             return false;
         }
 
+        var bytes = new byte[(int)length];
+        stream.ReadExactly(bytes);
         try
         {
-            using var reader = new StringReader(StrictUtf8.GetString(bytes, 0, length));
+            using var reader = new StringReader(StrictUtf8.GetString(bytes));
             var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             var loaded = new List<string>();
             var records = 0;
@@ -173,6 +242,17 @@ public sealed class FileShelf
         }
     }
 
+    /// <summary>Bounds staging before reading the rest of a large drop.</summary>
+    /// <param name="count">Candidate size.</param>
+    /// <exception cref="InvalidOperationException">The persistent shelf is full.</exception>
+    private void ValidateCount(int count)
+    {
+        if (_storagePath is not null && count > MaximumItems)
+        {
+            throw new InvalidOperationException("The shelf has too many references to persist.");
+        }
+    }
+
     /// <summary>Persists a candidate before changing the in-memory view.</summary>
     /// <param name="items">Candidate references.</param>
     /// <exception cref="InvalidOperationException">Storage is invalid or the candidate exceeds a limit.</exception>
@@ -188,17 +268,15 @@ public sealed class FileShelf
             throw new InvalidOperationException("Shelf storage is invalid and has been preserved. Move or repair it before saving.");
         }
 
-        if (items.Count > MaximumItems)
-        {
-            throw new InvalidOperationException("The shelf has too many references to persist.");
-        }
+        ValidateCount(items.Count);
 
-        var lines = new string[items.Count];
+        var capacity = 0;
         var size = 0;
-        for (var index = 0; index < items.Count; index++)
+        foreach (var item in items)
         {
-            lines[index] = Convert.ToBase64String(StrictUtf8.GetBytes(items[index]));
-            size += lines[index].Length + Environment.NewLine.Length;
+            var encoded = Base64.GetMaxEncodedToUtf8Length(StrictUtf8.GetByteCount(item));
+            capacity = Math.Max(capacity, encoded);
+            size += encoded + LineEnding.Length;
             if (size > MaximumStorageBytes)
             {
                 throw new InvalidOperationException("The shelf is too large to persist.");
@@ -209,7 +287,7 @@ public sealed class FileShelf
         var temporaryPath = $"{_storagePath}.{Guid.NewGuid():N}.tmp";
         try
         {
-            File.WriteAllLines(temporaryPath, lines);
+            WriteSnapshot(temporaryPath, items, capacity);
             File.Move(temporaryPath, _storagePath, true);
         }
         finally
