@@ -1,6 +1,7 @@
 // Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
+using System.Buffers.Binary;
 using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using System.Text;
@@ -19,6 +20,15 @@ public sealed partial class RecoveryJournal
 
     /// <summary>Defines the fixed schema surface entry length.</summary>
     private const int JournalEntryBytes = 26;
+
+    /// <summary>Position of the count after the magic and host identity.</summary>
+    private const int CountOffset = JournalHeaderBytes - sizeof(int);
+
+    /// <summary>Position of the session after the process identifier and creation time.</summary>
+    private const int SessionOffset = sizeof(int) + sizeof(long);
+
+    /// <summary>The last two entry bytes hold the role and completion flags.</summary>
+    private const int RoleOffset = JournalEntryBytes - 2;
 
     /// <summary>Limits a journal to a small fixed bound before reading it.</summary>
     private const int MaximumBytes = 8192;
@@ -211,17 +221,17 @@ public sealed partial class RecoveryJournal
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal bool Prepare(RecoveryOwner owner, IReadOnlyList<RecoveryWindowIdentity> windows, GuardSnapshot? snapshot) => Locked(() =>
     {
-        if (File.Exists(_path) || !ValidOwner(owner) || windows.Count is 0 or > RecoveryConstants.MaximumTaskbars)
+        var count = windows.Count;
+        if (File.Exists(_path) || !ValidOwner(owner) || count is <= 0 or > RecoveryConstants.MaximumTaskbars)
         {
             return false;
         }
 
-        foreach (var window in windows)
+        Span<byte> bytes = stackalloc byte[MaximumBytes];
+        var length = EncodeIntent(bytes, owner, windows, count, snapshot is not null);
+        if (length == 0)
         {
-            if (!ValidWindow(window) || window.Explorer.SessionId != owner.SessionId)
-            {
-                return false;
-            }
+            return false;
         }
 
         if (!Locked($"{_mutexName}.Admission", () => Reserve(snapshot), 0))
@@ -229,7 +239,7 @@ public sealed partial class RecoveryJournal
             return false;
         }
 
-        Save(owner, windows, snapshot is not null);
+        Save(bytes[..length]);
         if (snapshot is not null)
         {
             snapshot.Pending = true;
@@ -527,12 +537,11 @@ public sealed partial class RecoveryJournal
         snapshot is not { Pending: true } || windows.SequenceEqual(snapshot.Windows);
 
     /// <summary>Reads one canonical binary flag from the durable record.</summary>
-    /// <param name="reader">Journal reader.</param>
+    /// <param name="value">Encoded flag.</param>
     /// <returns>The stored flag.</returns>
     /// <exception cref="InvalidDataException">A role or completion marker is malformed.</exception>
-    private static bool ReadFlag(BinaryReader reader)
+    private static bool ReadFlag(byte value)
     {
-        var value = reader.ReadByte();
         if (value > 1)
         {
             throw new InvalidDataException("Invalid recovery taskbar flag.");
@@ -552,56 +561,61 @@ public sealed partial class RecoveryJournal
     private static bool ValidWindow(in RecoveryWindowIdentity window) => window.Handle > 0 && ValidOwner(window.Explorer);
 
     /// <summary>Reads bounded identities and completion markers from the fixed journal schema.</summary>
-    /// <param name="reader">The journal reader.</param>
+    /// <param name="entries">Records after the header.</param>
     /// <param name="owner">The validated transaction owner.</param>
     /// <param name="count">The validated entry count.</param>
     /// <returns>The validated taskbar identities.</returns>
     /// <exception cref="InvalidDataException">Thrown when <c>!ValidWindow(window) || window.Explorer.SessionId != owner.SessionId</c>.</exception>
-    private static RecoveryWindowIdentity[] ReadWindows(BinaryReader reader, RecoveryOwner owner, int count)
+    private static RecoveryWindowIdentity[] ReadWindows(ReadOnlySpan<byte> entries, RecoveryOwner owner, int count)
     {
         var windows = new RecoveryWindowIdentity[count];
         for (var index = 0; index < count; index++)
         {
-            var window = new RecoveryWindowIdentity(reader.ReadInt64(), new(reader.ReadInt32(), reader.ReadInt64(), reader.ReadInt32()), ReadFlag(reader));
+            var entry = entries.Slice(index * JournalEntryBytes, JournalEntryBytes);
+            var window = new RecoveryWindowIdentity(BinaryPrimitives.ReadInt64LittleEndian(entry), ReadOwner(entry[sizeof(long)..]), ReadFlag(entry[RoleOffset]));
             if (!ValidWindow(window) || window.Explorer.SessionId != owner.SessionId)
             {
                 throw new InvalidDataException("Invalid recovery taskbar identity.");
             }
 
             windows[index] = window;
-            _ = ReadFlag(reader);
+            _ = ReadFlag(entry[^1]);
         }
 
         return windows;
     }
 
+    /// <summary>Reads one process identity from a validated header or entry.</summary>
+    /// <param name="bytes">Record starting at the process identifier.</param>
+    /// <returns>The recorded process lifetime.</returns>
+    private static RecoveryOwner ReadOwner(ReadOnlySpan<byte> bytes) =>
+        new(BinaryPrimitives.ReadInt32LittleEndian(bytes), BinaryPrimitives.ReadInt64LittleEndian(bytes[sizeof(int)..]), BinaryPrimitives.ReadInt32LittleEndian(bytes[SessionOffset..]));
+
     /// <summary>Decodes the selected journal schema with the same identity bounds for both versions.</summary>
-    /// <param name="stream">Original file positioned at the selected record.</param>
+    /// <param name="bytes">Selected record.</param>
     /// <param name="guarded">Whether this is a fixed-size verified page.</param>
     /// <returns>Validated owner and original visibility intents.</returns>
     /// <exception cref="InvalidDataException">The schema, identities or record length are invalid.</exception>
-    private static (RecoveryOwner Owner, RecoveryWindowIdentity[] Windows) ReadIntent(Stream stream, bool guarded)
+    private static (RecoveryOwner Owner, RecoveryWindowIdentity[] Windows) ReadIntent(ReadOnlySpan<byte> bytes, bool guarded)
     {
-        using var reader = new BinaryReader(stream);
-        if (reader.ReadInt32() != (guarded ? GuardedMagic : Magic))
+        if (bytes.Length < JournalHeaderBytes || BinaryPrimitives.ReadInt32LittleEndian(bytes) != (guarded ? GuardedMagic : Magic))
         {
             throw new InvalidDataException("Unsupported recovery journal schema.");
         }
 
-        var owner = new RecoveryOwner(reader.ReadInt32(), reader.ReadInt64(), reader.ReadInt32());
-        var count = reader.ReadInt32();
+        var owner = ReadOwner(bytes[sizeof(int)..]);
+        var count = BinaryPrimitives.ReadInt32LittleEndian(bytes[CountOffset..]);
         if (!ValidOwner(owner) || count is <= 0 or > RecoveryConstants.MaximumTaskbars)
         {
             throw new InvalidDataException("Invalid recovery journal owner or entry count.");
         }
 
-        var windows = ReadWindows(reader, owner, count);
-        if (!guarded && stream.Position != stream.Length)
+        if (!guarded && bytes.Length != JournalHeaderBytes + (count * JournalEntryBytes))
         {
-            throw new InvalidDataException("Recovery journal contains trailing data.");
+            throw new InvalidDataException("Recovery journal has an invalid record length.");
         }
 
-        return (owner, windows);
+        return (owner, ReadWindows(bytes[JournalHeaderBytes..], owner, count));
     }
 
     /// <summary>Rejects delayed peer operations once a new takeover has reserved this session.</summary>
@@ -759,40 +773,29 @@ public sealed partial class RecoveryJournal
             return null;
         }
 
-        using var stream = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (stream.Length > MaximumBytes)
+        using var stream = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read, 1);
+        var length = stream.Length;
+        if (length > MaximumBytes)
         {
             throw new InvalidDataException("Recovery journal exceeds its bound.");
         }
 
-        guarded = stream.Length >= PageBytes;
-        if (guarded)
-        {
-            SelectPage(stream, out damaged);
-        }
-
-        return ReadIntent(stream, guarded);
+        Span<byte> buffer = stackalloc byte[MaximumBytes];
+        var bytes = buffer[..(int)length];
+        stream.ReadExactly(bytes);
+        guarded = bytes.Length >= PageBytes;
+        return ReadIntent(guarded ? SelectPage(bytes, out damaged) : bytes, guarded);
     }
 
     /// <summary>Atomically installs a flushed intent log, leaving an interrupted staging file inert.</summary>
-    /// <param name="owner">The host identity.</param>
-    /// <param name="windows">The allowlisted original surface identities.</param>
-    /// <param name="guarded">Whether the host and guard share a verified snapshot.</param>
-    private void Save(RecoveryOwner owner, IReadOnlyList<RecoveryWindowIdentity> windows, bool guarded)
+    /// <param name="bytes">Validated intent and any redundant copy.</param>
+    private void Save(ReadOnlySpan<byte> bytes)
     {
         _ = Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
         var staging = $"{_path}.pending";
-        using (var stream = new FileStream(staging, FileMode.Create, FileAccess.Write, FileShare.None, MaximumBytes, FileOptions.WriteThrough))
+        using (var stream = new FileStream(staging, FileMode.Create, FileAccess.Write, FileShare.None, 1, FileOptions.WriteThrough))
         {
-            if (guarded)
-            {
-                WritePages(stream, owner, windows);
-            }
-            else
-            {
-                WriteIntent(stream, Magic, owner, windows);
-            }
-
+            stream.Write(bytes);
             stream.Flush(true);
         }
 

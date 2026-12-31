@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.IO.MemoryMappedFiles;
+using System.Security.Cryptography;
 
 namespace VeyloraRx.Recovery.Tests;
 
@@ -27,6 +28,49 @@ public sealed class JournalPageTests : IDisposable
 
     /// <summary>Gets the private journal path.</summary>
     private string JournalPath => Path.Join(_folder.FullName, "intent");
+
+    /// <summary>Compares published bytes to the original BinaryWriter format including padding.</summary>
+    /// <param name="guarded">Whether to write both protected copies.</param>
+    /// <returns>Assertions against the independently serialized record.</returns>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Prepare_OriginalFormat_IdenticalBytes(bool guarded)
+    {
+        const long Lifetime = 0x102030405060708;
+        const int Session = 33;
+        var owner = Owner with { CreationTicks = Lifetime, SessionId = Session };
+        var explorer = Primary.Explorer with { SessionId = Session, CreationTicks = Lifetime + 1 };
+        RecoveryWindowIdentity[] windows = [new(Lifetime, explorer, false), new(Lifetime + 1, explorer, true)];
+        using var mapping = MemoryMappedFile.CreateNew(null, RecoveryConstants.SnapshotBytes);
+        using var snapshot = new GuardSnapshot(mapping, owner);
+        var journal = new RecoveryJournal(JournalPath);
+        await Assert.That(snapshot.Publish(windows)).IsTrue();
+        await Assert.That(journal.Prepare(owner, windows, guarded ? snapshot : null)).IsTrue();
+        var actual = await File.ReadAllBytesAsync(JournalPath);
+        var expected = OriginalFormat(guarded, owner, windows);
+        await Assert.That(actual.AsSpan().SequenceEqual(expected)).IsTrue();
+        var platform = new FakeJournalPlatform { SessionId = Session };
+        await Assert.That(journal.RestoreOwned(platform, owner)).IsTrue();
+        await Assert.That(platform.Calls).IsEqualTo("RR");
+    }
+
+    /// <summary>Every truncated legacy header and entry must fail before any visibility operation.</summary>
+    /// <returns>Assertions on each byte boundary.</returns>
+    [Test]
+    public async Task Legacy_TruncatedAtEachByte_NoMutation()
+    {
+        var bytes = OriginalFormat(false, Owner, [Primary]);
+        var platform = new FakeJournalPlatform();
+        var journal = new RecoveryJournal(JournalPath);
+        for (var length = 0; length < bytes.Length; length++)
+        {
+            await File.WriteAllBytesAsync(JournalPath, bytes.AsMemory(0, length));
+            await Assert.That(() => journal.Recover(platform)).Throws<InvalidDataException>();
+        }
+
+        await Assert.That(platform.Calls).IsEmpty();
+    }
 
     /// <summary>Checks either record can independently restore the taskbar and preserve evidence.</summary>
     /// <param name="damage">Fault location.</param>
@@ -170,6 +214,42 @@ public sealed class JournalPageTests : IDisposable
     /// <inheritdoc/>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public void Dispose() => _folder.Delete(true);
+
+    /// <summary>Builds the previous writer's exact binary layout.</summary>
+    /// <param name="guarded">Whether to duplicate the page.</param>
+    /// <param name="owner">Host identity.</param>
+    /// <param name="windows">Taskbar identities.</param>
+    /// <returns>Original on-disk bytes.</returns>
+    private static byte[] OriginalFormat(bool guarded, RecoveryOwner owner, RecoveryWindowIdentity[] windows)
+    {
+        const int Legacy = 0x46525831;
+        const int Guarded = 0x46525832;
+        using var stream = new MemoryStream(Page);
+        using var writer = new BinaryWriter(stream);
+        writer.Write(guarded ? Guarded : Legacy);
+        writer.Write(owner.ProcessId);
+        writer.Write(owner.CreationTicks);
+        writer.Write(owner.SessionId);
+        writer.Write(windows.Length);
+        foreach (var window in windows)
+        {
+            writer.Write(window.Handle);
+            writer.Write(window.Explorer.ProcessId);
+            writer.Write(window.Explorer.CreationTicks);
+            writer.Write(window.Explorer.SessionId);
+            writer.Write(window.Secondary);
+            writer.Write(false);
+        }
+
+        if (!guarded)
+        {
+            return stream.ToArray();
+        }
+
+        var bytes = stream.GetBuffer();
+        _ = SHA256.HashData(bytes.AsSpan(..^SHA256.HashSizeInBytes), bytes.AsSpan(^SHA256.HashSizeInBytes..));
+        return [.. bytes, .. bytes];
+    }
 
     /// <summary>Publishes and mutates an isolated guarded journal.</summary>
     /// <param name="path">Fixture path.</param>
