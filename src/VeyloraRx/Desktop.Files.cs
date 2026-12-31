@@ -341,7 +341,6 @@ internal sealed partial class Desktop
     /// <param name="rows">Ascending current indexes.</param>
     private static void RestoreRanges(nint list, ReadOnlySpan<int> rows)
     {
-        const uint SelectRange = 0x183;
         for (var index = 0; index < rows.Length; index++)
         {
             var first = rows[index];
@@ -350,14 +349,24 @@ internal sealed partial class Desktop
                 index++;
             }
 
-            if (first == rows[index])
-            {
-                _ = SendMessage(list, SetSelection, 1, first);
-                continue;
-            }
-
-            _ = SendMessage(list, SelectRange, (nuint)first, rows[index]);
+            SelectRun(list, first, rows[index]);
         }
+    }
+
+    /// <summary>Selects one nonempty run with full-width native indexes.</summary>
+    /// <param name="list">Extended selection list.</param>
+    /// <param name="first">First visible index.</param>
+    /// <param name="last">Inclusive final index.</param>
+    private static void SelectRun(nint list, int first, int last)
+    {
+        const uint SelectRange = 0x183;
+        if (first == last)
+        {
+            _ = SendMessage(list, SetSelection, 1, first);
+            return;
+        }
+
+        _ = SendMessage(list, SelectRange, (nuint)first, last);
     }
 
     /// <summary>Maps a captured selection into the published folder order.</summary>
@@ -402,8 +411,24 @@ internal sealed partial class Desktop
             return;
         }
 
+        SelectMatchingType(list, view);
+    }
+
+    /// <summary>Extends a single selection using the current filtered metadata.</summary>
+    /// <param name="list">Active list.</param>
+    /// <param name="view">Displayed folder projection.</param>
+    private void SelectMatchingType(nint list, FolderView view)
+    {
+        var selected = SingleIndex(list);
+        var folders = view.CountVisibleFolders();
+        if ((uint)selected < (uint)folders)
+        {
+            SelectRun(list, 0, folders - 1);
+            return;
+        }
+
         Span<int> rows = view.Count <= MaximumItems ? stackalloc int[view.Count] : SelectionBuffer(view.Count);
-        var count = view.MatchingType(SingleIndex(list), rows);
+        var count = view.MatchingType(selected, rows);
         RestoreRanges(list, rows[..count]);
     }
 

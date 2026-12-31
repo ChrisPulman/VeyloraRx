@@ -19,8 +19,17 @@ internal sealed partial class Desktop
     /// <summary>Remove the current marks.</summary>
     internal const int MarkNone = 2;
 
+    /// <summary>Select only visible files.</summary>
+    internal const int MarkFiles = 3;
+
+    /// <summary>Select only visible folders.</summary>
+    internal const int MarkFolders = 4;
+
+    /// <summary>Extend a selection by final extension or folder kind.</summary>
+    internal const int MarkType = 5;
+
     /// <summary>Open the single selected file or folder.</summary>
-    internal const int OpenItem = 3;
+    internal const int OpenItem = 6;
 
     /// <summary>Prevents a second context request from changing selection during native tracking.</summary>
     private bool _trackingFileMenu;
@@ -90,6 +99,23 @@ internal sealed partial class Desktop
         }
 
         return (x, y);
+    }
+
+    /// <summary>Offers group selection only for a directory projection.</summary>
+    /// <param name="menu">Native context menu.</param>
+    /// <param name="view">Current projection.</param>
+    /// <param name="selected">Selected row count.</param>
+    private static void AppendGroupCommands(nint menu, FolderView view, int selected)
+    {
+        if (view.Directory.Length == 0)
+        {
+            return;
+        }
+
+        var folders = view.CountVisibleFolders();
+        _ = AppendMenu(menu, folders == view.Count ? 1U : 0U, MarkFiles, "Select files only");
+        _ = AppendMenu(menu, folders == 0 ? 1U : 0U, MarkFolders, "Select folders only");
+        _ = AppendMenu(menu, selected == 1 ? 0U : 1U, MarkType, "Select same t&ype\tCtrl+Shift+I");
     }
 
     /// <summary>Withdraws an active file menu before yielding Windows input or clearing session data.</summary>
@@ -204,6 +230,7 @@ internal sealed partial class Desktop
         _ = AppendMenu(menu, Separator, 0, string.Empty);
         _ = AppendMenu(menu, 0, MarkAll, "Select &all\tCtrl+A");
         _ = AppendMenu(menu, 0, MarkNone, "Select &none\tCtrl+Shift+A");
+        AppendGroupCommands(menu, view, selected);
         _ = AppendMenu(menu, 0, (nuint)FilePart.Invert, "&Invert selection\tCtrl+I");
         _ = AppendMenu(menu, Separator, 0, string.Empty);
         _ = AppendMenu(menu, 0, (nuint)FilePart.Windows, "Show in Windows &Explorer");
@@ -213,11 +240,29 @@ internal sealed partial class Desktop
     /// <summary>Applies commands only after the caller validates the projection following the modal loop.</summary>
     /// <param name="list">File list.</param>
     /// <param name="command">Returned command.</param>
-    private void ApplyMarks(nint list, int command)
+    /// <param name="view">Revalidated folder projection.</param>
+    private void ApplyMarks(nint list, int command, FolderView view)
     {
         if (command is MarkAll or MarkNone)
         {
             _ = SendMessage(list, SetSelection, command == MarkAll ? 1U : 0U, -1);
+        }
+        else if (command is MarkFiles or MarkFolders)
+        {
+            var boundary = view.CountVisibleFolders();
+            _ = SendMessage(list, SetSelection, 0, -1);
+            if (command == MarkFiles)
+            {
+                SelectRun(list, boundary, view.Count - 1);
+            }
+            else
+            {
+                SelectRun(list, 0, boundary - 1);
+            }
+        }
+        else if (command == MarkType)
+        {
+            SelectMatchingType(list, view);
         }
         else if (command == (int)FilePart.Invert)
         {
@@ -241,7 +286,7 @@ internal sealed partial class Desktop
             return;
         }
 
-        ApplyMarks(ListWindow, command);
+        ApplyMarks(ListWindow, command, view);
         ReadCompactSelection();
         try
         {
@@ -317,7 +362,7 @@ internal sealed partial class Desktop
                 return;
             }
 
-            _host.ApplyMarks(_list, command);
+            _host.ApplyMarks(_list, command, view);
             ReadSelection();
             Repaint();
             if (command == OpenItem)

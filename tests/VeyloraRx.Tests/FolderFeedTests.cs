@@ -60,8 +60,15 @@ public sealed partial class FolderFeedTests
         }
 
         var token = CancellationToken.None;
-        var view = new FolderView(FolderSnapshot.Read(folder.Path, FolderOrder.Name, token), string.Empty, token);
+        var snapshot = FolderSnapshot.Read(folder.Path, FolderOrder.Name, token);
+        var view = new FolderView(snapshot, string.Empty, token);
         var rows = new int[view.Count];
+        await Assert.That(view.CountVisibleFolders()).IsEqualTo(Pair);
+        await Assert.That(new FolderView("Locations").CountVisibleFolders()).IsZero();
+        var descending = snapshot.Reorder(FolderOrder.Name, true, token);
+        await Assert.That(new FolderView(descending, ".txt", token).CountVisibleFolders()).IsEqualTo(1);
+        await Assert.That(new FolderView(descending, "other", token).CountVisibleFolders()).IsEqualTo(1);
+        await Assert.That(new FolderView(descending, "missing", token).CountVisibleFolders()).IsZero();
         await Assert.That(new FolderView("Locations").MatchingType(0, rows)).IsZero();
         await Assert.That(view.MatchingType(-1, rows)).IsZero();
         await Assert.That(view.MatchingType(0, rows)).IsEqualTo(Pair);

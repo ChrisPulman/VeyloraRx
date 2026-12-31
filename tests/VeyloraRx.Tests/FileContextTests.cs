@@ -10,6 +10,15 @@ namespace VeyloraRx.Tests;
 /// <summary>Exercises Windows context messages against virtual lists on the isolated desktop.</summary>
 public sealed partial class DesktopTests
 {
+    /// <summary>Checks group replacement, disabled actions and filtered selections on both surfaces.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task SelectVisibleGroups()
+    {
+        var trace = await SessionTrace(TraceGroupSelection);
+        await Assert.That(trace).IsEqualTo("0111|0111|1000|1000|0110|11|11|00|11|True");
+    }
+
     /// <summary>Invokes only edit prompts and injected clipboard or shell boundaries.</summary>
     /// <returns>The asynchronous test.</returns>
     [Test]
@@ -53,6 +62,60 @@ public sealed partial class DesktopTests
     {
         var trace = await SessionTrace(ExerciseMenuRecovery);
         await Assert.That(trace).IsEqualTo("0|revealed|0|0|0|0|1|0");
+    }
+
+    /// <summary>Reads native selection bits after each menu command.</summary>
+    /// <returns>One bit per visible row, in display order.</returns>
+    private static List<string> TraceGroupSelection()
+    {
+        const int Total = 4;
+        const uint GetSelected = 0x187;
+        const string Filter = ".txt";
+        using var fixture = new FilesFixture();
+        File.WriteAllText(Path.Join(fixture.Data, "Bravo.TXT"), BatchContents);
+        File.WriteAllText(Path.Join(fixture.Data, "Charlie.bin"), BatchContents);
+        var trace = new List<string>();
+        var host = fixture.Host;
+        using var browser = host.OpenExplorer(fixture.Data);
+        WaitBrowser(fixture, browser, Total);
+        var list = GetDlgItem(browser.Window, Desktop.FolderList);
+        var owner = browser.Window;
+        var visible = Total;
+        void Choose(int command)
+        {
+            fixture.Popup = (_, _, _, _) => command;
+            _ = SendMessage(owner, Desktop.FileContextMessage, (nuint)list, -1);
+            var bits = new char[visible];
+            for (var index = 0; index < visible; index++)
+            {
+                bits[index] = SendMessage(list, GetSelected, (nuint)index, 0) > 0 ? '1' : '0';
+            }
+
+            trace.Add(new(bits));
+        }
+
+        Choose(Desktop.MarkFiles);
+        Choose(Desktop.MarkType);
+        Choose(Desktop.MarkFolders);
+        Choose(Desktop.MarkType);
+        _ = SendMessage(list, SetBrowserSelection, 0, -1);
+        _ = SendMessage(list, SetBrowserSelection, 1, 1);
+        Choose(Desktop.MarkType);
+        fixture.Open();
+        host.Navigate(fixture.Data);
+        fixture.Wait(Total);
+        fixture.Model.State.SetQuery(Filter);
+        visible = InitialFileCount;
+        fixture.Wait(visible);
+        owner = host.Panel;
+        list = fixture.List;
+        Choose(Desktop.MarkFiles);
+        Choose(Desktop.MarkFolders);
+        Choose(Desktop.MarkNone);
+        _ = SendMessage(list, SetBrowserSelection, 1, 0);
+        Choose(Desktop.MarkType);
+        trace.Add((fixture.Model.State.Query == Filter && fixture.PropertyRequests.Count == 0).ToString());
+        return trace;
     }
 
     /// <summary>Verifies the launcher and standalone dispatch without changing any source files.</summary>

@@ -173,6 +173,33 @@ internal sealed class FolderView
         return item.IsDirectory ? Path.Join(Directory, item.Name) : Directory;
     }
 
+    /// <summary>Finds the boundary between visible folders and files in either sort direction.</summary>
+    /// <returns>Number of leading folders, or zero on a locations page.</returns>
+    internal int CountVisibleFolders()
+    {
+        if (_snapshot is null)
+        {
+            return 0;
+        }
+
+        var first = 0;
+        var end = Count;
+        while (first < end)
+        {
+            var middle = first + ((end - first) >> 1);
+            if (_snapshot[_matches[middle]].IsDirectory)
+            {
+                first = middle + 1;
+            }
+            else
+            {
+                end = middle;
+            }
+        }
+
+        return first;
+    }
+
     /// <summary>Collects matching visible indexes directly from sorted metadata without formatting rows.</summary>
     /// <param name="index">Single selected row.</param>
     /// <param name="rows">Scratch storage sized for the visible projection.</param>
