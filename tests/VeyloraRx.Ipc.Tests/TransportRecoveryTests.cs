@@ -65,6 +65,7 @@ public sealed class TransportRecoveryTests
         using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(TestSeconds));
         var name = $"VeyloraRx.Tests.{Guid.NewGuid():N}";
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var refused = new TaskCompletionSource<IpcResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         var expired = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var delivered = new TaskCompletionSource<IpcResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         var canceled = 0;
@@ -87,7 +88,9 @@ public sealed class TransportRecoveryTests
             return new(request.RequestId, "handed_off");
         }
 
-        var server = new IpcServer(Handle, response => delivered.TrySetResult(response)) { IsolatedEndpoint = name };
+        void Delivered(IpcResponse response) => _ = (response.Error is null ? delivered : refused).TrySetResult(response);
+
+        var server = new IpcServer(Handle, Delivered) { IsolatedEndpoint = name };
         var serving = server.RunAsync(lifetime.Token);
         var clients = new NamedPipeClientStream[IpcServer.ClientLimit];
         try
@@ -100,8 +103,7 @@ public sealed class TransportRecoveryTests
             }
 
             await Assert.That(delivered.Task.IsCompleted).IsFalse();
-            release.SetResult();
-            var reply = await IpcClient.SendAsync(new(1, "recovered", Status, []), name, Endpoint.ProcessSessionId, lifetime.Token);
+            var reply = await CheckSaturation(name, release, refused.Task, lifetime.Token);
             await Assert.That(reply.Status).IsEqualTo("ok");
             await Assert.That(await delivered.Task.WaitAsync(lifetime.Token)).IsEqualTo(reply);
         }
@@ -182,5 +184,28 @@ public sealed class TransportRecoveryTests
             await client.ConnectAsync(token);
             await IpcProtocol.WriteFrameAsync(client, frame, token);
         }
+    }
+
+    /// <summary>Checks refusal before releasing callbacks and waits for the first available slot.</summary>
+    /// <param name="name">Isolated endpoint.</param>
+    /// <param name="release">Releases all stalled handlers.</param>
+    /// <param name="refused">The correlated rejection delivered to the client.</param>
+    /// <param name="token">Overall test deadline.</param>
+    /// <returns>The first response after capacity becomes available.</returns>
+    private static async Task<IpcResponse> CheckSaturation(string name, TaskCompletionSource release, Task<IpcResponse> refused, CancellationToken token)
+    {
+        var busy = await IpcClient.SendAsync(new(1, "overflow", Status, []), name, Endpoint.ProcessSessionId, token);
+        await Assert.That(busy.RequestId).IsEqualTo("overflow");
+        await Assert.That(busy.Error?.Code).IsEqualTo("busy");
+        await Assert.That(await refused.WaitAsync(token)).IsEqualTo(busy);
+        release.SetResult();
+        IpcResponse reply;
+        do
+        {
+            reply = await IpcClient.SendAsync(new(1, "recovered", Status, []), name, Endpoint.ProcessSessionId, token);
+        }
+        while (reply.Error?.Code == "busy");
+
+        return reply;
     }
 }

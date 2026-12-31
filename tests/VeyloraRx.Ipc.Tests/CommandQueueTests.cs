@@ -9,6 +9,31 @@ namespace VeyloraRx.Ipc.Tests;
 /// <summary>Checks command retention independently of the desktop message pump.</summary>
 public sealed class CommandQueueTests
 {
+    /// <summary>Expiry after execution starts cancels the caller without replaying the operation.</summary>
+    /// <returns>The observed cancellation and subsequent dispatch.</returns>
+    [Test]
+    public async Task Submit_DeadlineDuringExecution_DoesNotReplay()
+    {
+        using var deadline = new CancellationTokenSource();
+        var inbox = new Queue<Action>();
+        var executed = new List<string>();
+        var queue = new CommandQueue(inbox.Enqueue, (request, _) =>
+        {
+            executed.Add(request.RequestId);
+            deadline.Cancel();
+            return new(request.RequestId, "ok");
+        });
+        var request = new IpcRequest(1, "started", "files", []);
+        var started = queue.Submit(request, 0, deadline.Token).AsTask();
+        inbox.Dequeue()();
+        await Assert.That(started.IsCanceled).IsTrue();
+        var next = queue.Submit(request with { RequestId = "next" }, 1, CancellationToken.None);
+        inbox.Dequeue()();
+        await Assert.That((await next).RequestId).IsEqualTo("next");
+        await Assert.That(string.Join(',', executed)).IsEqualTo("started,next");
+        await Assert.That(inbox.Count).IsEqualTo(0);
+    }
+
     /// <summary>Verifies expired work cannot grow the queue, run later or consume a fresh command.</summary>
     /// <returns>Observed outcomes.</returns>
     [Test]

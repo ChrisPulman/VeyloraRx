@@ -7,6 +7,9 @@ namespace VeyloraRx.Clipboard;
 /// <summary>Native operations used by the clipboard transaction.</summary>
 internal interface IClipboardNative
 {
+    /// <summary>Gets the current clipboard revision, or zero when unavailable.</summary>
+    uint Sequence { get; }
+
     /// <summary>Invokes the Windows OpenClipboard operation.</summary>
     /// <param name="owner">The owner argument.</param>
     /// <returns>The native operation result.</returns>

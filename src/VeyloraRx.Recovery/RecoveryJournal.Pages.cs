@@ -2,8 +2,8 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers.Binary;
 using System.Security.Cryptography;
-using System.Text;
 
 namespace VeyloraRx.Recovery;
 
@@ -45,17 +45,15 @@ public sealed partial class RecoveryJournal
         return CryptographicOperations.FixedTimeEquals(digest, page[PayloadBytes..]);
     }
 
-    /// <summary>Positions the reader at a verified page, rejecting conflicting good copies.</summary>
-    /// <param name="stream">Bounded file opened without write sharing.</param>
+    /// <summary>Selects a verified page, rejecting conflicting good copies.</summary>
+    /// <param name="bytes">Bounded private copy of the file.</param>
     /// <param name="damaged">Whether only one copy survived.</param>
+    /// <returns>The verified page with normalized completion markers.</returns>
     /// <exception cref="InvalidDataException">No unambiguous record exists.</exception>
-    private static void SelectPage(FileStream stream, out bool damaged)
+    private static ReadOnlySpan<byte> SelectPage(Span<byte> bytes, out bool damaged)
     {
-        Span<byte> bytes = stackalloc byte[MaximumBytes];
-        var length = (int)stream.Length;
-        stream.ReadExactly(bytes[..length]);
         var first = bytes[..PageBytes];
-        var second = bytes[PageBytes..length];
+        var second = bytes[PageBytes..];
         var primary = VerifyPage(first);
         var mirror = VerifyPage(second);
         damaged = primary != mirror;
@@ -64,7 +62,7 @@ public sealed partial class RecoveryJournal
             throw new InvalidDataException("Recovery records are unreadable or disagree.");
         }
 
-        stream.Position = primary ? 0 : PageBytes;
+        return primary ? first : second;
     }
 
     /// <summary>Computes the original per-surface marker position in either format.</summary>
@@ -72,42 +70,51 @@ public sealed partial class RecoveryJournal
     /// <returns>Marker byte offset.</returns>
     private static int CompletionOffset(int index) => JournalHeaderBytes + ((index + 1) * JournalEntryBytes) - 1;
 
-    /// <summary>Writes both copies before the single durable flush and no-overwrite publication.</summary>
-    /// <param name="stream">Staging file.</param>
+    /// <summary>Serializes both formats with the same little-endian field layout.</summary>
+    /// <param name="bytes">Private scratch buffer for both copies.</param>
     /// <param name="owner">Exact owner lifetime.</param>
     /// <param name="windows">Captured taskbars.</param>
-    private static void WritePages(FileStream stream, RecoveryOwner owner, IReadOnlyList<RecoveryWindowIdentity> windows)
+    /// <param name="count">Bounded number of surfaces.</param>
+    /// <param name="guarded">Whether to include a digest and mirror.</param>
+    /// <returns>The encoded length or zero for an invalid surface.</returns>
+    private static int EncodeIntent(Span<byte> bytes, RecoveryOwner owner, IReadOnlyList<RecoveryWindowIdentity> windows, int count, bool guarded)
     {
-        using var page = new MemoryStream(PageBytes);
-        WriteIntent(page, GuardedMagic, owner, windows);
-        var bytes = page.GetBuffer().AsSpan();
-        _ = SHA256.HashData(bytes[..PayloadBytes], bytes[PayloadBytes..]);
-        stream.Write(bytes);
-        stream.Write(bytes);
+        bytes.Clear();
+        BinaryPrimitives.WriteInt32LittleEndian(bytes, guarded ? GuardedMagic : Magic);
+        WriteOwner(bytes[sizeof(int)..], owner);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes[CountOffset..], count);
+        for (var index = 0; index < count; index++)
+        {
+            var window = windows[index];
+            if (!ValidWindow(window) || window.Explorer.SessionId != owner.SessionId)
+            {
+                return 0;
+            }
+
+            var entry = bytes.Slice(JournalHeaderBytes + (index * JournalEntryBytes), JournalEntryBytes);
+            BinaryPrimitives.WriteInt64LittleEndian(entry, window.Handle);
+            WriteOwner(entry[sizeof(long)..], window.Explorer);
+            entry[RoleOffset] = window.Secondary ? (byte)1 : (byte)0;
+        }
+
+        if (guarded)
+        {
+            _ = SHA256.HashData(bytes[..PayloadBytes], bytes[PayloadBytes..PageBytes]);
+            bytes[..PageBytes].CopyTo(bytes[PageBytes..]);
+            return MaximumBytes;
+        }
+
+        return JournalHeaderBytes + (count * JournalEntryBytes);
     }
 
-    /// <summary>Serializes a bounded list without a mutable dependency on the original process.</summary>
-    /// <param name="target">Destination buffer or staging stream.</param>
-    /// <param name="magic">Journal schema.</param>
-    /// <param name="owner">Exact owner lifetime.</param>
-    /// <param name="windows">Captured taskbars.</param>
-    private static void WriteIntent(Stream target, int magic, RecoveryOwner owner, IReadOnlyList<RecoveryWindowIdentity> windows)
+    /// <summary>Encodes a process lifetime identically for the host and Explorer.</summary>
+    /// <param name="bytes">Destination starting at the process identifier.</param>
+    /// <param name="owner">Exact process identity.</param>
+    private static void WriteOwner(Span<byte> bytes, RecoveryOwner owner)
     {
-        using var writer = new BinaryWriter(target, Encoding.UTF8, true);
-        writer.Write(magic);
-        writer.Write(owner.ProcessId);
-        writer.Write(owner.CreationTicks);
-        writer.Write(owner.SessionId);
-        writer.Write(windows.Count);
-        foreach (var window in windows)
-        {
-            writer.Write(window.Handle);
-            writer.Write(window.Explorer.ProcessId);
-            writer.Write(window.Explorer.CreationTicks);
-            writer.Write(window.Explorer.SessionId);
-            writer.Write(window.Secondary);
-            writer.Write(false);
-        }
+        BinaryPrimitives.WriteInt32LittleEndian(bytes, owner.ProcessId);
+        BinaryPrimitives.WriteInt64LittleEndian(bytes[sizeof(int)..], owner.CreationTicks);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes[SessionOffset..], owner.SessionId);
     }
 
     /// <summary>Live peers retain their independent snapshot and never accept degraded disk evidence.</summary>

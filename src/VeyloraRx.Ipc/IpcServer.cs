@@ -275,7 +275,11 @@ public sealed partial class IpcServer
     /// <returns>The callback response.</returns>
     private async Task<IpcResponse> DispatchAsync(IpcRequest request, CancellationToken cancellationToken)
     {
-        await CallbackSlots.WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (!await CallbackSlots.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+        {
+            return new(request.RequestId, "error", Error: new("busy", "All command handlers are occupied."));
+        }
+
         try
         {
             return await _handler(request, cancellationToken).ConfigureAwait(false);

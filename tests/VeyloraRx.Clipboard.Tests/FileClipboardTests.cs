@@ -2,7 +2,9 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers.Binary;
 using System.Runtime.InteropServices;
+using System.Text;
 using TUnit.Assertions;
 using TUnit.Core;
 
@@ -60,7 +62,7 @@ public sealed partial class FileClipboardTests
     {
         const int TooLarge = 1_048_577;
         const int Closed = 4;
-        const int Unlocked = 3;
+        const int Unlocked = 4;
         string[] paths = [@"C:\Folder\α🙂.txt", @"\\server\share\Another file"];
         using var native = new FakeClipboardNative { Heap = new() };
         ClipboardText.Context.Value = new(native);
@@ -68,6 +70,7 @@ public sealed partial class FileClipboardTests
         {
             await Assert.That(ClipboardText.WriteFiles(1, paths)).IsTrue();
             await Assert.That(ClipboardText.ReadFiles(1).AsSpan().SequenceEqual(paths)).IsTrue();
+            await Assert.That(ClipboardText.ReadDrop(native.Data).AsSpan().SequenceEqual(paths)).IsTrue();
             native.Failure = "open";
             await Assert.That(ClipboardText.ReadFiles(1)).IsEmpty();
             native.Failure = "lock";
@@ -82,6 +85,35 @@ public sealed partial class FileClipboardTests
         finally
         {
             ClipboardText.Context.Value = null;
+        }
+    }
+
+    /// <summary>Checks legacy lists reject the entire batch if one path or its framing is invalid.</summary>
+    /// <returns>Assertions on owned buffers.</returns>
+    [Test]
+    public async Task ParseDrop_InvalidBatch_NoPartialPaths()
+    {
+        const int Header = 20;
+        const int TooLarge = 1_048_577;
+        const int TooMany = 1025;
+        await Assert.That(ClipboardAccessor.ParseDrop(new byte[Header])).IsEmpty();
+        await Assert.That(ClipboardAccessor.ParseDrop(new byte[TooLarge])).IsEmpty();
+        var block = new byte[Header + 1];
+        await Assert.That(ClipboardAccessor.ParseDrop(block)).IsEmpty();
+        BinaryPrimitives.WriteInt32LittleEndian(block, block.Length);
+        await Assert.That(ClipboardAccessor.ParseDrop(block)).IsEmpty();
+        await Assert.That(Parse("C:\\valid\0relative\0\0")).IsEmpty();
+        await Assert.That(Parse("C:\\valid\0D:\\\0\0")).IsEmpty();
+        await Assert.That(Parse("C:\\valid\0")).IsEmpty();
+        await Assert.That(Parse(string.Concat(Enumerable.Repeat("C:\\a\0", TooMany)) + '\0')).IsEmpty();
+        await Assert.That(Parse("C:\\valid\0\0")[0]).IsEqualTo(@"C:\valid");
+
+        static string[] Parse(string names)
+        {
+            var bytes = new byte[Header + names.Length];
+            BinaryPrimitives.WriteInt32LittleEndian(bytes, Header);
+            _ = Encoding.ASCII.GetBytes(names, bytes.AsSpan(Header));
+            return ClipboardAccessor.ParseDrop(bytes);
         }
     }
 

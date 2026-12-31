@@ -13,6 +13,55 @@ public sealed class UrgentRecoveryTests
     /// <summary>Second captured handle in the two-display fixture.</summary>
     private const int Secondary = 2;
 
+    /// <summary>Signals recovery during the final identity lookup, after the initial wait has timed out.</summary>
+    /// <param name="hotkey">Use the private queue instead of an independent repair event.</param>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task EmergencyDuringIdentityCheckSkipsProbe(bool hotkey)
+    {
+        using var owner = Process.GetCurrentProcess();
+        using var release = new ManualResetEvent(false);
+        using var request = new ManualResetEvent(false);
+        var pending = false;
+        var probes = 0;
+        var posts = 0;
+        long now = 0;
+        void Signal()
+        {
+            if (hotkey)
+            {
+                pending = true;
+            }
+            else
+            {
+                _ = request.Set();
+            }
+        }
+
+        var platform = new FakeJournalPlatform { OnMatch = Signal };
+        var operations = new GuardOperations
+        {
+            JournalPlatform = platform,
+            ValidateOwner = static (_, _) => true,
+            Milliseconds = () => now,
+            WaitForSignal = (_, _, _, timeout) =>
+            {
+                now += timeout;
+                return probes == 0 ? RecoveryConstants.WaitTimeout : 0U;
+            },
+            EmergencyRequested = () => pending,
+            Responds = _ => Interlocked.Increment(ref probes) > 0,
+            PostMessage = (_, _, _, _) => Interlocked.Increment(ref posts) > 0,
+        };
+        var retry = RecoveryGuard.Observe(owner.SafeHandle, release, (owner.Id, 1, 0x8001), operations, request, [new(1, new(1, 1, 0), false)]);
+        await Assert.That(retry).IsTrue();
+        await Assert.That(platform.IdentityChecks).IsEqualTo(1);
+        await Assert.That(probes).IsEqualTo(0);
+        await Assert.That(posts).IsEqualTo(1);
+    }
+
     /// <summary>Checks a pending emergency skips even a due synchronous UI responsiveness probe.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]

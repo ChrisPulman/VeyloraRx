@@ -106,24 +106,30 @@ public sealed partial class DesktopTests
             using var probe = new GuardProbe { Ready = true };
             using var recovery = new RecoverySession(probe);
             using var model = new ShellModel(root.Path, root.Path);
-            using var host = new Desktop(model, recovery, layout: probe);
-            host.Prepare(false);
-            _ = Call(host, RevealCommand);
-            using var deadline = new CancellationTokenSource();
-            for (var index = 0; index < expired.Length; index++)
+            var host = new Desktop(model, recovery, layout: probe);
+            bool immediate;
+            string before;
+            string after;
+            using (host)
             {
-                expired[index] = host.ReceiveAsync(new(1, "expired", ResumeCommand, []), deadline.Token).AsTask();
+                host.Prepare(false);
+                _ = Call(host, RevealCommand);
+                using var deadline = new CancellationTokenSource();
+                for (var index = 0; index < expired.Length; index++)
+                {
+                    expired[index] = host.ReceiveAsync(new(1, "expired", ResumeCommand, []), deadline.Token).AsTask();
+                }
+
+                deadline.Cancel();
+                busy = host.ReceiveAsync(new(1, "overflow", ResumeCommand, []), CancellationToken.None).AsTask();
+                immediate = busy.IsCompletedSuccessfully;
+                host.Drain();
+                before = Call(host, StatusCommand);
+                fresh = host.ReceiveAsync(new(1, "retry", ResumeCommand, []), CancellationToken.None).AsTask();
+                host.Drain();
+                after = Call(host, StatusCommand);
             }
 
-            deadline.Cancel();
-            busy = host.ReceiveAsync(new(1, "overflow", ResumeCommand, []), CancellationToken.None).AsTask();
-            var immediate = busy.IsCompletedSuccessfully;
-            host.Drain();
-            var before = Call(host, StatusCommand);
-            fresh = host.ReceiveAsync(new(1, "retry", ResumeCommand, []), CancellationToken.None).AsTask();
-            host.Drain();
-            var after = Call(host, StatusCommand);
-            host.Dispose();
             stopped = host.ReceiveAsync(new(1, "shutdown", StatusCommand, []), CancellationToken.None).AsTask();
             return [immediate.ToString(), before, after, stopped.IsCompletedSuccessfully.ToString()];
         });
