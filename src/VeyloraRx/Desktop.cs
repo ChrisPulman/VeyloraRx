@@ -153,6 +153,7 @@ internal sealed partial class Desktop : IDisposable
         Func<Windows.WindowItem?, string, int, Windows.ApplicationIcon?>? iconLoader = null)
     {
         _model = model;
+        _commands = new(_inbox.Enqueue, DispatchCommand);
         ShowThumbnail = _preview.Show;
         _icons = new(iconLoader ?? new Windows.ApplicationIconSource(new Windows.ApplicationIconApi { ShellFolders = WindowsShortcuts.Folders }).Load, IconsReady);
         _recovery = recovery;
@@ -222,6 +223,7 @@ internal sealed partial class Desktop : IDisposable
             _recovery.Restore();
         }
 
+        _commands.Stop();
         _inbox.Attach(0);
         StopObservers();
         foreach (var subscription in _subscriptions)

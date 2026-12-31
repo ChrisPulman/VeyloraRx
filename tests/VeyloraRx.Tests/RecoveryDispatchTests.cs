@@ -91,6 +91,60 @@ public sealed partial class DesktopTests
         await Assert.That(trace).IsEqualTo("revealed|True");
     }
 
+    /// <summary>Expired commands keep their slots until drained and cannot reclaim a revealed desktop.</summary>
+    /// <returns>Assertions over the isolated desktop trace and pipe replies.</returns>
+    [Test]
+    public async Task Commands_StalledDesktop_BoundsExpiredWorkAndRecovers()
+    {
+        var expired = new Task<IpcResponse>[Desktop.CommandQueueLimit];
+        Task<IpcResponse>? busy = null;
+        Task<IpcResponse>? fresh = null;
+        Task<IpcResponse>? stopped = null;
+        var trace = await SessionTrace(() =>
+        {
+            using var root = new SessionRoot();
+            using var probe = new GuardProbe { Ready = true };
+            using var recovery = new RecoverySession(probe);
+            using var model = new ShellModel(root.Path, root.Path);
+            var host = new Desktop(model, recovery, layout: probe);
+            bool immediate;
+            string before;
+            string after;
+            using (host)
+            {
+                host.Prepare(false);
+                _ = Call(host, RevealCommand);
+                using var deadline = new CancellationTokenSource();
+                for (var index = 0; index < expired.Length; index++)
+                {
+                    expired[index] = host.ReceiveAsync(new(1, "expired", ResumeCommand, []), deadline.Token).AsTask();
+                }
+
+                deadline.Cancel();
+                busy = host.ReceiveAsync(new(1, "overflow", ResumeCommand, []), CancellationToken.None).AsTask();
+                immediate = busy.IsCompletedSuccessfully;
+                host.Drain();
+                before = Call(host, StatusCommand);
+                fresh = host.ReceiveAsync(new(1, "retry", ResumeCommand, []), CancellationToken.None).AsTask();
+                host.Drain();
+                after = Call(host, StatusCommand);
+            }
+
+            stopped = host.ReceiveAsync(new(1, "shutdown", StatusCommand, []), CancellationToken.None).AsTask();
+            return [immediate.ToString(), before, after, stopped.IsCompletedSuccessfully.ToString()];
+        });
+        await Assert.That(trace).IsEqualTo("True|revealed|takeover|True");
+        foreach (var command in expired)
+        {
+            await Assert.That(command.IsCanceled).IsTrue();
+        }
+
+        await Assert.That((await busy!).RequestId).IsEqualTo("overflow");
+        await Assert.That((await busy!).Error?.Code).IsEqualTo("busy");
+        await Assert.That((await fresh!).Status).IsEqualTo("ok");
+        await Assert.That((await stopped!).Error?.Code).IsEqualTo("busy");
+    }
+
     /// <summary>Verifies a queued Resume cannot revoke a newer Reveal, while a fresh request works.</summary>
     /// <param name="independent">Whether the new signal arrives before its window notification.</param>
     /// <returns>A task representing the asynchronous test.</returns>

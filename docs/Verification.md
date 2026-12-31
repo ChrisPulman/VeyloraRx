@@ -1,5 +1,15 @@
 # Windows x64 preview verification
 
+## Command queue verification
+
+The Release IPC suite passed 48 tests with zero skips. Mtpunittestmcp reported 379 of 379 lines and 190 of 190 branches for VeyloraRx.Ipc. Publishing the same test project for win-x64 with `-p:PublishAot=true` and running the native executable also passed all 48 tests. Coverage came from the managed Release run.
+
+The desktop test build stopped with MSB3883 while copying the ReactiveDB net11.0 Release reference assembly at source revision `12691021e`. A subsequent Defender scan detected `Trojan:MSIL/FormBook.CD!MTB` in both the reference and runtime assemblies in the sibling checkout at `aa4e62c3c`. Those specific artifacts remain unverified. With protection enabled, Defender reported no threats in the net11.0 Release runtime and reference outputs built from the separate local ReactiveDB revision `940f6e062`. This does not establish a result for the NuGet package.
+
+The queue integration run on top of `dd33cea` with the desktop drop fix passed 1,482 tests in 16 projects. This included expiration, overflow, a fresh Resume and shutdown on a private desktop. The repository verifier reported 100% line and branch coverage for all 281 application source files. The raw reports also contain ReactiveDB. A separate dispatch test confirms that expiration after a command starts cancels the caller and does not cause automatic replay.
+
+## Previous full verification at d605561
+
 Release verification, 31 December 2026, .NET SDK 11.0.100, win-x64.
 
 | Check | Result |
@@ -99,7 +109,7 @@ For run `4c86d7144f264396a9f232215b3427c6`, the table counts unique source lines
 
 The Release tests and Native AOT publish used a source snapshot of the sibling checkout at `12691021e80a45634ced1e6978ac38ad2df90943`. See the [default format retest](Files.md#default-format-retest) for a paired comparison against `6557f656c`. Both desktop and search test copies matched the Release ReactiveDB DLL by SHA-256. The cache tests cover atomic page and checkpoint replacement, a changed journal and interrupted scans.
 
-Defender detected `Trojan:Win32/Wacatac.B!ml` in the net11.0 DLL from NuGet 0.1.0-alpha.1. The finding remains unresolved. Local scans of the newer source, its Release build and both Native AOT publish folders reported no threats. Those scans do not adjudicate the NuGet binary. Protection remained enabled. See the [integration follow-up](Backlog.md#reactivedb-integration-follow-up).
+Defender detected `Trojan:Win32/Wacatac.B!ml` in the net11.0 DLL from NuGet 0.1.0-alpha.1. The finding remains unresolved. At the time of that earlier run, local scans of the newer source, its Release build and both Native AOT publish folders reported no threats. Those scans do not adjudicate the NuGet binary. Protection remained enabled. See the [integration follow-up](Backlog.md#reactivedb-integration-follow-up).
 
 ## Layout identity and Undo
 

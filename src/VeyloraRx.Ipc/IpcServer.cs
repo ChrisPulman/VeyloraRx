@@ -18,7 +18,7 @@ namespace VeyloraRx.Ipc;
 public sealed partial class IpcServer
 {
     /// <summary>Maximum simultaneous connections.</summary>
-    private const int ClientLimit = 8;
+    internal const int ClientLimit = 8;
 
     /// <summary>Pipe buffer size.</summary>
     private const int BufferSize = 4_096;
