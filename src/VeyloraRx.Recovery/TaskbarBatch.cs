@@ -14,6 +14,13 @@ internal sealed class TaskbarBatch
     /// <summary>Gets the visibility check.</summary>
     internal Func<nint, bool> Visible { get; init; } = NativeMethods.IsWindowVisible;
 
+    /// <summary>Gets a cheap hint that an invisible handle still belongs to the expected process.</summary>
+    internal Func<nint, int, bool> StillOwned { get; init; } = static (handle, expected) =>
+    {
+        _ = NativeMethods.GetWindowThreadProcessId(handle, out var process);
+        return process == (uint)expected;
+    };
+
     /// <summary>Gets the shared polling delay.</summary>
     internal Action<int> Delay { get; init; } = Thread.Sleep;
 
@@ -21,16 +28,16 @@ internal sealed class TaskbarBatch
     /// <param name="platform">Identity adapter.</param>
     /// <param name="windows">Verified original surfaces.</param>
     /// <param name="pending">Indexes for accepted requests.</param>
-    /// <returns>Whether every original window confirmed visibility before the deadline.</returns>
-    internal bool Confirm(IRecoveryJournalPlatform platform, ReadOnlySpan<RecoveryWindowIdentity> windows, Span<int> pending)
+    /// <param name="retiredPrimary">Accumulates verified primary loss across submission and confirmation.</param>
+    /// <returns>Whether every original window confirmed visibility or retirement before the deadline.</returns>
+    internal bool Confirm(IRecoveryJournalPlatform platform, ReadOnlySpan<RecoveryWindowIdentity> windows, Span<int> pending, ref bool retiredPrimary)
     {
         for (var attempt = 0; !pending.IsEmpty; attempt++)
         {
             var remaining = 0;
             foreach (var index in pending)
             {
-                var window = windows[index];
-                if (Visible((nint)window.Handle) && platform.Matches(window))
+                if (Confirmed(platform, windows[index], attempt == RecoveryConstants.VisibilityAttempts, ref retiredPrimary))
                 {
                     continue;
                 }
@@ -54,5 +61,41 @@ internal sealed class TaskbarBatch
         }
 
         return true;
+    }
+
+    /// <summary>Checks visibility and retirement independently for one posted surface.</summary>
+    /// <param name="platform">Exact identity and lifetime checks.</param>
+    /// <param name="window">Original taskbar identity.</param>
+    /// <param name="final">Whether to check for PID reuse even for a hidden same-process handle.</param>
+    /// <param name="retiredPrimary">Whether a replacement primary must be found.</param>
+    /// <returns>Whether this surface can leave the pending set.</returns>
+    private bool Confirmed(IRecoveryJournalPlatform platform, in RecoveryWindowIdentity window, bool final, ref bool retiredPrimary)
+    {
+        try
+        {
+            if (Visible((nint)window.Handle))
+            {
+                if (platform.Matches(window))
+                {
+                    return true;
+                }
+            }
+            else if (!final && StillOwned((nint)window.Handle, window.Explorer.ProcessId))
+            {
+                return false;
+            }
+
+            if (platform.IsGone(window))
+            {
+                retiredPrimary |= !window.Secondary;
+                return true;
+            }
+        }
+        catch (System.ComponentModel.Win32Exception error)
+        {
+            System.Diagnostics.Trace.TraceWarning("Taskbar confirmation failed ({0})", error.NativeErrorCode);
+        }
+
+        return false;
     }
 }
