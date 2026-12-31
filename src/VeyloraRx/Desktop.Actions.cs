@@ -886,10 +886,13 @@ internal sealed partial class Desktop
             for (uint index = 0; index < count; index++)
             {
                 var length = DragQueryFile(drop, index, buffer, PathCapacity);
-                if (length is > 0 and < PathCapacity - 1)
+                if (length is 0 or >= PathCapacity - 1)
                 {
-                    paths[accepted++] = new(buffer, 0, (int)length);
+                    continue;
                 }
+
+                paths[accepted] = new(buffer, 0, (int)length);
+                accepted++;
             }
 
             _ = _model.Shelf.AddRange(paths.AsSpan(0, accepted));
