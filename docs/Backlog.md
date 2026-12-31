@@ -158,6 +158,8 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [ ] F07–F08: qualify grid, columns, rows and undo across desktops. Qualify same-thread reuse before event delivery and with unavailable hooks. Check missing identity handling for switching and preview. Finish switching order and overview. Qualify live previews across desktop changes, minimized and protected windows. Qualify the zone picker with different frame sizes and scales. Preserve native Task View and Snap Assist.
 - [ ] F21: expand Settings UI coverage, per-monitor profiles and validated effective layout changes. Qualify conflict handling under concurrent writers. Add future schema migrations only with compatibility evidence.
 - [x] F24, F28. [Coalesce worker messages](Native-AOT-evidence.md#worker-notifications), rearm after a failed post, and check bounded delivery. Verify published panel commands, aliases, concurrent status clients and acknowledged shutdown on the safe host.
+- [x] F24. Bound pending desktop commands to eight even after pipe timeouts. Reject overflow, release pending requests at shutdown and [verify the queue in Release and Native AOT](Verification.md#command-queue-verification).
+- [ ] F24. Run the stalled desktop integration test and repeat full verification after the ReactiveDB detection is resolved.
 - [ ] F24: exercise persistent command variants and remaining rejection cases on published builds, check remaining Windows handoffs and qualify local transport security and deadlines.
 
 ## Controls and optional tools
@@ -187,6 +189,7 @@ Release qualification requires a working recovery route and native Windows acces
 
 Check the ReactiveDB Claude Orchestrator in AgentGrid during cache development. Follow up in the existing conversation with the revision, workload, expected and observed behavior, and a small reproduction using synthetic data. Record the upstream issue or fix revision here and report the retest result back to the orchestrator.
 
+- [ ] Report the [new local Release assembly detection](Verification.md#command-queue-verification) to the ReactiveDB Claude orchestrator. AgentGrid exited during startup with access denied loading the node certificate. Request Microsoft review of both net11.0 artifacts and retest with protection enabled.
 - [ ] Package verification, queued 31 December 2026. Check for a Microsoft determination for the flagged alpha.1 binary or a replacement release. Verify the exact artifact with protection enabled before testing a package build.
 - [x] The AgentGrid orchestrator supplied [ReactiveDB measurements and guidance](https://github.com/ChrisPulman/ReactiveDB/blob/ff7e091d6/docs/ClientCache.md) in #825. A JSON parser pool miss can add 16,777,240 bytes. The cause of VeyloraRx's allocation variance remains unconfirmed.
 - [x] Compare [incremental drive commits](Files.md#incremental-drive-commits) with whole-drive rows. Commit changed pages, header, cursor and stale ordinal removal atomically. Retest journal replay, shrinking indexes and legacy migration. Queued results for the ReactiveDB orchestrator on 31 December 2026.

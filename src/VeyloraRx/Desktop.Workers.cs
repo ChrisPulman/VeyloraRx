@@ -14,6 +14,9 @@ namespace VeyloraRx;
 /// <summary>Serializes worker results and local command requests on the STA.</summary>
 internal sealed partial class Desktop
 {
+    /// <summary>One queued command per transport lane, including expired work.</summary>
+    internal const int CommandQueueLimit = IpcServer.ClientLimit;
+
     /// <summary>Defines the error status.</summary>
     private const string ErrorStatus = "error";
 
@@ -56,6 +59,9 @@ internal sealed partial class Desktop
 
     /// <summary>Retains one package refresh across a burst of shell messages.</summary>
     private int _packagesChanged;
+
+    /// <summary>Bounded command handoff independent of the transport deadline.</summary>
+    private readonly CommandQueue _commands;
 
     /// <summary>Cached owner-thread command adapter.</summary>
     private Func<string, string[], string?>? _executeRequest;
@@ -305,22 +311,17 @@ internal sealed partial class Desktop
     /// <param name="request">The request.</param>
     /// <param name="token">The token.</param>
     /// <returns>The resulting receive async value.</returns>
-    internal async ValueTask<IpcResponse> ReceiveAsync(IpcRequest request, CancellationToken token)
-    {
-        var generation = Volatile.Read(ref _revealGeneration);
-        var completion = new TaskCompletionSource<IpcResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
-        Enqueue(() =>
-        {
-            if (!token.IsCancellationRequested)
-            {
-                var stale = request.Command == "resume" && ResumeSuperseded(generation);
-                _ = completion.TrySetResult(stale
-                    ? new(request.RequestId, ErrorStatus, Error: new("superseded", "Windows controls were revealed again. Request Resume again to continue."))
-                    : ProcessRequest(request));
-            }
-        });
-        return await completion.Task.WaitAsync(token).ConfigureAwait(false);
-    }
+    internal ValueTask<IpcResponse> ReceiveAsync(IpcRequest request, CancellationToken token) =>
+        _commands.Submit(request, Volatile.Read(ref _revealGeneration), token);
+
+    /// <summary>Rejects a stale Resume after Windows controls have been revealed.</summary>
+    /// <param name="request">Accepted request.</param>
+    /// <param name="generation">Reveal generation at submission.</param>
+    /// <returns>The owner-thread response.</returns>
+    private IpcResponse DispatchCommand(IpcRequest request, long generation) =>
+        request.Command == "resume" && ResumeSuperseded(generation)
+            ? new(request.RequestId, ErrorStatus, Error: new("superseded", "Windows controls were revealed again. Request Resume again to continue."))
+            : ProcessRequest(request);
 
     /// <summary>Resolves panel aliases after command validation.</summary>
     /// <param name="topic">The parsed topic.</param>
