@@ -222,7 +222,7 @@ public static class RecoveryGuard
                 return true;
             }
 
-            var revoke = emergency || !GuardSnapshot.MatchesAll(windows, operations.JournalPlatform);
+            var revoke = emergency || RecoveryPending(windows, operations, request);
             if (watchdog.Observe(revoke || operations.Responds(host.Window), revoke))
             {
                 NotifyHost(host, operations);
@@ -238,15 +238,23 @@ public static class RecoveryGuard
     internal static bool EmergencyRequested()
     {
         const int Batch = 32;
-        for (var count = 0; count < Batch && NativeMethods.PeekMessage(out NativeMethods.Message message, 0, 0, 0, 1); count++)
+        const uint Quit = 0x0012;
+        for (var count = 0; count < Batch; count++)
         {
-            if (message.Id == RecoveryConstants.HotKeyMessage)
+            if (!NativeMethods.PeekMessage(out var message, 0, 0, 0, 1))
+            {
+                return false;
+            }
+
+            if (message.Id is RecoveryConstants.HotKeyMessage or Quit)
             {
                 return true;
             }
         }
 
-        return false;
+        // A pending hotkey must beat a due UI probe even behind a full batch of posts.
+        // Windows also returns WM_QUIT regardless of this filter.
+        return NativeMethods.PeekMessage(out _, 0, RecoveryConstants.HotKeyMessage, RecoveryConstants.HotKeyMessage, 1);
     }
 
     /// <summary>Verifies the parent executable before acquiring a recovery shortcut.</summary>
@@ -311,6 +319,14 @@ public static class RecoveryGuard
     /// <returns>Whether the guard should report a failed handshake after restoring the desktop.</returns>
     private static bool IsHandshakeFailure(Exception error) =>
         error is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException or Win32Exception;
+
+    /// <summary>Rechecks urgent signals after the owner and taskbar lookups, before the synchronous UI probe.</summary>
+    /// <param name="windows">Captured taskbar identities.</param>
+    /// <param name="operations">Native guard operations.</param>
+    /// <param name="request">Independent repair event.</param>
+    /// <returns>Whether to skip probing and restore immediately.</returns>
+    private static bool RecoveryPending(ReadOnlySpan<RecoveryWindowIdentity> windows, GuardOperations operations, EventWaitHandle request) =>
+        !GuardSnapshot.MatchesAll(windows, operations.JournalPlatform) || request.WaitOne(0) || operations.EmergencyRequested();
 
     /// <summary>Checks for a recycled handle after the potentially blocking UI probe.</summary>
     /// <param name="host">The original owner, window and reveal message.</param>

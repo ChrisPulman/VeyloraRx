@@ -39,7 +39,7 @@ if (args.Length != 0 && !retain)
 
 foreach (var fault in new[]
 {
-    ProbeRecovery.DuringArm, ProbeRecovery.DuringValidation, ProbeRecovery.DuringHide, ProbeRecovery.Emergency, ProbeRecovery.Retry, ProbeRecovery.Fallback,
+    ProbeRecovery.DuringArm, ProbeRecovery.DuringValidation, ProbeRecovery.DuringHide, ProbeRecovery.Emergency, ProbeRecovery.QueuedQuit, ProbeRecovery.Retry, ProbeRecovery.Fallback,
     ProbeRecovery.Partial, ProbeRecovery.ExitOwner, ProbeRecovery.LateShow, ProbeRecovery.MissingJournal, ProbeRecovery.GuardExit,
     ProbeRecovery.GuardDuringHide, ProbeRecovery.GuardWithoutJournal, ProbeRecovery.WorkerShow, ProbeRecovery.WorkerPrimary, ProbeRecovery.Replacement, ProbeRecovery.GuardReplacement,
     ProbeRecovery.DelayedPrimary, ProbeRecovery.LateShell, ProbeRecovery.EarlyExit, ProbeRecovery.LockedShell, ProbeRecovery.AfterReplay, ProbeRecovery.LivePrimary, ProbeRecovery.StaleGuard,
@@ -76,6 +76,9 @@ namespace VeyloraRx.Tools
 
         /// <summary>Requests emergency recovery while UI notification fails.</summary>
         internal const string Emergency = "emergency";
+
+        /// <summary>Guard shutdown behind ordinary posts with a responsive owner.</summary>
+        internal const string QueuedQuit = "queued-quit";
 
         /// <summary>Emergency hotkey after both bars hide and the UI refuses notification.</summary>
         internal const string HotkeyShow = "hotkey-late-show";
@@ -938,7 +941,7 @@ namespace VeyloraRx.Tools
         /// <returns>The test-only trigger, or null for faults outside the guard.</returns>
         private RegisteredWaitHandle? StartTrigger()
         {
-            if (!Orphan && !AbruptGuard && _fault is not (Emergency or HotkeyShow or Retry or Fallback))
+            if (!Orphan && !AbruptGuard && _fault is not (Emergency or QueuedQuit or HotkeyShow or Retry or Fallback))
             {
                 return null;
             }
@@ -952,14 +955,40 @@ namespace VeyloraRx.Tools
         /// <param name="thread">The private guard thread.</param>
         private void TriggerFault(uint thread)
         {
-            if (_fault is Emergency or HotkeyShow or Retry or Fallback)
+            if (_fault is Emergency or QueuedQuit or HotkeyShow or Retry or Fallback)
             {
-                _ = NativeMethods.PostThreadMessage(thread, HotKey, 1, 0);
+                if (!PostUrgent(thread))
+                {
+                    Environment.Exit(1);
+                }
+
                 return;
             }
 
             _ = _guardDone.Set();
             Environment.Exit(AbruptExit);
+        }
+
+        /// <summary>Posts optional queue traffic followed by the requested recovery signal.</summary>
+        /// <param name="thread">The private guard thread.</param>
+        /// <returns>Whether all fixture messages were posted.</returns>
+        private bool PostUrgent(uint thread)
+        {
+            const int Traffic = 64;
+            const uint Ordinary = 0x8002;
+            const uint Quit = 0x0012;
+            if (_fault is QueuedQuit or HotkeyShow)
+            {
+                for (var index = 0; index < Traffic; index++)
+                {
+                    if (!NativeMethods.PostThreadMessage(thread, Ordinary, 0, 0))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return NativeMethods.PostThreadMessage(thread, _fault == QueuedQuit ? Quit : HotKey, 1, 0);
         }
 
         /// <summary>Requires a durable record before hiding and permits recovery after deliberate journal loss.</summary>

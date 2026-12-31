@@ -174,8 +174,21 @@ public partial class PrivateDesktopTests
 
         var wake = RecoveryNative.WaitForSignal(process.SafeHandle, release, request, 0);
         var emergency = NativeMethods.PostThreadMessage(thread, RecoveryConstants.HotKeyMessage, 0, 0);
-        return wake == RecoveryConstants.GuardHandles && emergency && !RecoveryGuard.EmergencyRequested()
-            && !RecoveryGuard.EmergencyRequested() && RecoveryGuard.EmergencyRequested() && !RecoveryGuard.EmergencyRequested();
+        var prioritized = wake == RecoveryConstants.GuardHandles && emergency && RecoveryGuard.EmergencyRequested()
+            && RecoveryNative.WaitForSignal(process.SafeHandle, release, request, 0) == RecoveryConstants.GuardHandles
+            && !RecoveryGuard.EmergencyRequested() && !RecoveryGuard.EmergencyRequested();
+        return prioritized && ExerciseUrgentMessages(thread)
+            && RecoveryNative.WaitForSignal(process.SafeHandle, release, request, 0) == RecoveryConstants.WaitTimeout;
+    }
+
+    /// <summary>Exercises urgent messages with no preceding queue traffic.</summary>
+    /// <param name="thread">Private thread.</param>
+    /// <returns>Whether both requests were consumed immediately.</returns>
+    private static bool ExerciseUrgentMessages(uint thread)
+    {
+        const uint Quit = 0x0012;
+        return NativeMethods.PostThreadMessage(thread, RecoveryConstants.HotKeyMessage, 0, 0) && RecoveryGuard.EmergencyRequested()
+            && NativeMethods.PostThreadMessage(thread, Quit, 0, 0) && RecoveryGuard.EmergencyRequested();
     }
 
     /// <summary>Owns the Windows APIs used solely to create and close undisplayed test surfaces.</summary>
