@@ -240,9 +240,12 @@ public sealed partial class FolderFeedTests
     }
 
     /// <summary>Checks cancellation discards obsolete scans and pending requests coalesce.</summary>
+    /// <param name="transfer">Exercise a transfer refresh before and during the first scan.</param>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
-    public async Task NewRequestCancelsOldScan()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task NewRequestCancelsOldScan(bool transfer)
     {
         const int ExpectedCalls = 2;
         using var folder = new TestFolder();
@@ -265,12 +268,17 @@ public sealed partial class FolderFeedTests
                 return FolderSnapshot.Read(path, order, hidden, limit, token);
             },
         };
+        _ = feed.Request(folder.Path, FolderOrder.Name, false, transfer ? "new" : "old", false);
+        if (transfer)
+        {
+            _ = feed.RefreshAfterTransfer();
+        }
+
         var worker = Task.Run(() => feed.RunAsync(CancellationToken.None));
         try
         {
-            _ = feed.Request(folder.Path, FolderOrder.Name, false, "old", false);
             await started.Task.WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds));
-            var revision = feed.Request(folder.Path, FolderOrder.Name, false, "new", true);
+            var revision = transfer ? feed.RefreshAfterTransfer() : feed.Request(folder.Path, FolderOrder.Name, false, "new", true);
             var result = await Next(results);
             await Assert.That(result.Revision).IsEqualTo(revision);
             await Assert.That(result.View.Row(0).Title).IsEqualTo("new.txt");

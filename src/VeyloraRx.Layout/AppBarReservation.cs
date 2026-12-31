@@ -54,7 +54,7 @@ public sealed class AppBarReservation : IDisposable
         _platform.Register(window, callbackMessage);
         try
         {
-            Position();
+            _ = Position();
         }
         catch
         {
@@ -77,13 +77,13 @@ public sealed class AppBarReservation : IDisposable
         _edge = edge;
         _thickness = thicknessPixels;
         _display = display;
-        Position();
+        _ = Position();
     }
 
     /// <summary>Routes ABN_POSCHANGED from the host window procedure.</summary>
     /// <param name="message">Window message.</param>
     /// <param name="notification">Notification identifier.</param>
-    /// <returns>Whether the message was an appbar position notification.</returns>
+    /// <returns>Whether this notification applied a new position.</returns>
     public bool HandleMessage(uint message, nuint notification)
     {
         if (Volatile.Read(ref _disposed) != 0 || message != _callbackMessage || notification != 1)
@@ -91,8 +91,7 @@ public sealed class AppBarReservation : IDisposable
             return false;
         }
 
-        Position();
-        return true;
+        return Position();
     }
 
     /// <inheritdoc/>
@@ -122,11 +121,13 @@ public sealed class AppBarReservation : IDisposable
     }
 
     /// <summary>Negotiates and applies geometry, ignoring nested callbacks.</summary>
-    private void Position()
+    /// <returns>Whether this invocation applied a new position.</returns>
+    /// <exception cref="InvalidOperationException">The shell returned an area outside the selected display.</exception>
+    private bool Position()
     {
         if (Interlocked.Exchange(ref _positioning, 1) != 0)
         {
-            return;
+            return false;
         }
 
         try
@@ -138,8 +139,21 @@ public sealed class AppBarReservation : IDisposable
                 AppBarEdge.Right => _display with { Left = _display.Right - _thickness },
                 _ => _display with { Top = _display.Bottom - _thickness },
             };
-            Bounds = _platform.Reserve(_window.Value, _edge, request);
-            _platform.Move(_window.Value, Bounds);
+            var granted = _platform.Reserve(_window.Value, _edge, request);
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return false;
+            }
+
+            Validate(_edge, _thickness, granted);
+            if (granted.Left < _display.Left || granted.Right > _display.Right || granted.Top < _display.Top || granted.Bottom > _display.Bottom)
+            {
+                throw new InvalidOperationException("The appbar reservation lies outside its monitor.");
+            }
+
+            _platform.Move(_window.Value, granted);
+            Bounds = granted;
+            return true;
         }
         finally
         {

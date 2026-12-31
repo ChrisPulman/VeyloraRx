@@ -97,8 +97,10 @@ public sealed class LayoutTests
         await Assert.That(platform.Registered).IsTrue();
         await Assert.That(reservation.HandleMessage(OtherMessage, 1)).IsFalse();
         await Assert.That(reservation.HandleMessage(CallbackMessage, 0)).IsFalse();
-        platform.DuringReserve = () => reservation.HandleMessage(CallbackMessage, 1);
+        var nested = true;
+        platform.DuringReserve = () => nested = reservation.HandleMessage(CallbackMessage, 1);
         await Assert.That(reservation.HandleMessage(CallbackMessage, 1)).IsTrue();
+        await Assert.That(nested).IsFalse();
         reservation.Update(AppBarEdge.Left, LeftThickness, new(-SmallDisplay, 0, DisplayRight, DisplayHeight));
         await Assert.That(reservation.Bounds).IsEqualTo(new(-SmallDisplay, 0, -LeftInset, DisplayHeight));
         reservation.Update(AppBarEdge.Right, RightThickness, new(-SmallDisplay, 0, DisplayRight, DisplayHeight));
@@ -110,6 +112,36 @@ public sealed class LayoutTests
         await Assert.That(platform.Removed).IsEqualTo(1);
         await Assert.That(reservation.HandleMessage(CallbackMessage, 1)).IsFalse();
         await Assert.That(() => reservation.Update(AppBarEdge.Top, TopThickness, new(0, 0, DisplayHeight, ShortDisplay))).Throws<ObjectDisposedException>();
+    }
+
+    /// <summary>Rejects grants that leave the selected monitor or cannot hold the requested strip.</summary>
+    /// <returns>Last valid geometry and release checks.</returns>
+    [Test]
+    public async Task RejectsInvalidGrants()
+    {
+        var platform = new FakePlatform();
+        var display = new DisplayBounds(-SmallDisplay, 0, SmallDisplay, SmallDisplay);
+        using var reservation = new AppBarReservation(platform, 1, CallbackMessage, AppBarEdge.Top, TopThickness, display);
+        var prior = reservation.Bounds;
+        foreach (var grant in new[]
+        {
+            prior with { Left = display.Left - 1 },
+            prior with { Right = display.Right + 1 },
+            prior with { Top = -1 },
+            prior with { Bottom = display.Bottom + 1 },
+        })
+        {
+            platform.Grant = grant;
+            await Assert.That(() => reservation.HandleMessage(CallbackMessage, 1)).Throws<InvalidOperationException>();
+            await Assert.That(reservation.Bounds).IsEqualTo(prior);
+        }
+
+        platform.Grant = prior with { Bottom = TopThickness - 1 };
+        await Assert.That(() => reservation.HandleMessage(CallbackMessage, 1)).Throws<ArgumentOutOfRangeException>();
+        platform.DuringReserve = reservation.Dispose;
+        await Assert.That(reservation.HandleMessage(CallbackMessage, 1)).IsFalse();
+        await Assert.That(platform.Removed).IsEqualTo(1);
+        await Assert.That(platform.Moves).IsEqualTo(1);
     }
 
     /// <summary>Checks constructor failure cleanup and rejected geometry.</summary>
@@ -193,6 +225,12 @@ public sealed class LayoutTests
         /// <summary>Gets or sets simulated negotiation failure.</summary>
         public bool FailReserve { get; set; }
 
+        /// <summary>Gets or sets a shell-adjusted rectangle.</summary>
+        public DisplayBounds? Grant { get; set; }
+
+        /// <summary>Gets the number of accepted moves.</summary>
+        public int Moves { get; private set; }
+
         /// <summary>Gets or sets nested notification callback.</summary>
         public Action? DuringReserve { get; set; }
 
@@ -208,13 +246,11 @@ public sealed class LayoutTests
             }
 
             DuringReserve?.Invoke();
-            return bounds;
+            return Grant ?? bounds;
         }
 
         /// <inheritdoc/>
-        public void Move(nint window, DisplayBounds bounds)
-        {
-        }
+        public void Move(nint window, DisplayBounds bounds) => Moves++;
 
         /// <inheritdoc/>
         public void Remove(nint window) => Removed++;

@@ -260,6 +260,8 @@ internal sealed partial class Desktop
             return false;
         }
 
+        var header = strip.Upper.Bounds;
+        ArrangeBar(strip, header.Right - header.Left, header.Bottom - header.Top);
         if (!_model.Settings.DockReserve || _model.Settings.DockAutoHide)
         {
             return true;
@@ -275,7 +277,7 @@ internal sealed partial class Desktop
             return false;
         }
 
-        ArrangeDock(strip, strip.Lower.Bounds.Right - strip.Lower.Bounds.Left, reserve);
+        ArrangeReservedDock(strip, strip.Lower.Bounds);
         return CanReserveEdges();
     }
 
@@ -291,9 +293,33 @@ internal sealed partial class Desktop
             return;
         }
 
+        ApplyReservationChange(strip, window, message, word);
+    }
+
+    /// <summary>Applies a new shell grant or releases both edges for a manual retry.</summary>
+    /// <param name="strip">Display receiving the notification.</param>
+    /// <param name="window">Appbar window.</param>
+    /// <param name="message">Callback message.</param>
+    /// <param name="word">Shell notification.</param>
+    private void ApplyReservationChange(DisplayStrip strip, nint window, uint message, nuint word)
+    {
         var reservation = strip.Header == window ? strip.Upper : strip.Lower;
-        if (reservation?.HandleMessage(message, word) != true)
+        try
         {
+            if (reservation?.HandleMessage(message, word) != true)
+            {
+                return;
+            }
+        }
+        catch (Exception error)
+        {
+            Reveal();
+            if (error is not (InvalidOperationException or ArgumentOutOfRangeException or System.ComponentModel.Win32Exception))
+            {
+                throw;
+            }
+
+            _model.AddAlert("Windows controls restored after an appbar layout change failed. Resume to retry.");
             return;
         }
 
@@ -302,15 +328,27 @@ internal sealed partial class Desktop
             return;
         }
 
-        var width = reservation.Bounds.Right - reservation.Bounds.Left;
-        var height = reservation.Bounds.Bottom - reservation.Bounds.Top;
+        var bounds = reservation.Bounds;
         if (strip.Header == window)
         {
-            ArrangeBar(strip, width, height);
+            ArrangeBar(strip, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
         }
         else
         {
-            ArrangeDock(strip, width, height);
+            ArrangeReservedDock(strip, bounds);
+        }
+    }
+
+    /// <summary>Recomputes overflow when Explorer changes the available width.</summary>
+    /// <param name="strip">The display with an active dock reservation.</param>
+    /// <param name="bounds">Negotiated screen rectangle.</param>
+    private void ArrangeReservedDock(DisplayStrip strip, DisplayBounds bounds)
+    {
+        var previous = strip.Slots;
+        ArrangeDock(strip, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
+        if (previous != strip.Slots)
+        {
+            FillDock(strip);
         }
     }
 

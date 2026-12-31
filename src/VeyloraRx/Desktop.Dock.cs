@@ -35,7 +35,7 @@ internal sealed partial class Desktop
     private void SizeDock(DisplayStrip strip, bool collapse)
     {
         const int EdgeHeight = 3;
-        var area = _recovery.IsActive ? strip.Monitor.Bounds : strip.Monitor.WorkArea;
+        var area = strip.Lower?.Bounds ?? (_recovery.IsActive ? strip.Monitor.Bounds : strip.Monitor.WorkArea);
         if (strip.Colors.Family != Settings.ThemeFamily.VeyloraRx)
         {
             SizeThemedDock(strip, area, collapse);
