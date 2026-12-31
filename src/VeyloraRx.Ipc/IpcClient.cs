@@ -69,7 +69,7 @@ public static partial class IpcClient
     /// <param name="requestId">Expected request identifier.</param>
     /// <returns>The correlated response.</returns>
     /// <exception cref="InvalidDataException">The response is missing or belongs to a different request.</exception>
-    internal static IpcResponse ReadResponse(byte[] bytes, string requestId)
+    internal static IpcResponse ReadResponse(ReadOnlyMemory<byte> bytes, string requestId)
     {
         var response = IpcJson.ParseResponse(bytes) ?? throw new InvalidDataException("Missing response.");
         if (response.RequestId != requestId)
@@ -77,8 +77,24 @@ public static partial class IpcClient
             throw new InvalidDataException("Response correlation mismatch.");
         }
 
+        if (!IsConsistent(response))
+        {
+            throw new InvalidDataException("Invalid response status or error.");
+        }
+
         return response;
     }
+
+    /// <summary>Requires failure details exactly when the shell reports an error.</summary>
+    /// <param name="response">The correlated reply.</param>
+    /// <returns>Whether the client can safely interpret the outcome.</returns>
+    private static bool IsConsistent(IpcResponse response) =>
+        response.Status switch
+        {
+            "ok" or "pending" or "handed_off" => response.Error is null,
+            "error" => response.Error is { } error && !string.IsNullOrWhiteSpace(error.Code) && !string.IsNullOrWhiteSpace(error.Message),
+            _ => false,
+        };
 
     /// <summary>Reads the connected server session from the trusted system library.</summary>
     [LibraryImport("kernel32.dll", SetLastError = true)]

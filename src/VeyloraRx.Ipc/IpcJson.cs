@@ -26,7 +26,7 @@ internal static class IpcJson
     /// <summary>Writes one request.</summary>
     /// <param name="request">The request.</param>
     /// <returns>The encoded request.</returns>
-    internal static byte[] SerializeRequest(IpcRequest request)
+    internal static ReadOnlyMemory<byte> SerializeRequest(IpcRequest request)
     {
         var output = new ArrayBufferWriter<byte>();
         using var writer = new Utf8JsonWriter(output);
@@ -52,13 +52,13 @@ internal static class IpcJson
 
         writer.WriteEndObject();
         writer.Flush();
-        return output.WrittenSpan.ToArray();
+        return output.WrittenMemory;
     }
 
     /// <summary>Writes one response.</summary>
     /// <param name="response">The response.</param>
     /// <returns>The encoded response.</returns>
-    internal static byte[] SerializeResponse(IpcResponse response)
+    internal static ReadOnlyMemory<byte> SerializeResponse(IpcResponse response)
     {
         var output = new ArrayBufferWriter<byte>();
         using var writer = new Utf8JsonWriter(output);
@@ -81,7 +81,7 @@ internal static class IpcJson
 
         writer.WriteEndObject();
         writer.Flush();
-        return output.WrittenSpan.ToArray();
+        return output.WrittenMemory;
     }
 
     /// <summary>Reads a request without reflection.</summary>

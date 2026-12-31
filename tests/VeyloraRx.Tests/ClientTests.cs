@@ -64,6 +64,27 @@ public sealed class ClientTests
         await Assert.That(buffer.ToString()).Contains("access_denied");
     }
 
+    /// <summary>Reports an invalid exchange without replaying a potentially completed command.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task InvalidExchange()
+    {
+        Exception[] failures = [new InvalidDataException(), new System.Text.Json.JsonException(), new EndOfStreamException()];
+        foreach (var failure in failures)
+        {
+            var attempts = 0;
+            await using var buffer = new StringWriter(CultureInfo.InvariantCulture);
+            var exit = await Client.ExecuteAsync([StatusTopic, JsonFormat], buffer, (_, _) =>
+            {
+                attempts++;
+                throw failure;
+            });
+            await Assert.That(exit).IsEqualTo(1);
+            await Assert.That(attempts).IsEqualTo(1);
+            await Assert.That(buffer.ToString()).Contains("protocol_error");
+        }
+    }
+
     /// <summary>Uses only the in-memory transport for commands that can change shell state.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]

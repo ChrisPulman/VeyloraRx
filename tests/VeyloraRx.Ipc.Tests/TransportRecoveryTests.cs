@@ -56,6 +56,46 @@ public sealed class TransportRecoveryTests
         }
     }
 
+    /// <summary>Limits encoded replies and preserves every listener after repeated oversized results.</summary>
+    /// <returns>Checks fallback delivery and continued service.</returns>
+    [Test]
+    [NotInParallel]
+    public async Task Server_OversizedReplies_ContinuesServing()
+    {
+        const int EscapedLength = 12_000;
+        using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(TestSeconds));
+        var token = lifetime.Token;
+        var name = $"VeyloraRx.Tests.{Guid.NewGuid():N}";
+        var large = new string('日', EscapedLength);
+        var delivered = new TaskCompletionSource<IpcResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var server = new IpcServer(
+            (request, _) => new(new IpcResponse(request.RequestId, "handed_off", Result: request.Command == Status ? Status : large)),
+            response => delivered.TrySetResult(response)) { IsolatedEndpoint = name };
+        var serving = server.RunAsync(token);
+        try
+        {
+            for (var i = 0; i <= IpcServer.ClientLimit; i++)
+            {
+                var response = await IpcClient.SendAsync(new(1, "oversize", "large", []), name, Endpoint.ProcessSessionId, token);
+                await Assert.That(response.Error?.Code).IsEqualTo("response_too_large");
+                await Assert.That(await delivered.Task.WaitAsync(token)).IsEqualTo(response);
+            }
+
+            await using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await pipe.ConnectAsync(token);
+            var raw = System.Text.Encoding.UTF8.GetBytes($"{{\"requestId\":\"{large}\"}}");
+            await IpcProtocol.WriteFrameAsync(pipe, raw, token);
+            await Assert.That(await pipe.ReadAsync(new byte[1], token)).IsEqualTo(0);
+            var next = await IpcClient.SendAsync(new(1, "next", Status, []), name, Endpoint.ProcessSessionId, token);
+            await Assert.That(next.Result).IsEqualTo(Status);
+        }
+        finally
+        {
+            await lifetime.CancelAsync();
+            await serving;
+        }
+    }
+
     /// <summary>All eight handlers can outlive their pipes without causing false delivery.</summary>
     /// <returns>Deadline, release and reconnection checks.</returns>
     [Test]

@@ -2,6 +2,7 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Text.Json;
 using VeyloraRx.Ipc;
 
 namespace VeyloraRxCtl;
@@ -103,6 +104,11 @@ internal static class Program
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(TimeoutSeconds));
             var reply = await send(request, deadline.Token).AsTask().WaitAsync(deadline.Token).ConfigureAwait(false);
             return (reply, reply.Status is "ok" or "handed_off" or "pending" ? 0 : 1);
+        }
+        catch (Exception exception) when (exception is InvalidDataException or JsonException or EndOfStreamException)
+        {
+            var error = new IpcError("protocol_error", "Invalid shell exchange. Check the command outcome before retrying.");
+            return (new(request.RequestId, ErrorStatus, Error: error), 1);
         }
         catch (Exception exception) when (exception is IOException or OperationCanceledException or UnauthorizedAccessException)
         {

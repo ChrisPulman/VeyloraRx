@@ -270,3 +270,14 @@ The checks below predate the name change. Command names and paths have been upda
 ## Remaining qualification
 
 Real Explorer takeover, destructive crash injection on an interactive desktop, a frozen desktop, simultaneous host and guard loss with real taskbars, physical display hot-plugging, mixed-DPI hardware and live virtual desktop switching remain unqualified. Follow the [recovery scenarios](Recovery-qualification.md) and [Windows access matrix](Windows-access.md) in a disposable environment. The [feature backlog](Backlog.md) records remaining design work.
+
+### Reply recovery and client input rejection
+
+The Windows x64 Native AOT client returned exit code 2 and JSON error code `invalid_usage` for all 18 local checks below. Append `--json` to each invocation of `VeyloraRxCtl.exe`. These checks stop at client validation and require no desktop changes.
+
+- Pass `extra` to each of `version`, `--version`, `help`, `--help`, `-h` and `status`.
+- Try `unregistered-topic`, `files grid`, `files window extra` and `notify`.
+- Try `folder` with no identifier, a drive root, `UPPER` and a 33-character lowercase identifier.
+- Try `theme dark extra`, `layout left extra`, `displays primary extra` and `access` with 1,025 ASCII letters.
+
+The TUnit transport tests use an isolated local pipe. Nine consecutive replies containing 12,000 escaped Japanese characters produced correlated errors. An oversized rejection closed its connection and the next status command succeeded. The CLI tests inject malformed exchanges and check that each command is sent once.
