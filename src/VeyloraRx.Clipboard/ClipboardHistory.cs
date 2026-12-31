@@ -27,6 +27,9 @@ public sealed class ClipboardHistory
     /// <summary>The cached read-only live view.</summary>
     private readonly ReadOnlyCollection<ClipboardEntry> _view;
 
+    /// <summary>Invalidates in-flight reads when owner-thread callbacks reenter history.</summary>
+    private long _revision;
+
     /// <summary>Whether session monitoring currently permits retention.</summary>
     private bool _sessionAvailable;
 
@@ -70,8 +73,9 @@ public sealed class ClipboardHistory
             return false;
         }
 
+        var revision = ++_revision;
         var text = _read(owner);
-        return text is not null && Add(text);
+        return revision == _revision && text is not null && Add(text);
     }
 
     /// <summary>Adds already approved text. Hosts must apply privacy checks before using this method.</summary>
@@ -80,9 +84,17 @@ public sealed class ClipboardHistory
     public bool Add(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
-        if (!_sessionAvailable || text.Length == 0 || text.Length > 524_287 || _entries.Exists(entry => string.Equals(entry.Text, text, StringComparison.Ordinal)))
+        if (!_sessionAvailable || text.Length == 0 || text.Length > 524_287)
         {
             return false;
+        }
+
+        foreach (var entry in _entries)
+        {
+            if (string.Equals(entry.Text, text, StringComparison.Ordinal))
+            {
+                return false;
+            }
         }
 
         if (_entries.Count == _capacity)
@@ -106,7 +118,7 @@ public sealed class ClipboardHistory
     /// <returns>Whether the entry exists.</returns>
     public bool Pin(Guid id, bool pinned)
     {
-        var index = _entries.FindIndex(entry => entry.Id == id);
+        var index = IndexOf(id);
         if (index < 0)
         {
             return false;
@@ -119,7 +131,17 @@ public sealed class ClipboardHistory
     /// <summary>Removes an entry, including pinned entries.</summary>
     /// <param name="id">The entry identifier.</param>
     /// <returns>Whether the entry was removed.</returns>
-    public bool Remove(Guid id) => _entries.RemoveAll(entry => entry.Id == id) != 0;
+    public bool Remove(Guid id)
+    {
+        var index = IndexOf(id);
+        if (index < 0)
+        {
+            return false;
+        }
+
+        _entries.RemoveAt(index);
+        return true;
+    }
 
     /// <summary>Searches text using ordinal case-insensitive matching.</summary>
     /// <param name="query">The substring to find.</param>
@@ -127,12 +149,37 @@ public sealed class ClipboardHistory
     public IReadOnlyList<ClipboardEntry> Search(string query)
     {
         ArgumentNullException.ThrowIfNull(query);
-        return _entries.FindAll(entry => entry.Text.Contains(query, StringComparison.OrdinalIgnoreCase));
+        List<ClipboardEntry>? matches = null;
+        foreach (var entry in _entries)
+        {
+            if (entry.Text.Contains(query, StringComparison.OrdinalIgnoreCase))
+            {
+                (matches ??= []).Add(entry);
+            }
+        }
+
+        return matches ?? (IReadOnlyList<ClipboardEntry>)Array.Empty<ClipboardEntry>();
     }
 
     /// <summary>Removes all entries, including pinned entries.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Clear() => _entries.Clear();
+    public void Clear()
+    {
+        _revision++;
+        _entries.Clear();
+    }
+
+    /// <summary>Requires a positive native query that was not superseded by another session event.</summary>
+    /// <param name="native">Registered session observer.</param>
+    internal void ConfirmUnlock(ISessionNotificationNative native)
+    {
+        var revision = _revision;
+        var unlocked = native.IsSessionUnlocked();
+        if (revision == _revision)
+        {
+            _sessionAvailable = unlocked;
+        }
+    }
 
     /// <summary>Clears retained data and changes the session privacy gate.</summary>
     /// <param name="available">Whether monitored session access is available.</param>
@@ -140,5 +187,21 @@ public sealed class ClipboardHistory
     {
         Clear();
         _sessionAvailable = available;
+    }
+
+    /// <summary>Finds a retained item without allocating a predicate for each action.</summary>
+    /// <param name="id">Stable item identity.</param>
+    /// <returns>The current index or minus one.</returns>
+    private int IndexOf(Guid id)
+    {
+        for (var index = 0; index < _entries.Count; index++)
+        {
+            if (_entries[index].Id == id)
+            {
+                return index;
+            }
+        }
+
+        return -1;
     }
 }

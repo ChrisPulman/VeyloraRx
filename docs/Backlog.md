@@ -157,7 +157,8 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [ ] F06: qualify AppsFolder delivery during real installs, updates and removals across Windows builds, handle atypical app identities and shortcut metadata, check cancellation latency during slow native calls and evaluate the optional Windows Search merge. Measure peak memory across simultaneous live inventories under churn and qualify watcher recovery on real devices.
 - [x] F07–F08. Filter incomplete identities and malformed placements before sizing an arrangement. Retire matching Undo entries on delivered create or destroy events, including events coalesced into one task refresh.
 - [ ] F07–F08: qualify grid, columns, rows and undo across desktops. Qualify same-thread reuse before event delivery and with unavailable hooks. Check missing identity handling for switching and preview. Finish switching order and overview. Qualify live previews across desktop changes, minimized and protected windows. Qualify the zone picker with different frame sizes and scales. Preserve native Task View and Snap Assist.
-- [ ] F21: expand Settings UI coverage, per-monitor profiles and validated effective layout changes. Qualify conflict handling under concurrent writers. Add future schema migrations only with compatibility evidence.
+- [x] F21. [Coordinate settings writers](Settings-writers.md) on a local Windows volume. Verify lock release on process exit, a stale parent after child publication, competing saves, backup preservation through repeated startup damage and rejection of oversized UTF-8 output.
+- [ ] F21: expand Settings UI coverage, per-monitor profiles and validated effective layout changes. Qualify settings conflicts across Windows sign-ins and redirected profiles. Add future schema migrations only with compatibility evidence.
 - [x] F24, F28. [Coalesce worker messages](Native-AOT-evidence.md#worker-notifications), rearm after a failed post, and check bounded delivery. Verify published panel commands, aliases, concurrent status clients and acknowledged shutdown on the safe host.
 - [ ] F24: exercise persistent command variants and remaining rejection cases on published builds, check remaining Windows handoffs and qualify local transport security and deadlines.
 
@@ -165,11 +166,14 @@ Checked items describe implemented changes. Unchecked items still require develo
 
 - [ ] F09–F13: add direct supported device providers only where observed state, availability, cancellation and failures can be reported correctly. Preserve current Windows Settings/media handoffs.
 - [ ] F14–F15: implement consent-based notification mirroring and island prioritization; preserve original notification actions, lock redaction and independent privacy indicators.
-- [ ] F16: qualify text clipboard privacy flags and lock behaviour. Design image support, encryption, retention and safe paste as distinct features before enabling persistent history.
+- [x] F16. [Reject stale clipboard reads](Clipboard-privacy.md) after clearing or a session transition. Confirm unlock, check producer opt-outs before and after rendering, skip file selections and self-writes, and test with simulated data.
+- [x] F16. [Design separate opt-ins](Clipboard-privacy.md#future-features) for image support, encrypted persistence, retention and safe paste.
+- [ ] F16. Qualify privacy flags, self-write sequence timing, slow producers and actual lock, disconnect and reconnect behavior in isolated Windows sessions. Keep persistence disabled until the remaining safeguards are implemented and tested.
 - [x] F17. Commit accepted shelf drop references as one flushed snapshot, preserve the previous view on failed replacement and reuse a single encoding buffer. Verify Unicode storage compatibility and retry after a locked destination.
 - [ ] F17: qualify file reference lifetime and native snipping; implement OLE virtual drops, annotations and picker only with bounded data and cleanup.
 - [x] F18. Select and persist [Windows time zones](../README.md#appointment-time-zones) per appointment, resolve relative dates in the selected zone and handle skipped and repeated times.
 - [x] F18. Add a [searchable time-zone picker and day agenda](../README.md#calendar-and-appointment-picker) with keyboard and mouse navigation, month boundaries, explicit completion state and Windows date settings.
+- [x] F18. Skip timer scans until the next deadline, sample one instant per snapshot and test simulated wake, clock rollback and restart alongside recurring all-day appointments.
 - [ ] F18. Qualify the agenda and picker with Narrator, localized zone names, live clock changes and sleep transitions for recurring and all-day appointments.
 - [ ] F19: implement optional weather/HTTPS calendar feeds with consent, attribution, bounded parsing/recurrence, timeouts and protected private URLs.
 - [ ] F20: measure idle power and battery use for the 30-reading history and add opt-in external agent/usage summaries without keys, command history or transcripts.

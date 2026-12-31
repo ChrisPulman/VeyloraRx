@@ -17,6 +17,9 @@ public sealed class ClipboardSessionNotifications : IDisposable
     /// <summary>The protected history.</summary>
     private readonly ClipboardHistory _history;
 
+    /// <summary>The registered session query adapter.</summary>
+    private readonly ISessionNotificationNative _native;
+
     /// <summary>The owned registration.</summary>
     private readonly SessionNotificationHandle _registration;
 
@@ -36,8 +39,9 @@ public sealed class ClipboardSessionNotifications : IDisposable
     {
         ArgumentNullException.ThrowIfNull(history);
         _history = history;
+        _native = native;
         _registration = new(window, native);
-        history.SetSessionMonitoring(IsRegistered && native.IsSessionUnlocked());
+        HandleSessionChange(SessionUnlock);
     }
 
     /// <summary>Gets a value indicating whether the current registration is active.</summary>
@@ -46,7 +50,14 @@ public sealed class ClipboardSessionNotifications : IDisposable
     /// <summary>Redacts history for each WM_WTSSESSION_CHANGE; only unlock enables retention again.</summary>
     /// <param name="reason">The message's wParam session-change reason.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void HandleSessionChange(nuint reason) => _history.SetSessionMonitoring(IsRegistered && reason == SessionUnlock);
+    public void HandleSessionChange(nuint reason)
+    {
+        _history.SetSessionMonitoring(false);
+        if (IsRegistered && reason == SessionUnlock)
+        {
+            _history.ConfirmUnlock(_native);
+        }
+    }
 
     /// <summary>Disables retention, clears history, and unregisters exactly once before destroying the host window.</summary>
     public void Dispose()
