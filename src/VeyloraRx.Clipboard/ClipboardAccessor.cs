@@ -52,8 +52,9 @@ internal sealed partial class ClipboardAccessor
     /// <summary>Publishes existing path references without opening the files.</summary>
     /// <param name="owner">Clipboard owner.</param>
     /// <param name="files">Fully qualified file or folder names in display order.</param>
+    /// <param name="offer">Optional OLE receiver taking ownership of a complete block on success.</param>
     /// <returns>Whether the complete selection was published.</returns>
-    internal bool WriteFiles(nint owner, ReadOnlySpan<string> files)
+    internal bool WriteFiles(nint owner, ReadOnlySpan<string> files, Func<nint, nint, bool>? offer = null)
     {
         if (owner == 0 || files.Length is 0 or > MaximumItems)
         {
@@ -72,7 +73,7 @@ internal sealed partial class ClipboardAccessor
             bytes += (path.Length + 1) * CharacterBytes;
         }
 
-        return Write(owner, FileDrop, bytes, default, files);
+        return Write(owner, FileDrop, bytes, default, files, offer);
     }
 
     /// <summary>Reads text, or returns null when unavailable, busy, malformed, or larger than 1 MiB.</summary>
@@ -167,8 +168,9 @@ internal sealed partial class ClipboardAccessor
     /// <param name="bytes">Exact allocation size.</param>
     /// <param name="text">Optional text payload.</param>
     /// <param name="files">Optional path payload.</param>
+    /// <param name="offer">Optional alternative to publishing on the clipboard.</param>
     /// <returns>Whether ownership transferred.</returns>
-    private bool Write(nint owner, uint format, int bytes, ReadOnlySpan<char> text, ReadOnlySpan<string> files)
+    private bool Write(nint owner, uint format, int bytes, ReadOnlySpan<char> text, ReadOnlySpan<string> files, Func<nint, nint, bool>? offer = null)
     {
         var memory = _native.GlobalAlloc(0x42, (nuint)bytes);
         if (memory == 0)
@@ -196,26 +198,18 @@ internal sealed partial class ClipboardAccessor
                 _ = _native.GlobalUnlock(memory);
             }
 
-            if (!_native.OpenClipboard(owner))
+            if (offer is not null)
             {
-                return false;
-            }
-
-            try
-            {
-                if (!_native.EmptyClipboard() || _native.SetClipboardData(format, memory) == 0)
+                if (!offer(owner, memory))
                 {
                     return false;
                 }
 
                 memory = 0;
-                _written = _native.Sequence;
                 return true;
             }
-            finally
-            {
-                _ = _native.CloseClipboard();
-            }
+
+            return Publish(owner, format, ref memory);
         }
         finally
         {
@@ -223,6 +217,35 @@ internal sealed partial class ClipboardAccessor
             {
                 _ = _native.GlobalFree(memory);
             }
+        }
+    }
+
+    /// <summary>Publishes an allocated block and records clipboard ownership.</summary>
+    /// <param name="owner">Clipboard owner.</param>
+    /// <param name="format">Clipboard format.</param>
+    /// <param name="memory">Cleared on ownership transfer.</param>
+    /// <returns>Whether the clipboard accepted the block.</returns>
+    private bool Publish(nint owner, uint format, ref nint memory)
+    {
+        if (!_native.OpenClipboard(owner))
+        {
+            return false;
+        }
+
+        try
+        {
+            if (!_native.EmptyClipboard() || _native.SetClipboardData(format, memory) == 0)
+            {
+                return false;
+            }
+
+            memory = 0;
+            _written = _native.Sequence;
+            return true;
+        }
+        finally
+        {
+            _ = _native.CloseClipboard();
         }
     }
 

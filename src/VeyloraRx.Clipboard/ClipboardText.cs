@@ -32,6 +32,16 @@ public static class ClipboardText
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static bool WriteFiles(nint owner, ReadOnlySpan<string> files) => Current.WriteFiles(owner, files);
 
+    /// <summary>Offers a bounded Unicode file list to a data object without opening the clipboard.</summary>
+    /// <param name="data">OLE data object.</param>
+    /// <param name="files">Absolute file names.</param>
+    /// <param name="offer">Takes ownership of the global memory only on success.</param>
+    /// <returns>Whether the object accepted the selection.</returns>
+    /// <exception cref="ArgumentNullException">The receiver is null.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool OfferFiles(nint data, ReadOnlySpan<string> files, Func<nint, nint, bool> offer) =>
+        Current.WriteFiles(data, files, offer ?? throw new ArgumentNullException(nameof(offer)));
+
     /// <summary>Reads file paths without taking ownership of the clipboard.</summary>
     /// <param name="owner">Reader window.</param>
     /// <returns>Validated paths or an empty array.</returns>

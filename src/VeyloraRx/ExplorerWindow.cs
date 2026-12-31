@@ -149,6 +149,7 @@ internal sealed partial class Desktop
             }
 
             _view.Badges?.Retire();
+            CancelDrag();
             _stop.Cancel();
             _feed?.Stop();
             if (_host._explorers.Count == 0)
@@ -245,74 +246,8 @@ internal sealed partial class Desktop
         /// <param name="word">First argument.</param>
         /// <param name="data">Second argument.</param>
         /// <returns>Native result.</returns>
-        internal unsafe nint Handle(uint message, nuint word, nint data)
-        {
-            switch (message)
-            {
-                case FileContextMessage when (nint)word == _list:
-                {
-                    BrowserContext(data);
-                    return 0;
-                }
-
-                case 0x0233:
-                {
-                    ReceiveDrop((nint)word);
-                    return 0;
-                }
-
-                case CloseMessage:
-                {
-                    Dispose();
-                    return 0;
-                }
-
-                case 0x0005:
-                {
-                    Resize(false);
-                    return 0;
-                }
-
-                case 0x02E0:
-                {
-                    ScaleWindow((int)(word & 0xFFFF), *(NativeRect*)data);
-                    return 0;
-                }
-
-                case 0x000F:
-                {
-                    Paint();
-                    return 0;
-                }
-
-                case 0x0014:
-                {
-                    return 1;
-                }
-
-                case 0x002B:
-                {
-                    Draw(in *(DrawRequest*)data);
-                    return 1;
-                }
-
-                case 0x0133 or 0x0134 or 0x0138:
-                {
-                    return _colors.Apply((nint)word, message == 0x0133);
-                }
-
-                case 0x0111:
-                {
-                    Command((int)(word & 0xFFFF), (int)(word >> 16));
-                    return 0;
-                }
-
-                default:
-                {
-                    return CallWindowProc(_host._previous, Window, message, word, data);
-                }
-            }
-        }
+        internal nint Handle(uint message, nuint word, nint data) =>
+            _dragRow >= 0 && DragMessage(message, word, data) ? 0 : FrameMessage(message, word, data);
 
         /// <summary>Applies the latest generation only, on the window thread.</summary>
         /// <param name="generation">Read generation.</param>
@@ -325,6 +260,7 @@ internal sealed partial class Desktop
             }
 
             const uint SetCount = 0x1A7;
+            CancelDrag();
             var previous = _view;
             var retain = view.IsRefreshOf(previous, _resetSelection);
             _resetSelection = false;
@@ -466,6 +402,80 @@ internal sealed partial class Desktop
             UpdateDropTarget();
             MoveControl(GetDlgItem(Window, (int)FilePart.Address), editing ? default : address);
             MoveControl(_address, editing ? address : default);
+        }
+
+        /// <summary>Dispatches normal frame messages outside pointer capture.</summary>
+        /// <param name="message">Message identifier.</param>
+        /// <param name="word">First argument.</param>
+        /// <param name="data">Second argument.</param>
+        /// <returns>Native message result.</returns>
+        private unsafe nint FrameMessage(uint message, nuint word, nint data)
+        {
+            switch (message)
+            {
+                case FileContextMessage when (nint)word == _list:
+                {
+                    BrowserContext(data);
+                    return 0;
+                }
+
+                case 0x0233:
+                {
+                    ReceiveDrop((nint)word);
+                    return 0;
+                }
+
+                case CloseMessage:
+                {
+                    Dispose();
+                    return 0;
+                }
+
+                case 0x0005:
+                {
+                    Resize(false);
+                    return 0;
+                }
+
+                case 0x02E0:
+                {
+                    ScaleWindow((int)(word & 0xFFFF), *(NativeRect*)data);
+                    return 0;
+                }
+
+                case 0x000F:
+                {
+                    Paint();
+                    return 0;
+                }
+
+                case 0x0014:
+                {
+                    return 1;
+                }
+
+                case 0x002B:
+                {
+                    Draw(in *(DrawRequest*)data);
+                    return 1;
+                }
+
+                case 0x0133 or 0x0134 or 0x0138:
+                {
+                    return _colors.Apply((nint)word, message == 0x0133);
+                }
+
+                case 0x0111:
+                {
+                    Command((int)(word & 0xFFFF), (int)(word >> 16));
+                    return 0;
+                }
+
+                default:
+                {
+                    return CallWindowProc(_host._previous, Window, message, word, data);
+                }
+            }
         }
 
         /// <summary>Starts or replaces a cancellable folder or indexed query.</summary>

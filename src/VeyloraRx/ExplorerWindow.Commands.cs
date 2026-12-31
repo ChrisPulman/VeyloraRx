@@ -21,6 +21,12 @@ internal sealed partial class Desktop
         /// <returns>Whether the browser handled it.</returns>
         internal bool Key(in NativeMessage message)
         {
+            const uint LeftDown = 0x0201;
+            if (message.Message == LeftDown)
+            {
+                return ArmDrag(in message);
+            }
+
             const int AltDown = 0x104;
             if (message.Message == AltDown)
             {
@@ -44,6 +50,7 @@ internal sealed partial class Desktop
             }
 
             var key = (int)message.Word;
+            CancelDrag();
             if (key == EnterKey && message.Window == _list)
             {
                 return OpenListKey(message.Data);
