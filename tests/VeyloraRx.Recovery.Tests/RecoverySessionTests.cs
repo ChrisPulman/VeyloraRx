@@ -34,6 +34,22 @@ public class RecoverySessionTests
         await Assert.That(platform.Calls).IsEqualTo(string.Empty);
     }
 
+    /// <summary>The fast lease check observes guard loss between Explorer checks.</summary>
+    /// <returns>Assertions on the platform's default lease policy.</returns>
+    [Test]
+    public async Task GuardLease_RevokedAfterBegin_ReportsLoss()
+    {
+        var platform = new FakeRecoveryPlatform();
+        using var session = new RecoverySession(platform);
+        await Assert.That(session.HasGuardLease).IsFalse();
+        await Assert.That(session.Begin(1, FirstMessage)).IsTrue();
+        await Assert.That(session.HasGuardLease).IsTrue();
+        platform.Guard = false;
+        await Assert.That(session.HasGuardLease).IsFalse();
+        session.Restore();
+        await Assert.That(platform.Calls.EndsWith('R')).IsTrue();
+    }
+
     /// <summary>Every failed prerequisite yields native access.</summary>
     /// <param name="explorer">The Explorer availability.</param>
     /// <param name="guard">The guard readiness.</param>

@@ -38,8 +38,8 @@ public sealed class PlanBook
     /// <summary>Whether mutations require a fresh snapshot.</summary>
     private bool _rowsDirty = true;
 
-    /// <summary>Whether the snapshot contains a running countdown.</summary>
-    private bool _hasRunningTimers;
+    /// <summary>Earliest active deadline in UTC ticks, or a sentinel beyond the calendar.</summary>
+    private long _nextDeadline = long.MaxValue;
 
     /// <summary>The clock instant used for the snapshot.</summary>
     private DateTimeOffset _snapshotTime;
@@ -68,6 +68,7 @@ public sealed class PlanBook
         try
         {
             _entries = PlanStorage.Read(_storagePath);
+            UpdateDeadline();
         }
         catch (JsonException)
         {
@@ -92,8 +93,8 @@ public sealed class PlanBook
     {
         get
         {
-            var now = Now;
-            if (!_rowsDirty && (!_hasRunningTimers || _snapshotTime == now))
+            var now = _nextDeadline == long.MaxValue ? default : _timeProvider.GetUtcNow();
+            if (!_rowsDirty && _snapshotTime == now)
             {
                 return _rows;
             }
@@ -154,33 +155,41 @@ public sealed class PlanBook
     /// <summary>Marks expired running timers complete and persists changes.</summary>
     public void Tick()
     {
-        List<PlanEntry>? changed = null;
+        if (_nextDeadline == long.MaxValue)
+        {
+            return;
+        }
+
+        var now = _timeProvider.GetUtcNow().UtcTicks;
+        if (now < _nextDeadline)
+        {
+            return;
+        }
+
+        var changed = new List<PlanEntry>();
         foreach (var entry in _entries)
         {
-            if (entry.Kind != PlanKind.Timer || entry.IsCompleted || entry.IsPaused || Remaining(entry) != TimeSpan.Zero)
+            if (Deadline(entry) > now)
             {
                 continue;
             }
 
             entry.IsCompleted = true;
-            (changed ??= []).Add(entry);
+            changed.Add(entry);
         }
 
-        if (changed is not null)
+        try
         {
-            try
+            Save();
+        }
+        catch
+        {
+            foreach (var entry in changed)
             {
-                Save();
+                entry.IsCompleted = false;
             }
-            catch
-            {
-                foreach (var entry in changed)
-                {
-                    entry.IsCompleted = false;
-                }
 
-                throw;
-            }
+            throw;
         }
     }
 
@@ -235,7 +244,7 @@ public sealed class PlanBook
     {
         if (entry.Kind == PlanKind.Timer && !entry.IsCompleted && !entry.IsPaused)
         {
-            entry.PausedRemaining = Remaining(entry);
+            entry.PausedRemaining = Remaining(entry, _timeProvider.GetUtcNow());
             entry.IsPaused = true;
         }
     });
@@ -264,6 +273,29 @@ public sealed class PlanBook
             entry.DueAt = Now + entry.Duration;
         }
     });
+
+    /// <summary>Gets the absolute timer deadline.</summary>
+    /// <param name="entry">The saved item.</param>
+    /// <returns>UTC ticks or the inactive sentinel.</returns>
+    private static long Deadline(PlanEntry entry) =>
+        entry.Kind == PlanKind.Timer && !entry.IsCompleted && !entry.IsPaused
+            ? entry.DueAt.GetValueOrDefault().UtcTicks
+            : long.MaxValue;
+
+    /// <summary>Calculates remaining time.</summary>
+    /// <param name="entry">The item.</param>
+    /// <param name="now">The instant shared by the snapshot.</param>
+    /// <returns>The nonnegative remaining duration.</returns>
+    private static TimeSpan Remaining(PlanEntry entry, DateTimeOffset now)
+    {
+        if (entry.Kind != PlanKind.Timer || entry.IsCompleted)
+        {
+            return TimeSpan.Zero;
+        }
+
+        var remaining = entry.IsPaused ? entry.PausedRemaining : entry.DueAt.GetValueOrDefault() - now;
+        return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
+    }
 
     /// <summary>Removes a named repeat suffix from a command.</summary>
     /// <param name="title">The command text.</param>
@@ -413,20 +445,15 @@ public sealed class PlanBook
     private void RefreshRows(DateTimeOffset now)
     {
         var rows = new PlanRow[_entries.Count];
-        _hasRunningTimers = false;
         for (var index = 0; index < _entries.Count; index++)
         {
             var entry = _entries[index];
-            rows[index] = new(entry.Id, entry.Title, entry.Kind, entry.IsCompleted, entry.IsPaused, entry.DueAt, Remaining(entry))
+            rows[index] = new(entry.Id, entry.Title, entry.Kind, entry.IsCompleted, entry.IsPaused, entry.DueAt, Remaining(entry, now))
             {
                 ZoneId = entry.ZoneId,
                 Recurrence = entry.Recurrence,
                 IsAllDay = entry.IsAllDay,
             };
-            if (entry.Kind == PlanKind.Timer && !entry.IsCompleted && !entry.IsPaused)
-            {
-                _hasRunningTimers = true;
-            }
         }
 
         _rows = Array.AsReadOnly(rows);
@@ -440,28 +467,30 @@ public sealed class PlanBook
     private bool AddTimer(string text)
     {
         var parts = text.Split(' ', TimerParts, StringSplitOptions.RemoveEmptyEntries);
-        if (parts.Length != TimerParts || !double.TryParse(parts[1], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var minutes) || minutes <= 0 || minutes > MaximumMinutes)
+        if (parts.Length != TimerParts || !double.TryParse(parts[1], NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var minutes)
+            || !double.IsFinite(minutes) || minutes <= 0 || minutes > MaximumMinutes)
         {
             return false;
         }
 
         var duration = TimeSpan.FromMinutes(minutes);
+        if (duration == TimeSpan.Zero)
+        {
+            return false;
+        }
+
         _entries.Add(new PlanEntry { Title = parts[2], Kind = PlanKind.Timer, Duration = duration, PausedRemaining = duration, DueAt = Now + duration });
         return true;
     }
 
-    /// <summary>Calculates remaining time.</summary>
-    /// <param name="entry">The item.</param>
-    /// <returns>The nonnegative remaining duration.</returns>
-    private TimeSpan Remaining(PlanEntry entry)
+    /// <summary>Finds the next wake time only after loading or committing a change.</summary>
+    private void UpdateDeadline()
     {
-        if (entry.Kind != PlanKind.Timer || entry.IsCompleted)
+        _nextDeadline = long.MaxValue;
+        foreach (var entry in _entries)
         {
-            return TimeSpan.Zero;
+            _nextDeadline = Math.Min(_nextDeadline, Deadline(entry));
         }
-
-        var remaining = entry.IsPaused ? entry.PausedRemaining : entry.DueAt.GetValueOrDefault() - Now;
-        return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
     }
 
     /// <summary>Applies and persists a mutation.</summary>
@@ -546,6 +575,7 @@ public sealed class PlanBook
         {
             PlanStorage.Write(temporary, _entries);
             File.Move(temporary, _storagePath, true);
+            UpdateDeadline();
             _rowsDirty = true;
         }
         finally

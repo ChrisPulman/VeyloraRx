@@ -80,6 +80,8 @@ public sealed class PlanBookTests
     [Arguments("+")]
     [Arguments("nonsense")]
     [Arguments("timer x tea")]
+    [Arguments("timer NaN tea")]
+    [Arguments("timer 0.00000000001 tea")]
     [Arguments("timer 0 tea")]
     [Arguments("timer 525601 tea")]
     [Arguments("timer 1")]

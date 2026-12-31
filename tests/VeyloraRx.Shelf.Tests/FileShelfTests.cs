@@ -16,6 +16,78 @@ public class FileShelfTests
     /// <summary>The target name.</summary>
     private const string TargetName = "target";
 
+    /// <summary>Commits Unicode references in order with the original line format.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task BatchPreservesFormatAndOrder()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var storage = Path.Combine(root.FullName, StorageName);
+            var first = Path.Combine(root.FullName, "Résumé 📄.txt");
+            var second = Path.Combine(root.FullName, "東京");
+            var third = Path.Combine(root.FullName, TargetName);
+            var shelf = new FileShelf(storage);
+            var view = shelf.Items;
+            await Assert.That(shelf.AddRange([])).IsEqualTo(0);
+            await Assert.That(shelf.AddRange([first])).IsEqualTo(1);
+            await Assert.That(shelf.AddRange([first])).IsEqualTo(0);
+            string[] batch = [first.ToUpperInvariant(), second, third, third.ToUpperInvariant()];
+            const int NewReferences = 2;
+            await Assert.That(shelf.AddRange(batch)).IsEqualTo(NewReferences);
+            await Assert.That(shelf.AddRange(batch)).IsEqualTo(0);
+            string[] expected = [first, second, third];
+            await Assert.That(string.Join('|', view)).IsEqualTo(string.Join('|', expected));
+            var originalFormat = new StringBuilder();
+            foreach (var path in expected)
+            {
+                _ = originalFormat.AppendLine(Convert.ToBase64String(Encoding.UTF8.GetBytes(path)));
+            }
+
+            var bytes = await File.ReadAllBytesAsync(storage);
+            await Assert.That(bytes.AsSpan().SequenceEqual(Encoding.UTF8.GetBytes(originalFormat.ToString()))).IsTrue();
+            await Assert.That(string.Join('|', new FileShelf(storage).Items)).IsEqualTo(string.Join('|', expected));
+            await Assert.That(new FileShelf().AddRange(batch)).IsEqualTo(expected.Length);
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    /// <summary>Rejects the entire drop when a late path or the final replacement fails.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task BatchFailureKeepsPreviousSnapshot()
+    {
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            var storage = Path.Combine(root.FullName, StorageName);
+            var shelf = new FileShelf(storage);
+            await Assert.That(shelf.Add(root.FullName)).IsTrue();
+            var original = await File.ReadAllBytesAsync(storage);
+            var first = Path.Combine(root.FullName, "first");
+            var last = Path.Combine(root.FullName, "last");
+            await Assert.That(() => shelf.AddRange([first, "\0"])).Throws<ArgumentException>();
+            await using (File.OpenRead(storage))
+            {
+                await Assert.That(() => shelf.AddRange([first, last])).Throws<UnauthorizedAccessException>();
+            }
+
+            await Assert.That(shelf.Items.Count).IsEqualTo(1);
+            var preserved = await File.ReadAllBytesAsync(storage);
+            await Assert.That(preserved.AsSpan().SequenceEqual(original)).IsTrue();
+            await Assert.That(root.GetFiles().Length).IsEqualTo(1);
+            await Assert.That(shelf.AddRange([first, last])).IsEqualTo(new[] { first, last }.Length);
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
     /// <summary>Invalid storage is preserved and cannot be overwritten by shelf operations.</summary>
     /// <returns>A task representing the test.</returns>
     [Test]
@@ -95,6 +167,7 @@ public class FileShelfTests
             var shelf = new FileShelf(storage);
             await Assert.That(shelf.HasInvalidStorage).IsFalse();
             await Assert.That(shelf.Items.Count).IsEqualTo(FileShelf.MaximumItems);
+            await Assert.That(() => shelf.AddRange([root, storage])).Throws<InvalidOperationException>();
             await Assert.That(() => shelf.Add(Path.Combine(root, "extra"))).Throws<InvalidOperationException>();
             await Assert.That(new FileShelf(storage).Items.Count).IsEqualTo(FileShelf.MaximumItems);
         }

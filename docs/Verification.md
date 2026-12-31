@@ -2,9 +2,11 @@
 
 ## Command queue verification
 
-The Release IPC suite passed 47 tests with zero skips. Mtpunittestmcp reported 377 of 377 lines and 190 of 190 branches for VeyloraRx.Ipc. Publishing the same test project for win-x64 with `-p:PublishAot=true` and running the native executable also passed all 47 tests. Coverage came from the managed Release run.
+The Release IPC suite passed 48 tests with zero skips. Mtpunittestmcp reported 379 of 379 lines and 190 of 190 branches for VeyloraRx.Ipc. Publishing the same test project for win-x64 with `-p:PublishAot=true` and running the native executable also passed all 48 tests. Coverage came from the managed Release run.
 
-The desktop test build stopped with MSB3883 while copying the ReactiveDB net11.0 Release reference assembly at source revision `12691021e`. A subsequent Defender scan detected `Trojan:MSIL/FormBook.CD!MTB` in both the reference and runtime assemblies in the sibling checkout at `aa4e62c3c`. The detection is unresolved. Desktop integration, full coverage and desktop publishing remain unverified for this change.
+The desktop test build stopped with MSB3883 while copying the ReactiveDB net11.0 Release reference assembly at source revision `12691021e`. A subsequent Defender scan detected `Trojan:MSIL/FormBook.CD!MTB` in both the reference and runtime assemblies in the sibling checkout at `aa4e62c3c`. Those specific artifacts remain unverified. With protection enabled, Defender reported no threats in the net11.0 Release runtime and reference outputs built from the separate local ReactiveDB revision `940f6e062`. This does not establish a result for the NuGet package.
+
+The queue integration run on top of `dd33cea` with the desktop drop fix passed 1,482 tests in 16 projects. This included expiration, overflow, a fresh Resume and shutdown on a private desktop. The repository verifier reported 100% line and branch coverage for all 281 application source files. The raw reports also contain ReactiveDB. A separate dispatch test confirms that expiration after a command starts cancels the caller and does not cause automatic replay.
 
 ## Previous full verification at d605561
 

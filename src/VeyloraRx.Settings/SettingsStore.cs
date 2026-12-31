@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 
 namespace VeyloraRx.Settings;
 
@@ -119,10 +120,11 @@ public sealed class SettingsStore
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Save(UserSettings settings) => Save(settings, false);
 
-    /// <summary>Saves validated settings atomically and retains the previous file as .bak.</summary>
+    /// <summary>Atomically saves preferences, preserving the backup during startup repair.</summary>
     /// <param name="settings">Preferences to persist.</param>
     /// <param name="overwriteExternalChanges">Whether explicitly approved external edits may be overwritten.</param>
     /// <exception cref="SettingsConflictException">External edits or startup recovery require explicit replacement.</exception>
+    /// <exception cref="IOException">The writer is busy, the revision exceeds the read limit or publication failed.</exception>
     public void Save(UserSettings settings, bool overwriteExternalChanges)
     {
         SettingsValidator.Validate(settings);
@@ -133,44 +135,27 @@ public sealed class SettingsStore
                 throw new SettingsConflictException();
             }
 
-            var diskBytes = overwriteExternalChanges ? null : ReadBytes();
-            if (!overwriteExternalChanges && !EqualBytes(diskBytes, _loadedBytes))
-            {
-                throw new SettingsConflictException();
-            }
-
-            var diskExists = overwriteExternalChanges ? File.Exists(Path) : diskBytes is not null;
-
             var snapshot = settings with { Pins = (string[])settings.Pins.Clone() };
             var bytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, SettingsJsonContext.Default.UserSettings);
+            RequireBounded(bytes.Length);
             var directory = System.IO.Path.GetDirectoryName(Path)!;
             _ = Directory.CreateDirectory(directory);
-            var temporary = System.IO.Path.Combine(directory, $".{System.IO.Path.GetFileName(Path)}.{Guid.NewGuid():N}.tmp");
-            try
-            {
-                using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-                {
-                    stream.Write(bytes);
-                    stream.Flush(true);
-                }
+            using var writer = ReserveWriter();
+            Publish(directory, bytes, overwriteExternalChanges);
+            _loadedBytes = bytes;
+            _current = snapshot;
+            _recoveryRequiresOverwrite = false;
+        }
+    }
 
-                if (!diskExists)
-                {
-                    File.Move(temporary, Path);
-                }
-                else
-                {
-                    File.Replace(temporary, Path, $"{Path}.bak");
-                }
-
-                _loadedBytes = bytes;
-                _current = snapshot;
-                _recoveryRequiresOverwrite = false;
-            }
-            finally
-            {
-                File.Delete(temporary);
-            }
+    /// <summary>Applies the same byte limit to encoded preferences and disk input.</summary>
+    /// <param name="length">UTF-8 length.</param>
+    /// <exception cref="IOException">The revision cannot be read at startup.</exception>
+    private static void RequireBounded(long length)
+    {
+        if (length > MaximumBytes)
+        {
+            throw new IOException("settings: file exceeds the 1 MiB limit.");
         }
     }
 
@@ -191,15 +176,68 @@ public sealed class SettingsStore
             return null;
         }
 
-        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-        if (stream.Length > MaximumBytes)
-        {
-            throw new IOException("settings: file exceeds the 1 MiB limit.");
-        }
-
-        var bytes = new byte[(int)stream.Length];
+        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1);
+        var length = stream.Length;
+        RequireBounded(length);
+        var bytes = new byte[(int)length];
         stream.ReadExactly(bytes);
         return bytes;
+    }
+
+    /// <summary>Acquires a stable sibling handle across replacements. Process exit releases ownership.</summary>
+    /// <returns>An exclusive handle held through publication and local revision update.</returns>
+    /// <exception cref="IOException">The reservation could not be opened.</exception>
+    private SafeFileHandle ReserveWriter()
+    {
+        try
+        {
+            return File.OpenHandle($"{Path}.lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+        }
+        catch (IOException error)
+        {
+            throw new IOException("Settings could not be locked. Check folder access or retry after the other writer finishes.", error);
+        }
+    }
+
+    /// <summary>Flushes a private file before the final revision check and atomic publication.</summary>
+    /// <param name="directory">Settings directory.</param>
+    /// <param name="bytes">Validated revision.</param>
+    /// <param name="overwrite">Explicit approval to replace external edits.</param>
+    /// <exception cref="SettingsConflictException">Another revision appeared before publication.</exception>
+    private void Publish(string directory, byte[] bytes, bool overwrite)
+    {
+        var temporary = System.IO.Path.Combine(directory, $".{System.IO.Path.GetFileName(Path)}.{Guid.NewGuid():N}.tmp");
+        var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1);
+        try
+        {
+            using (stream)
+            {
+                stream.Write(bytes);
+                stream.Flush(true);
+            }
+
+            var diskBytes = overwrite ? null : ReadBytes();
+            if (!overwrite && !EqualBytes(diskBytes, _loadedBytes))
+            {
+                throw new SettingsConflictException();
+            }
+
+            if (overwrite ? File.Exists(Path) : diskBytes is not null)
+            {
+                // An unreadable primary must never displace the fallback that started the desktop.
+                var displaced = _recoveryRequiresOverwrite ? $"{Path}.replaced.{Guid.NewGuid():N}" : $"{Path}.bak";
+                File.Replace(temporary, Path, displaced);
+            }
+            else
+            {
+                File.Move(temporary, Path);
+            }
+        }
+        catch
+        {
+            File.Delete(temporary);
+            throw;
+        }
     }
 
     /// <summary>Reads the primary file revision.</summary>
