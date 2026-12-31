@@ -6,7 +6,7 @@ A read-only inspection of Windows 11 File Explorer on 31 December 2026 used a lo
 
 | Surface | Observed Windows options | VeyloraRx preview |
 | --- | --- | --- |
-| View | Extra large, large, medium and small icons, list, details, tiles, content | Detailed columns or compact rows. Other layouts remain in Windows Explorer. |
+| View | Extra large, large, medium and small icons, list, details, tiles, content | Standalone **View** cycles through Details, Compact and Content. Windows Explorer offers the other layouts. |
 | Panes | Navigation, details, preview | Places and a responsive details pane with application icons. Content previews remain in Windows Explorer. |
 | Show | Compact view, item check boxes, file name extensions, hidden items | Density and hidden items are selectable. Extensions are shown. |
 | Sort | Name, date modified, type, more, ascending, descending | Click name, date modified, type or size. Click again to reverse. In compact Files, choose the same sort field again in View. |

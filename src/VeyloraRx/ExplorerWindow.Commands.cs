@@ -486,8 +486,7 @@ internal sealed partial class Desktop
 
                 case FilePart.View:
                 {
-                    _compact = !_compact;
-                    Resize();
+                    CycleView();
                     break;
                 }
 
@@ -511,6 +510,18 @@ internal sealed partial class Desktop
                     break;
                 }
             }
+        }
+
+        /// <summary>Changes the row presentation without requesting another directory snapshot.</summary>
+        private void CycleView()
+        {
+            _rows = _rows.Height switch
+            {
+                DetailHeight => (CompactHeight, "View (Compact)"),
+                CompactHeight => (ContentHeight, "View (Content)"),
+                _ => (DetailHeight, "View (Details)"),
+            };
+            Resize();
         }
 
         /// <summary>Forwards current file rows to Windows, or opens the location directly.</summary>

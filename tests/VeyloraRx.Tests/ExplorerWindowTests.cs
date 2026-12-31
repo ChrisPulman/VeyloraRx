@@ -46,6 +46,15 @@ public sealed partial class DesktopTests
         await Assert.That(trace).IsEqualTo("True|True|True|True|True|True|True|True|True");
     }
 
+    /// <summary>Checks independent row layouts, selection and scaling.</summary>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    public async Task ContentRows()
+    {
+        var trace = await SessionTrace(TraceContentRows);
+        await Assert.That(trace).IsEqualTo("38|30|62|View (Content)|38|93|57|1|1");
+    }
+
     /// <summary>Exercises modeless windows, DPI changes, history and input routing.</summary>
     /// <returns>Assertion completion.</returns>
     [Test]
@@ -221,6 +230,49 @@ public sealed partial class DesktopTests
         fixture.ControlDown = true;
         trace.Add(host.RouteKey(new() { Window = fixture.List, Message = 0x100, Word = 'N' }, out _).ToString());
         _ = host.ProcessRequest(new(1, "browser", "files", ["window"]));
+        return trace;
+    }
+
+    /// <summary>Cycles a filtered list while a second window stays in Details.</summary>
+    /// <returns>Logical and scaled row heights, caption and list counts.</returns>
+    private static unsafe List<string> TraceContentRows()
+    {
+        const int DefaultDpi = 96;
+        const int ScaledDpi = 144;
+        const int Width = 1400;
+        const int Height = 800;
+        const int Capacity = 64;
+        const uint GetHeight = 0x1A1;
+        const uint SelectedCount = 0x190;
+        using var fixture = new FilesFixture();
+        using var window = fixture.Host.OpenExplorer(fixture.Data);
+        using var second = fixture.Host.OpenExplorer(fixture.Data);
+        WaitBrowser(fixture, window, InitialFileCount);
+        WaitBrowser(fixture, second, InitialFileCount);
+        var bounds = new NativeRect { Right = Width, Bottom = Height };
+        _ = window.Handle(0x2E0, DefaultDpi, (nint)(&bounds));
+        _ = second.Handle(0x2E0, DefaultDpi, (nint)(&bounds));
+        var list = GetDlgItem(window.Window, Desktop.FolderList);
+        _ = SetWindowText(GetDlgItem(window.Window, BrowserSearch), ".txt");
+        WaitBrowser(fixture, window, 1);
+        _ = SendMessage(list, SetBrowserSelection, 1, 0);
+        List<string> trace = [SendMessage(list, GetHeight, 0, 0).ToString()];
+        window.Activate(FilePart.View);
+        trace.Add(SendMessage(list, GetHeight, 0, 0).ToString());
+        window.Activate(FilePart.View);
+        trace.Add(SendMessage(list, GetHeight, 0, 0).ToString());
+        char* buffer = stackalloc char[Capacity];
+        var length = GetWindowText(GetDlgItem(window.Window, (int)FilePart.View), buffer, Capacity);
+        trace.Add(new(buffer, 0, length));
+        trace.Add(SendMessage(GetDlgItem(second.Window, Desktop.FolderList), GetHeight, 0, 0).ToString());
+        _ = InvalidateRect(list, 0, 0);
+        _ = UpdateWindow(list);
+        _ = window.Handle(0x2E0, ScaledDpi, (nint)(&bounds));
+        trace.Add(SendMessage(list, GetHeight, 0, 0).ToString());
+        window.Activate(FilePart.View);
+        trace.Add(SendMessage(list, GetHeight, 0, 0).ToString());
+        trace.Add(SendMessage(list, FileCountMessage, 0, 0).ToString());
+        trace.Add(SendMessage(list, SelectedCount, 0, 0).ToString());
         return trace;
     }
 
