@@ -13,6 +13,9 @@ internal sealed partial class Desktop
     /// <summary>Manages one modeless browser on the desktop thread.</summary>
     internal sealed partial class ExplorerWindow : IDisposable
     {
+        /// <summary>Native footer command for the shared file transfer.</summary>
+        internal const int CancelTransferButton = 206;
+
         /// <summary>Editable location or file name.</summary>
         private const int Address = 204;
 
@@ -79,6 +82,9 @@ internal sealed partial class Desktop
         /// <summary>Captured rename target.</summary>
         private string _renameSource = string.Empty;
 
+        /// <summary>Frozen archive selection while the name is being edited.</summary>
+        private string[] _zipSources = [];
+
         /// <summary>Sort column.</summary>
         private FolderOrder _order;
 
@@ -99,6 +105,12 @@ internal sealed partial class Desktop
 
         /// <summary>Reject activation during a query.</summary>
         private bool _pending;
+
+        /// <summary>A pending navigation or filter takes precedence over any later sort request.</summary>
+        private bool _resetSelection;
+
+        /// <summary>Summary of an extended selection in this view only.</summary>
+        private string _selectionLabel = string.Empty;
 
         /// <summary>Selected virtual index.</summary>
         private int _selected;
@@ -123,7 +135,7 @@ internal sealed partial class Desktop
         internal string Directory => _tabs.Path;
 
         /// <summary>Gets the current non-stale selection.</summary>
-        private Tile Selected => _pending || _selected >= _view.Count ? default : _view.Row(_selected, true);
+        private Tile Selected => _pending || (uint)_selected >= (uint)_view.Count ? default : _view.Row(_selected, true);
 
         /// <inheritdoc/>
         public void Dispose()
@@ -136,6 +148,11 @@ internal sealed partial class Desktop
             _view.Badges?.Retire();
             _stop.Cancel();
             _feed?.Stop();
+            if (_host._explorers.Count == 0)
+            {
+                _host._selectionRows = [];
+            }
+
             _host.ForgetChildren(Window);
             _owner.Dispose();
             _colors.Dispose();
@@ -144,21 +161,29 @@ internal sealed partial class Desktop
 
         /// <summary>Creates the virtual list and starts the first read without waiting for storage.</summary>
         /// <param name="directory">Initial folder.</param>
-        internal void Initialize(string directory)
+        /// <param name="additional">Selected folders for inactive tabs.</param>
+        /// <exception cref="ArgumentOutOfRangeException">The additional folders exceed the tab limit.</exception>
+        internal void Initialize(string directory, ReadOnlySpan<string> additional)
         {
             const uint InputStyle = 0x50010080;
-            const uint VirtualStyle = 0x50212111;
             const uint Limit = 0xC5;
             _feed = _host.CreateFeed((generation, view) => _host.Enqueue(() => Publish(generation, view)));
             _host.RefreshLocations();
             _edit = _host.Child(Window, EditId, string.Empty, "Edit", InputStyle);
             _address = _host.Child(Window, Address, string.Empty, "Edit", InputStyle);
-            _list = _host.Child(Window, FolderList, string.Empty, "ListBox", VirtualStyle);
+            _list = _host.Child(Window, FolderList, string.Empty, "ListBox", FileListStyle);
             _ = SendMessage(_edit, Limit, InputLength, 0);
             _ = SendMessage(_address, Limit, InputLength, 0);
             _ = _host.Child(Window, ActionButton, "Open");
             _ = _host.Child(Window, Exposure, "Hidden files");
+            _ = _host.Child(Window, CancelTransferButton, "Cancel file operation");
             _tabs.Visit(directory);
+            if (!_tabs.AddFolders(additional))
+            {
+                throw new ArgumentOutOfRangeException(nameof(additional));
+            }
+
+            _ = _tabs.Select(0);
             _host.SetFrame(Window);
             Resize();
             var token = _stop.Token;
@@ -185,11 +210,24 @@ internal sealed partial class Desktop
 
         /// <summary>Publishes file operation status and reconciles affected folders.</summary>
         /// <param name="error">Failure message if applicable.</param>
-        internal void TransferFinished(string? error)
+        /// <param name="source">Original source path.</param>
+        /// <param name="renamed">Successful rename destination leaf, if any.</param>
+        internal void TransferFinished(string? error, string source, string? renamed)
         {
+            _view.FollowRename(source, renamed);
             _status = error ?? "Operation completed";
-            _feed!.Invalidate();
+            TransferChanged();
+            _generation = _feed!.RefreshAfterTransfer();
             Repaint();
+        }
+
+        /// <summary>Updates only the footer and its keyboard-accessible cancel button.</summary>
+        internal unsafe void TransferChanged()
+        {
+            var cancel = GetDlgItem(Window, CancelTransferButton);
+            _ = ShowWindow(cancel, _host.TransferLabel is null ? Hide : ShowWithoutActivation);
+            var footer = _client with { Top = _layout.Results.Bottom };
+            _ = InvalidateRect(Window, (nint)(&footer), 0);
         }
 
         /// <summary>Paints visible rows and the details pane.</summary>
@@ -208,6 +246,18 @@ internal sealed partial class Desktop
         {
             switch (message)
             {
+                case FileContextMessage when (nint)word == _list:
+                {
+                    BrowserContext(data);
+                    return 0;
+                }
+
+                case 0x0233:
+                {
+                    ReceiveDrop((nint)word);
+                    return 0;
+                }
+
                 case CloseMessage:
                 {
                     Dispose();
@@ -266,25 +316,43 @@ internal sealed partial class Desktop
         /// <param name="view">Complete matching rows.</param>
         internal void Publish(long generation, FolderView view)
         {
-            if (_owner.IsClosed || _generation != generation)
+            if (_owner.IsClosed || _generation != generation || _host._renamingFolder == view.Directory)
             {
                 return;
             }
 
             const uint SetCount = 0x1A7;
+            var previous = _view;
+            var retain = view.IsRefreshOf(previous, _resetSelection);
+            _resetSelection = false;
             _pending = false;
             _view.Badges?.Retire();
             view.BindStatus(view.Places, _host.IconsReady);
             _view = view;
+            UpdateDropTarget();
             if (_places != view.Places || _layout.HasStatus != (view.Badges is not null))
             {
                 _places = view.Places;
                 Arrange();
             }
 
-            _selected = Math.Clamp(_selected, 0, Math.Max(0, view.Count - 1));
+            if (retain)
+            {
+                _host.RefreshSelection(_list, previous, view);
+                SyncSelection();
+                Repaint();
+                return;
+            }
+
+            _ = SendMessage(_list, SetSelection, 0, -1);
             _ = SendMessage(_list, SetCount, (nuint)view.Count, 0);
-            _ = SendMessage(_list, SelectListItem, (nuint)_selected, 0);
+            if (_selected >= 0)
+            {
+                _selected = Math.Min(_selected, Math.Max(0, view.Count - 1));
+                SelectFileRow(_list, _selected);
+            }
+
+            _selectionLabel = string.Empty;
             Repaint();
         }
 
@@ -329,6 +397,8 @@ internal sealed partial class Desktop
             MoveControl(_edit, _layout.Input);
             MoveControl(GetDlgItem(Window, ActionButton), _layout.Action);
             MoveControl(GetDlgItem(Window, Exposure), _layout.Close);
+            MoveControl(GetDlgItem(Window, CancelTransferButton), _layout.Cancel);
+            TransferChanged();
             _ = SendMessage(_edit, SetFont, (nuint)_colors.Font, 1);
             _ = SendMessage(_address, SetFont, (nuint)_colors.Font, 1);
             _ = SendMessage(_list, ItemHeight, 0, _colors.Scale(_compact ? CompactHeight : DetailHeight));
@@ -377,13 +447,15 @@ internal sealed partial class Desktop
         {
             var address = _layout[FilePart.Address].Bounds;
             var editing = _mode.Length != 0;
+            UpdateDropTarget();
             MoveControl(GetDlgItem(Window, (int)FilePart.Address), editing ? default : address);
             MoveControl(_address, editing ? address : default);
         }
 
         /// <summary>Starts or replaces a cancellable folder or indexed query.</summary>
         /// <param name="reload">Whether to reread storage.</param>
-        private void Request(bool reload)
+        /// <param name="preserve">Keep marked folder entries across a presentation change.</param>
+        private void Request(bool reload, bool preserve = false)
         {
             DriveCatalog? catalog = null;
             if (Directory.Length == 0 && _filter.Length != 0)
@@ -392,7 +464,9 @@ internal sealed partial class Desktop
                 catalog = _host.Drives;
             }
 
+            _resetSelection |= !preserve;
             _pending = true;
+            UpdateDropTarget();
             _generation = _feed!.Request(Directory, _order, _hidden, _filter, reload, _reverse, catalog);
         }
     }

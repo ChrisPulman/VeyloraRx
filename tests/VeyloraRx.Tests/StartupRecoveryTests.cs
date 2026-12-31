@@ -59,6 +59,69 @@ public sealed partial class DesktopTests
         await Assert.That(result).IsEqualTo("revealed|True|revealed|True|takeover|revealed|True");
     }
 
+    /// <summary>Preserves the visible retry control until an explicit rearm succeeds.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task FailedResumeCanBeRetriedWithoutAnotherReveal()
+    {
+        var result = await SessionTrace(static () =>
+        {
+            const int Attempts = 2;
+            using var root = new SessionRoot();
+            using var probe = new GuardProbe { Ready = true };
+            using var recovery = new RecoverySession(probe);
+            using var model = new ShellModel(root.Path, root.Path);
+            using var host = new Desktop(model, recovery, layout: probe);
+            host.Prepare(false);
+            _ = Call(host, RevealCommand);
+            probe.Ready = false;
+            var trace = new List<string>();
+            for (var attempt = 0; attempt < Attempts; attempt++)
+            {
+                _ = Call(host, ResumeCommand);
+                trace.Add(Call(host, StatusCommand));
+                trace.Add((!probe.Hidden && probe.Reserved.Count == 0 && IsWindowVisible(host.ResumeWindow) != 0 && IsWindowVisible(host.Bar) == 0).ToString());
+            }
+
+            probe.Ready = true;
+            _ = Call(host, ResumeCommand);
+            trace.Add(Call(host, StatusCommand));
+            trace.Add((probe.Hidden && probe.Reserved.Count >= 2 && IsWindowVisible(host.ResumeWindow) == 0).ToString());
+            return trace;
+        });
+        await Assert.That(result).IsEqualTo("revealed|True|revealed|True|takeover|True");
+    }
+
+    /// <summary>Resumes safe and alongside surfaces while preserving native Windows access.</summary>
+    /// <param name="safe">Whether startup disallows takeover.</param>
+    /// <param name="takeover">Configured startup mode.</param>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    [Arguments(true, true)]
+    [Arguments(false, false)]
+    public async Task ResumeWithoutTakeoverKeepsWindowsAvailable(bool safe, bool takeover)
+    {
+        var result = await SessionTrace(() =>
+        {
+            using var root = new SessionRoot();
+            using var probe = new GuardProbe { Ready = true };
+            using var recovery = new RecoverySession(probe);
+            using var model = new ShellModel(root.Path, root.Path);
+            model.Save(model.Settings with { Takeover = takeover });
+            using var host = new Desktop(model, recovery, layout: probe);
+            host.Prepare(safe);
+            _ = Call(host, RevealCommand);
+            _ = Call(host, ResumeCommand);
+            return
+            [
+                Call(host, StatusCommand),
+                (!probe.Hidden && probe.Armed == 0 && probe.Reserved.Count == 0).ToString(),
+                (IsWindowVisible(host.ResumeWindow) == 0 && IsWindowVisible(host.Bar) != 0).ToString(),
+            ];
+        });
+        await Assert.That(result).IsEqualTo("alongside|True|True");
+    }
+
     /// <summary>Drives fake platform failures through the private message loop.</summary>
     /// <returns>Recovery and launch observations.</returns>
     private static List<string> ProbeStartupGates()
@@ -94,9 +157,9 @@ public sealed partial class DesktopTests
         using var host = new Desktop(model, session, layout: probe);
         host.Prepare(false);
         _ = Call(host, RevealCommand);
-        _ = Call(host, "resume");
-        var trace = new List<string> { Call(host, "status"), (Program.Start(["--safe"], options) == 0).ToString() };
-        trace.Add(Call(host, "status"));
+        _ = Call(host, ResumeCommand);
+        var trace = new List<string> { Call(host, StatusCommand), (Program.Start(["--safe"], options) == 0).ToString() };
+        trace.Add(Call(host, StatusCommand));
         trace.Add((!probe.Hidden && probe.Reserved.Count == 0).ToString());
         probe.Ready = false;
         trace.Add((Program.Start(["--safe"], options) == 1).ToString());
@@ -107,8 +170,8 @@ public sealed partial class DesktopTests
     /// <returns>Mode, visibility and appbar observations.</returns>
     private static List<string> InterruptActivation()
     {
-        const string Status = "status";
-        const string Resume = "resume";
+        const string Status = StatusCommand;
+        const string Resume = ResumeCommand;
         using var root = new SessionRoot();
         using var request = new ManualResetEvent(false);
         using var probe = new GuardProbe { Ready = true, DuringArm = () => request.Set() };

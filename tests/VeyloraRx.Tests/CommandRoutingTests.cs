@@ -38,6 +38,39 @@ public sealed partial class DesktopTests
     /// <summary>Reveal row action.</summary>
     private const string RoutingRevealVerb = "reveal";
 
+    /// <summary>Checks that command filters preview settings and shortcuts until the user activates a row.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task AccessPreviewAndInvoke()
+    {
+        var trace = await SessionTrace(static () =>
+        {
+            using var fixture = new RoutingFixture();
+            var model = fixture.Model;
+            _ = fixture.Host.ProcessRequest(new(1, "preview", WorkerAccess, ["sound-defaultinputproperties"]));
+            var trace = new List<string> { model.State.Page.ToString(), model.Rows[0].Title, (fixture.Controls.Count == 0).ToString() };
+            fixture.Invoke(model.Rows[0]);
+            trace.Add(fixture.Controls[0]);
+            model.State.Open(ShellPage.Search);
+            model.State.SetQuery(",privacy-downloadsfolder");
+            model.Project();
+            trace.Add(model.Rows[0].Target);
+            model.State.SetQuery("Win +Ctrl+ Enter");
+            model.Project();
+            foreach (var item in model.Rows)
+            {
+                if (item.Verb == ShellModel.NativeVerb)
+                {
+                    trace.Add(item.Target);
+                }
+            }
+
+            trace.Add((fixture.Controls.Count == 1).ToString());
+            return trace;
+        });
+        await Assert.That(trace).IsEqualTo("Access|Default microphone properties|True|sound-defaultinputproperties|privacy-downloadsfolder|narrator-toggle|True");
+    }
+
     /// <summary>Verifies clipboard, launch, controls, windows and workspace commands through injected boundaries.</summary>
     /// <returns>The asynchronous test.</returns>
     [Test]
@@ -156,8 +189,9 @@ public sealed partial class DesktopTests
     {
         string[] actions =
         [
-            "workspace", "open", "prefix", RoutingRevealVerb, "quit", "plan", "task", "dismiss", "copy", "explorer",
+            "workspace", "open", "prefix", ShellModel.EditPlanVerb, ShellModel.ZoneVerb, RoutingRevealVerb, "quit", "plan", "task", "dismiss", "copy", "explorer",
             RoutingLaunchVerb, RoutingShelfVerb, RoutingControlVerb, ShellModel.NativeVerb, ShellModel.ConflictVerb,
+            ShellModel.CacheVerb, ShellModel.RebuildVerb,
             "rescan", "autohide", "reserve", RoutingWindowVerb, "desktop", "layout", "screens", "takeover", "history", "clock", "edge", "theme", "reload",
         ];
         foreach (var action in actions)

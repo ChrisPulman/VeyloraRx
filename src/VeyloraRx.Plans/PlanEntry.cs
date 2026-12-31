@@ -24,6 +24,9 @@ internal sealed class PlanEntry
     /// <summary>Gets or sets the DueAt.</summary>
     public DateTimeOffset? DueAt { get; set; }
 
+    /// <summary>Gets or sets the selected system zone. Null follows the local clock.</summary>
+    public string? ZoneId { get; set; }
+
     /// <summary>Gets or sets the Duration.</summary>
     public TimeSpan Duration { get; set; }
 

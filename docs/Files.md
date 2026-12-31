@@ -14,11 +14,67 @@ Each window has its own tabs, address history, search, selection, sort order, ro
 | --- | --- |
 | Browse | Choose **Home** for the user profile, a place on the left, or **This PC** for connected drives. Press **Ctrl+L** to enter an absolute folder path. |
 | Navigate | Use **Alt+Left**, **Alt+Right**, **Alt+Up** and **F5** for back, forward, parent and refresh. Each tab keeps up to 32 locations. |
-| Use tabs and windows | **Ctrl+T** opens a tab, up to eight per window. **Ctrl+W** closes the current tab or the last tab’s window. **Ctrl+N** opens another window at the current location. |
+| Use tabs and windows | **Ctrl+T** opens a tab, up to eight per window. **Ctrl+W** closes the current tab or the last tab’s window. **Duplicate** or **Ctrl+N** opens another window at the current location. |
+| Switch tabs | **Ctrl+Tab** moves right and **Ctrl+Shift+Tab** moves left. Both wrap around. **Ctrl+1** through **Ctrl+8** select an open tab by position. **Ctrl+9** selects the last tab. |
+| Reopen a tab | **Ctrl+Shift+T** restores the most recently closed tab in its original position with its back and forward history. Each window remembers up to seven closed tabs until you close the window. Switching tabs clears the search and any unfinished command entry. |
+| Open folders separately | Select folders or drives in the list. **Tabs** or **Ctrl+Enter** adds them to the current window. **Window** or **Shift+Enter** puts them in one new window. Each folder gets a tab in display order. |
 | Search | **Ctrl+F** focuses search. Type in a folder to filter its names. Choose **Search all drives** or **This PC** and type a filename to search the shared index. |
 | Change the list | Click a column name to sort. Click again to reverse. **View** changes row density, the eye shows hidden items and **Details** toggles the side pane when space permits. |
-| Work with a selection | **Enter** opens the current item. Use **F2** to rename, **Ctrl+C** to copy a file, **Ctrl+X** to move and **Ctrl+V** to paste with the list focused. For **New folder** or **Rename**, type in the address field and press **Enter** or **Esc**. |
-| Use a Windows feature | **Windows Explorer** opens the current folder in the system shell for its full context menu, sharing, permissions, Recycle Bin, cloud providers and other operations. |
+| Open the selection menu | Right-click a result or focus the list and press **Shift+F10** or the **Menu** key. Use the [file context menu](#file-context-menu) to open, copy, rename or compress items. Right-clicking a selected row keeps the batch. Clicking another row targets it alone. Right-clicking empty space clears the selection. |
+| Select rows | **Ctrl+click** toggles individual items. **Shift+click** selects a range. With the list focused, **Ctrl+A** selects all visible rows and **Ctrl+Shift+A** clears the selection. Choose **Invert** or press **Ctrl+I** to swap selected and unselected results. |
+| Select the same type | Select one file and press **Ctrl+Shift+I** or hold **Shift** while clicking **Invert**. This selects files with the same final extension, ignoring case. Files without extensions form one group. Starting from a folder selects all folders. Only the current filtered folder results participate. |
+| Work with a selection | **Enter** opens one item. Use **F2** to rename one item, **Ctrl+C** to copy files or folders, **Ctrl+X** to move files or folders and **Ctrl+V** to paste with the list focused. For **New folder**, **New text file** or **Rename**, type in the address field and press **Enter** or **Esc**. |
+| Drop files or folders | Drag items from Windows Explorer onto a folder row to copy into that folder, or onto the list background to copy into the current folder. Finish editing the address or a name first. |
+| Copy paths as text | Select files, folders or drives. Choose **Copy as path**, use **Actions → Copy as path** in compact Files, or press **Ctrl+Shift+C** with the list focused. |
+| Choose an app | Select one file and choose **Open with…** on the toolbar or **Actions → Open with…** in compact Files. Cancel to keep browsing. |
+| Create a ZIP | Select files or folders and choose **ZIP**. Enter a name and press **Enter**. Clear the selection first to create an empty archive. |
+| Inspect an item | Select a drive, one item or multiple items in a folder and choose **Properties**. Press **Alt+Enter** with focus on the list. In the compact panel, choose **Actions → Properties**. |
+| Open Network or Recycle Bin | Choose either destination from the sidebar or compact **Actions** menu. Windows opens a separate window and handles restore and network operations. |
+| Open another Windows folder | In a standalone window press **Ctrl+L**, enter a registered name such as `shell:Libraries`, `shell:Recent` or `shell:AppsFolder`, then press **Enter**. The current tab and history stay in place. |
+| Use a Windows feature | **Windows Explorer** shows the selected items in their containing folder for the full context menu, sharing, permissions and cloud provider commands. Clear the selection to open the current location. |
+
+**New text file** creates an empty document in the current folder. Enter a single name. VeyloraRx appends `.txt` unless the name already ends in that extension, ignoring case. For example, `Notes.v2` becomes `Notes.v2.txt`. A conflicting file or folder is left untouched. The same command is available under **Actions** in compact Files.
+
+Folder navigation accepts up to eight folders or drives. If the selection includes a file or exceeds the available tab slots, the whole selection stays in place. The first new folder opens immediately. Other tabs load when you select them.
+
+Properties asks Windows for the selected path’s [registered property sheet](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/ns-shellapi-shellexecuteinfow). Windows chooses the tabs for the file type and installed extensions. If Windows rejects the request, VeyloraRx reports the error and leaves the file unopened.
+
+## ZIP archives
+
+Choose **ZIP** in the standalone toolbar or **Actions → Compress to ZIP…** in compact Files. With no selection the compact command is **New ZIP archive…**. Enter a single name. VeyloraRx adds `.zip` unless the name already includes that extension. The archive appears alongside the selected items. The operation leaves the originals and any existing destination untouched.
+
+The file worker captures up to 1,024 selected paths and streams file data through one pooled 64 KiB buffer. Archive directory metadata still grows with the number of entries. Ordinary folder trees include hidden items and empty folders, with a depth limit of 128 directories. Links, offline placeholders and items marked for recall are refused. ZIP modification years are limited to 1980 through 2107. Use Windows Explorer for provider-managed trees or other archive formats.
+
+The worker writes a uniquely named `.partial` file, finishes the archive, flushes and closes the file, then renames it without replacing an existing item. Use **Cancel** in any Explorer window or **Actions → Cancel file operation** in compact Files to request cancellation between entries and data blocks. An interruption can leave a partial archive containing private data. Do not treat it as a complete backup.
+
+## Show the selection in Windows Explorer
+
+Use **Windows Explorer** in a window or **Actions → Open in Windows File Explorer** in compact Files. VeyloraRx captures up to 1,024 selected paths in display order. A shell worker resolves each path and calls [SHOpenFolderAndSelectItems](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shopenfolderandselectitems) with one absolute identifier or a common parent and its direct children. This also works for search results in one folder. The command does not open the selected files or change the clipboard.
+
+If the selection is unavailable, exceeds the limit, spans folders or cannot be resolved, VeyloraRx opens the current location instead. From the drives overview the fallback is the default Explorer location. While one selection is resolving, another request opens its location directly.
+
+## File context menu
+
+Right-click a file or folder in either view, or use **Shift+F10** or the **Menu** key. The popup offers different commands according to the location and selection.
+
+| Selection | Commands |
+| --- | --- |
+| One file or folder | **Open**, **Rename** and **Properties**. **Open with** is available for a file. |
+| Up to 1,024 items in a folder | **Cut**, **Copy**, **Copy as path** and **Compress to ZIP**. Cut stages a move within VeyloraRx. It leaves the originals in place until you paste. |
+| Folder background | **Paste here**, **New folder** and **New text document**. Paste targets the open directory, even when another folder is selected. |
+| Any list | **Select all**, **Select none**, **Invert selection** and **Show in Windows Explorer**. Use Windows Explorer for sharing, deletion, provider commands and installed extensions. |
+
+The popup checks the selection again after Windows returns the command. Changing the selected rows or replacing the folder view cancels the action. Reveal, session lock and shutdown dismiss the menu. Folder editing commands are unavailable during transfers and in drive search or the drive picker.
+
+## Selection during folder updates
+
+Both file views keep selected items when you sort, refresh, change hidden item visibility or receive a background folder update. Compact Files also keeps your folder filter when you return from View. Reversing an unfiltered sort on the same snapshot maps selected indexes in place, separately for folders and files.
+
+If a selected entry disappears, the row that takes its place stays unselected. A batch keeps its surviving members. Newly arrived items stay outside a previously selected batch. An initially empty folder uses the usual first-row selection when files arrive.
+
+When a transfer finishes, both file views request a fresh folder scan and discard any results queued before completion. This prevents an old filename from replacing the confirmed rename while the new scan is in flight.
+
+The match uses the exact filename and file or folder kind in the same directory. This is a path-based selection. Replacing a file with another file of the same name and kind can retain selection. Renaming through VeyloraRx follows the new name after Windows confirms success. A rename by another application can clear the old selection. These rules apply to folder snapshots. Drive search results, menu rows and explicit navigation have separate selection behaviour.
 
 ## OneDrive and Work Folders
 
@@ -50,36 +106,349 @@ Select **VeyloraRx File Explorer** or run `VeyloraRxCtl files` while VeyloraRx i
 
 | Task | How to do it |
 | --- | --- |
+| Open selected folders separately | Choose **Actions → Open in new window** or press **Shift+Enter** with the list focused. One new window opens with one tab per selected folder. The **Window** button opens the current location. |
+| Open the selection menu | Right-click a result or use **Shift+F10** or the **Menu** key in the list. The same [file context menu](#file-context-menu) is available here. |
+| Select more than one item | In the folder list, use **Ctrl+click** for individual rows or **Shift+click** for a range. **Ctrl+A** selects all results and **Ctrl+Shift+A** clears them. Choose **Invert** or press **Ctrl+I** to select just the other results, including rows outside the viewport. |
+| Select the same type | Select one file and press **Ctrl+Shift+I** or hold **Shift** while clicking **Invert**. This selects files with the same final extension, ignoring case. Files without extensions form one group. Starting from a folder selects all folders. Only the current filtered folder results participate. |
+| Transfer selected items | Use **Actions** to copy or move the selection. With the list focused, **Ctrl+C**, **Ctrl+X** and **Ctrl+V** work across the compact panel and separate windows. In the search box these shortcuts edit text. |
 | Find a file in this folder | Type part of its name. Clear the filter to show everything again. |
-| Change the list | Choose **View**. Switch between details and compact rows, show hidden and system entries or sort by name, newest modification, largest size or file type. Folders come first. |
-| Copy a file | Select the file and choose **Actions → Copy file**. Browse to another folder and choose **Actions → Paste here**. |
+| Change the list | Choose **View**. Switch between details and compact rows, show hidden and system entries or sort by name, newest modification, largest size or file type. Select the current order again to reverse it. Folders come first in either direction. |
+| Copy a file or folder | Select an item and choose **Actions → Copy file** or **Copy folder**. Browse to another folder and choose **Actions → Paste here**. |
 | Move a file or directory | Choose **Move to another folder** and then **Paste here** on the same volume. |
-| Rename or create | Use **Rename** or **New folder**, enter one name and press **Enter**. |
-| Open the Windows shell | Use **Actions → Open in Windows File Explorer**. This is also the route for copying directory trees, crossing volumes during a move, deleting, editing permissions and using shell extensions. |
+| Rename or create | Use **Rename**, **New folder** or **New text file**, enter one name and press **Enter**. |
+| Open the Windows shell | Use **Actions → Open in Windows File Explorer**. This is also the route for copying trees with links or cloud placeholders, crossing volumes during a move, deleting, editing permissions and using shell extensions. |
 
-The compact panel and every window share one pending copy or move selection and one active transfer. A second operation cannot replace an in-flight transfer. The Windows clipboard stays unchanged. The worker rejects existing destinations. A running copy accepts cancellation through **Actions**. A move or rename that Windows has already completed cannot be cancelled retroactively. Check VeyloraRx notifications for errors.
+**Open with…** passes the selected file path directly to the [Windows application chooser](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shopenwithdialog) with [OAIF_EXEC](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/ns-shlobj_core-openasinfo). VeyloraRx requests no association change. If the chooser fails, VeyloraRx reports the error and leaves the file unopened.
 
-The folder worker watches the directory before reading it and reuses the snapshot for filter, density and sort changes. A single metadata pass retrieves names, sizes, directory flags and timestamps. Only visible rows need display strings, and the last 32 row slots are cached. Compact rows skip size and date formatting. Icon requests use the shell and application icon cache. The list keeps the first 100,000 visible entries in enumeration order before sorting. **Partial list** indicates more entries exist. Open Windows File Explorer to browse the rest.
+### Copy files from Windows
+
+Copy files or folders in Windows Explorer. Open the destination in VeyloraRx and focus the file list.
+
+- **Ctrl+V** uses the Windows clipboard when there is no staged VeyloraRx copy or move. The standalone **Paste** button works the same way.
+- Both file lists share the same Ctrl+A, I, C, X and V bindings. Holding a key does not repeat the operation. Ctrl+Shift+X is unassigned. Alt and Windows-key combinations pass through. Search and address fields keep their native editing shortcuts.
+- **Ctrl+Shift+V** always reads the Windows clipboard. You can also hold Shift while clicking **Paste** in a window or use **Actions → Copy from Windows clipboard** in compact Files.
+- An external paste always copies, even when the source application requested a move. The source files and any staged VeyloraRx transfer stay intact. Use Windows Explorer to complete an external move.
+
+The command accepts physical file lists in Windows Unicode or ANSI format up to 1 MiB and 1,024 entries. It rejects the entire list for malformed headers, missing terminators, relative paths or volume roots. Quoted text, virtual attachments and links to cloud content without local paths cannot be pasted this way. The destination must be a loaded folder. An existing destination item stops the transfer without overwriting it.
+
+### Copy files to Windows
+
+Choose **Copy** or press **Ctrl+C** in either file list, then paste in Windows Explorer or another app that accepts files. VeyloraRx puts the selected paths on the Windows clipboard as [CF_HDROP](https://learn.microsoft.com/en-us/windows/win32/shell/clipboard#cf_hdrop) in display order. Other apps can read these paths. Copying the list does not open file contents. The receiving app handles the transfer.
+
+The list can contain up to 1,024 paths and occupy up to 1 MiB including the header and terminators. If Windows cannot accept the list, VeyloraRx alerts you and keeps the selection available for internal paste. Retry **Copy** before pasting in another app.
+
+**Copy as path** puts one quoted absolute path per line on the Windows clipboard in list order. It works across drive search results and leaves any staged copy or move intact. Copying text uses paths already in the view without opening the files. If the selection exceeds 1,024 items or the formatted text exceeds 524,287 UTF-16 code units, the command rejects the entire selection before writing.
+
+For two to 1,024 files and folders with the same parent, **Properties** requests a [merged Windows property sheet](https://learn.microsoft.com/en-us/windows/win32/api/shlobj/nf-shlobj-shmultifileproperties). A background worker verifies the parent of every selected item before creating a [shell data object](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shcreatedataobject). The command leaves the clipboard alone. A failed request reports an error without opening separate dialogs. Use Windows Explorer for selections across folders.
+
+Select up to 1,024 items in a folder in either surface for a batch. Open, Open with and Rename apply to one selected item. A selection spanning several drive search results cannot be transferred as a batch. This limit bounds path capture on the window thread. A new filter or navigation can clear a batch. Refresh keeps surviving entries. Once you choose **Copy** or **Cut**, navigation and sorting leave those captured paths intact. Files and folders can be copied together. Use **Windows Explorer** for larger selections.
+
+A standalone window accepts [Windows file drops](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-dragacceptfiles) after a folder loads. A drop on a visible folder row targets that subfolder, regardless of the selected row. Dropping on a file or on empty client space copies into the current folder. Drops outside the client area are ignored. The window maps the [drop point](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-dragquerypoint) using the [first visible item](https://learn.microsoft.com/en-us/windows/win32/controls/lb-gettopindex) and [current row height](https://learn.microsoft.com/en-us/windows/win32/controls/lb-getitemheight), then resolves the filtered or sorted row before handing the destination to the worker. Drive overviews and all-drive search results have no destination. Drops on the dock or compact panel continue to save shelf references.
+
+Each drop copies the source items without replacing a staged copy or move. VeyloraRx accepts up to 1,024 filesystem paths in a [DROPFILES](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/ns-shlobj_core-dropfiles) block of up to 1 MiB. Another active transfer, an oversized batch or a relative path prevents the drop from starting. A later file conflict stops the worker and leaves completed copies in place. For virtual attachments, dragging items out of VeyloraRx or choosing a move or link effect, use Windows Explorer.
+
+Folder copy creates a new tree without merging into an existing directory. It includes hidden files and empty folders. It checks the resolved source and destination paths before starting to prevent copying a folder into itself. The worker streams one entry at a time, with a limit of 128 folder levels including the selected root. A reparse point, offline entry, recall flag or inaccessible child stops the copy. Use **Windows Explorer** for provider-managed trees, junctions, deeper trees and specialized metadata. A folder copy does not clone directory security descriptors or timestamps.
+
+### Transfer progress and cancellation
+
+During a copy, move or ZIP operation, every VeyloraRx Explorer window shows progress and a **Cancel** button in its footer. Compact Files shows progress in the empty search field and offers **Actions → Cancel file operation**. Typing a filter hides the hint and leaves the transfer running.
+
+The item count tracks the selected files and folders. A folder counts as one item once its entire tree has been processed. Copies count [completed Windows chunks](https://learn.microsoft.com/en-us/windows/win32/api/winbase/ns-winbase-copyfile2_message). ZIP operations count uncompressed input bytes. Moves report completed items. There is no preliminary size scan. The worker limits progress messages to eight per second and keeps at most one pending during normal transfer. Only the desktop thread formats the shared label and updates windows.
+
+Cancellation takes effect at the next supported checkpoint. Completed moves stay in place. A cancelled copy can leave completed files and folders, and an interrupted ZIP can leave a private partial archive.
+
+The compact panel and every window share one pending copy or move selection and one active transfer. You can paste a batch into the compact panel. The worker transfers items sequentially and stops at the first error or cancellation. Completed items stay in place. After a partial move, paste the remaining items into a suitable destination. After a partial copy, inspect the destination. Retry a folder copy in a fresh location or select the remaining items individually. A second operation cannot replace an in-flight transfer. **Cut** stays inside VeyloraRx. **Paste** uses the staged selection even if another program changes the Windows clipboard. The worker rejects existing destinations. A move or rename that Windows has already completed cannot be cancelled retroactively. Check VeyloraRx notifications for errors.
+
+The folder worker watches the directory before reading it and reuses the snapshot for filter, density and sort changes. If the first read is still running, typing a filter or changing the sort keeps that read alive. The worker applies the newest request to the result. Navigation, visibility changes and explicit refresh still cancel the old read. Switching direction keeps the same metadata and reverses the folder and file groups independently. Changing columns sorts a separate copy. A single metadata pass retrieves names, sizes, directory flags and timestamps. Filtering maps each visible row back to its entry in the current sort order. A continuous run of matches needs only a start and count. Scattered matches use 16-bit offsets if the last index is within 65,535 rows of the first, or full indexes for wider spans. Row and column caches are created on first use and hold up to 32 entries each. Compact rows skip size and date formatting. Icon requests use the shell and application icon cache. The list keeps the first 100,000 visible entries in enumeration order before sorting. **Partial list** indicates more entries exist. Open Windows File Explorer to browse the rest.
 
 ## Search connected drives
 
 Type `/invoice` in the launcher or compact Files panel, type `invoice` in a window at **This PC**, or use `VeyloraRxCtl search /invoice`. The first files-only search in a session starts a worker for ready fixed, removable and mapped drives. Ordinary launcher startup and opening the browser do not start that scan. A first scan takes time and may contact mapped network storage. Cached filenames can appear before the scan completes. Select the index status row to open Files.
 
-VeyloraRx searches names without reading file contents. The windows and compact panel combine live changes and drive matches. Launcher search also includes the local launcher inventory. Each query returns up to 60 distinct targets. The drive scan skips inaccessible directories and hidden, system, offline and recall-on-access entries. Reparse points are skipped unless Windows identifies a fully available [cloud placeholder](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfgetplaceholderstatefromattributetag). The browser's visibility option applies to that folder view only. The scan has a 48 MiB packed page budget divided across ready drives. This does not cap total process memory. The active snapshot, a replacement under construction, database serialization and the separate launcher index can coexist. **Partial index** can indicate a budget limit, watcher failure or cache error. A completed scan cannot guarantee access to every file.
+Ordinary filename searches do not read file contents. The windows and compact panel combine live changes and drive matches. Ordinary launcher filename search also includes the local launcher inventory. Each query returns up to 60 distinct targets. The drive scan skips inaccessible directories and hidden, system, offline and recall-on-access entries. Reparse points are skipped unless Windows identifies a fully available [cloud placeholder](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfgetplaceholderstatefromattributetag). The browser's visibility option applies to that folder view only. The scan has a 48 MiB packed page budget divided across ready drives. This does not cap total process memory. The active snapshot, a replacement under construction, database serialization and the separate launcher index can coexist. **Partial index** can indicate a budget limit, watcher failure or cache error. A completed scan cannot guarantee access to every file.
+
+### Search metadata and text
+
+In a folder, type an expression into the search box to filter that folder. At **This PC**, use it directly to search the shared drive inventory. Prefix it with `/` in the launcher or compact panel for drive search. All conditions must match. Matching ignores case. Use double quotes around a phrase.
+
+| Example | Matches |
+| --- | --- |
+| `name:"weekly report" ext:txt` | Text filenames containing the phrase |
+| `path:"D:\Projects" ext:cs content:"FileStream"` | C# files with that path fragment and literal text |
+| `ext:log size:>=1MB modified:>=2026-01-01` | Log files at least 1 MiB modified since midnight UTC on that date |
+| `/ext:md content:"release notes"` | Markdown files on indexed drives containing the phrase, from the launcher |
+
+Size accepts bytes, KB and MB in powers of 1,024. Use `<`, `<=`, `=`, `>=` or `>`. A date without a time means midnight UTC. An unqualified word alongside an operator is another filename condition.
+
+The worker uses a required filename or extension fragment to skip unrelated pages. Folder filters reuse the folder's size and modification time. Drive filters read those values on demand after path checks. Only `content:` opens files for text matching. Narrow by extension or path first, especially on mapped drives. A broad text search can read many files. The result limit applies after filtering.
+
+Combine several terms to require all of them in the same file. For example, `ext:md content:"release notes" content:Windows` finds Markdown files containing both phrases in either order. The worker opens each candidate once, remembers which terms matched and stops when it has found them all.
+
+Text matching streams UTF-8 and BOM-marked UTF-16 and UTF-32 in either byte order. The decoder keeps partial Unicode characters and enough overlap for phrases that cross a block boundary. It skips inaccessible, offline, recall-on-access and reparse files. NUL characters and decoding errors can reject binary data. This is a literal text scan with no extraction from PDF, Office or archive formats. The database stores no file bodies or text snippets. New input can cancel between reads. A synchronous operating system read may still have to finish.
+
+The first operator search on connected drives requests separate size and last-write notifications. A write schedules a refresh without treating a parent directory timestamp as a folder move.
+
+If a write watch cannot start, file-only Search and Settings show how many roots are waiting. A completed drive index appears as **Partial index** while retries are pending. Its file count stays visible. VeyloraRx retries only the failed roots after 250 ms, then doubles the delay up to one minute. Each recovered root prompts a fresh query to pick up writes missed during the gap. Failed attempts release their watchers and leave the filename index in place. No retry starts a drive scan. Once every write watch is active, the original scan status returns, including any independent traversal gaps.
+
+Replacing a generation or losing native events cancels pending retries. Windows may merge or delay events. Use refresh to check a provider that does not deliver them.
 
 **Actions → Refresh** reloads a folder. The file browser separately watches folder names, timestamps, size and attribute changes. A disconnected or inaccessible location offers **Return to drives**.
 
 Drive search watches file and directory names and visibility attributes. Moving a folder retires the old paths together. The worker walks only the incoming subtree and ignores results that a newer change has replaced. A hidden parent or an ordinary link blocks traversal. Duplicate paths and stale descendants no longer use up the 60 available places. Use **Refresh apps and files** to repair missed changes or refresh a reconnected drive.
 
+If Windows reports lost events or the watcher's change list fills up, drive search stops returning that generation's cached and live names. It requests one rebuild even if a metadata read is still waiting. A rebuild can wait for a drive scan already in progress. During automatic repair, explicit repair and device changes, results return as the worker checks each drive. The worker uses the saved pages to avoid rewriting identical data. Normal startup still shows cached results first. While checking each volume, the worker compares each fresh group of up to 2,048 file paths against the same validated page. An exact match in order, spelling and case reuses the packed bytes and search filter. A mismatch rebuilds that page. Repair scans always pack fresh pages.
+
 ## Cache and privacy
 
-ReactiveDB 0.1.0-alpha.1 stores packed filename and directory metadata under `%LOCALAPPDATA%\VeyloraRx\Search`. All Explorer windows, the compact panel and launcher search share one `Files.dbrx` database. A single worker opens it once per refresh, with one key per root and volume serial. Earlier per-drive databases are ignored and left intact. Opening another window creates no extra database or recursive drive scan. A missing or zero serial keeps that drive in memory only. These identifiers help distinguish reused letters but are not unique credentials. Files may be stale after a drive or network mapping changes.
+### Drive cache controls
 
-The cache is local, unencrypted and retained across restarts and disconnections. It contains paths that can reveal sensitive names. To clear it, quit VeyloraRx, check that Windows controls are available and remove the cache files and their sidecars from this Search directory only. The next files-only query rebuilds the cache. Leave the rest of the VeyloraRx data directory intact. An unreadable cache is preserved and the worker tries a fresh in-memory scan.
+In Settings, turn **Save drive cache on disk** off to keep new drive scans in memory. This preference survives restarts. An active index restarts its scan and all windows share the new results. An idle index stays idle. Turning the option back on allows the worker to save results again.
+
+Existing cache files remain on disk. A write already committed can finish checkpointing. This switch applies only to the connected drive index. The separate launcher inventory and normal folder views keep working.
+
+Choose **Rebuild drive cache** in Settings or type `>rebuild drive cache` in the launcher and press Enter. The command opens `/` search, even on first use. It withdraws old drive matches and scans the connected drives again using the current storage preference. A pending filesystem call can delay the new scan. Check the status in Settings or drive search for partial results.
+
+### Storage and volume identity
+
+With persistence enabled (the default), ReactiveDB stores packed filename and directory metadata under `%LOCALAPPDATA%\VeyloraRx\Search`. All Explorer windows, the compact panel and launcher search share one active database, normally `Files.dbrx`. The catalog opens it once per refresh, with a header and page keys for each root and volume serial. Writes run one at a time. Earlier per-drive databases are ignored and left intact. Opening another window creates no extra database or recursive drive scan. A missing or zero serial keeps that drive in memory only. These identifiers help distinguish reused letters but are not unique credentials. On a Windows device arrival or removal, the active drive worker withdraws the drive search snapshot and requests cancellation before rediscovering the roots. The next scan waits for any outstanding filesystem call to return. Ordinary refresh requests coalesce without cancelling the current pass.
+
+Existing uncompressed pages remain readable. On write, the cache tries fast Brotli compression for pages of at least 1 KiB and keeps it only for a saving of at least one eighth. Reopened pages return to their original packed layout before searching. Old versions may reject the compressed format. Compression does not encrypt the paths.
+
+After volume discovery, watcher setup and cache restore, up to two drives enumerate concurrently. Each enumerator buffers at most 2,048 uncompressed filenames for packing. A single drive uses the existing worker directly. Other drives can publish results while one enumeration stalls. Published pages stay in discovery order regardless of which drive finishes first. The catalog serializes callbacks and shares one ReactiveDB writer.
+
+Two blocked enumerations can still delay later roots. Drive discovery, watcher setup and serial queries can also block. Cancellation prevents late publication and waits for outstanding workers before the next generation. It cannot interrupt a synchronous filesystem call already in progress.
+
+For a drive with a nonzero serial, the worker checks its identity again on cache restore, before each streamed batch, after enumeration and after acquiring the database writer. A mismatch during enumeration withdraws that root's results and leaves its previous cache entry intact. This cannot detect every change, including a swap back between checks or a network remapping without a device event. The separate personal launcher inventory may still contain stale paths.
+
+The cache is local, unencrypted and retained across restarts and disconnections. It contains paths that can reveal sensitive names. To clear it, quit VeyloraRx, check that Windows controls are available and remove the cache files and their sidecars from this Search directory only. The next files-only query rebuilds the cache. Leave the rest of the VeyloraRx data directory intact. If the database cannot open, the worker preserves it and tries a fresh in-memory scan. If the database opens but one volume contains a malformed page, the worker keeps the other volumes available and replaces the affected record after a successful scan and identity check.
+
+### Explicit drive search allocations
+
+For a packed candidate, the search worker joins the folder and filename in a temporary span. Paths through 512 characters use the stack. Longer paths borrow a buffer and return it even on cancellation. A path term can cross the folder separator. The worker checks live changes, path predicates and duplicate hits before creating a string for a metadata check, content read or result. Already materialized live paths are reused.
+
+A Release probe searched 65,536 synthetic files in 128 groups of 512 with persistence off, tiered compilation off, ten warmups and 25 measured queries per term. The table shows mean managed bytes allocated on the searching thread. It excludes indexing, database reads and rendering.
+
+| Query | Hits | Before | After |
+| --- | ---: | ---: | ---: |
+| `path:absent` | 0 | 7,824,392 | 1,096 |
+| `ext:txt path:Group127\` | 60 | 7,779,440 | 17,584 |
+| `name:Entry ext:log` | 0 | 7,824,584 | 1,288 |
+
+Timings varied with concurrent build activity. For example, median latency for the third query was 8.00 ms before and ranged from 3.57 to 27.05 ms over three runs after the change. Allocation counts stayed constant across those three runs. These samples do not establish a latency improvement. TUnit checks a 16 KiB ceiling for a warm query rejecting 2,048 entries.
+
+### Filtering live file changes
+
+Filename, metadata and text queries check live changes before the packed drive pages. The worker copies at most 64 path references into a local buffer per lock acquisition, then releases the watcher lock before running the query predicates. It keeps scanning when early candidates fail a filter. Once it has 60 results it can skip the remaining names. A query with no matching filenames still checks for cancellation or newer input between batches.
+
+A rename suppresses both names under one lock. Insertion, suppression, metadata publication and retirement invalidate a suspended search. If the live list changes during filtering, the catalog discards the partial results. Watcher notifications schedule a refresh. The [concurrency tests](../tests/VeyloraRx.Search.Tests/DriveVisitTests.cs) include a second thread renaming a candidate during filtering, overflow, cancellation, a late match and an allocation check.
+
+The filename offset is recorded once when a watcher verifies a path. A negative offset marks a suppressed path. This replaces the visibility flag in the existing table, so no separate strings or persisted indexes are required. The ordinary filename search reuses one callback and a list of at most 60 paths. The [catalog tests](../tests/VeyloraRx.Tests/DriveCatalogTests.cs) send 96 real file changes through a private watch, supersede a search between batches and verify that the next query still returns the expected files.
+
+#### Live filename timings
+
+Three alternating pairs of Windows x64 Native AOT processes searched 8,192 synthetic paths. Each measurement used one warmup and seven rounds of 32 searches. The table gives the median of the three process medians. The original path used a single lock and extracted the filename on each query. The updated path uses the recorded offset and releases the watcher lock between batches.
+
+| Query | Previous µs | Updated µs |
+| --- | ---: | ---: |
+| No match, `absent` | 379.73 | 270.89 |
+| Last entry, `entry8191` | 317.72 | 208.67 |
+| First 60 matches, `entry` | 6.13 | 6.13 |
+
+Both loops used zero managed bytes per query on the calling thread with a reusable list. The timing excludes watcher setup, metadata verification, ReactiveDB, packed page traversal, result construction and display. These numbers cover the live change list only. They do not measure keystroke-to-paint latency.
+
+#### Filtering with metadata and text predicates
+
+The [Native AOT probe](../tools/ProfileOverlay.cs) publishes 8,192 synthetic changes through the watcher callbacks. It compares the previous collect-all loop with the bounded visitor on the same verified names. Each process runs one warmup batch and seven measured batches of 32 searches per case. Results below are the median of three process medians on Windows x64.
+
+| Stopping position | Collect all, µs | Batched, µs | Collect all, managed bytes | Batched, managed bytes |
+| --- | ---: | ---: | ---: | ---: |
+| 60 | 840.47 | 6.64 | 131,360 | 0 |
+| 8,192 | 880.02 | 867.86 | 131,360 | 0 |
+
+The full traversal timings overlap. The main latency saving comes from stopping early. Byte counts cover traversal on the calling thread with a prebuilt callback. Parsing, allocating final results, file reads, database access and rendering are outside the measurement. Run `dotnet publish tools/ProfileOverlay.cs -c Release -r win-x64 -o artifacts/overlay`, then `artifacts\overlay\ProfileOverlay.exe`.
+
+### Text search costs
+
+The [Windows x64 Native AOT probe](../tools/ProfileContent.cs) compares the original per-term reader with the single-pass scanner. Each case puts all matches at the end of a UTF-8 file. The first read is 4 KiB. Only an unfinished search rents a 32 KiB read-ahead buffer. The scanner checks for a newer query every 4 KiB of decoding, preserves incomplete Unicode scalars and clears the rented buffers before returning them. A synchronous read can delay cancellation.
+
+| Prefix | Terms | Previous µs | Single pass µs | Previous bytes | Single pass bytes |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 KiB | 1 | 48.93 | 48.57 | 12,672 | 232 |
+| 1 KiB | 3 | 144.29 | 53.39 | 38,016 | 232 |
+| 128 KiB | 1 | 438.76 | 382.88 | 12,672 | 232 |
+| 128 KiB | 3 | 1,323.94 | 988.74 | 38,016 | 232 |
+
+Each time is the median of three process medians. Each process warmed each query once, then timed seven batches of 512 searches. Run order was new, previous, previous, new, previous, new. The three-term case includes a Greek literal and reverses the file order. The byte counts measure managed allocations on the search thread after warmup. They exclude parsing, initial pool allocation, index traversal and rendering. The small single-term timings overlap. These measurements do not predict cold disk, network or end-to-end input latency.
+
+To run against the current scanner, publish `dotnet publish tools/ProfileContent.cs -c Release -r win-x64 -o artifacts/content-probe` and run `artifacts\content-probe\ProfileContent.exe`. The probe creates two synthetic text files under a new temporary directory. [TUnit](../tests/VeyloraRx.Tests/TextFileSearchTests.cs) checks a warm allocation budget below 1 KiB per file over 16 matches and exercises split scalars at both buffer boundaries.
+
+### Incremental drive commits
+
+Each drive has a header keyed by normalized root and one row for each packed page. Page keys append a NUL separator and an invariant decimal ordinal. The header stores the page count and optional journal position. The worker compares packed bytes against the transaction snapshot, upserts only changed pages, removes surplus ordinals and commits the header atomically. A reader resolves every page from one immutable snapshot. Missing pages, malformed counts and incompatible page versions invalidate the generation. Older single-row caches remain readable and migrate on the next changed write.
+
+The [Native AOT probe](../tools/ProfileDriveCommit.cs) uses 131,072 synthetic names, 64 packed pages and adaptive Brotli on Windows x64. It alternates one filename in the last page and advances the cursor. Each layout ran in four fresh processes, each with a new database, one warmup change and seven measured changes. These medians use 28 commits and four post-checkpoint reopens per layout. Managed allocations are process-wide. File growth measures logical bytes across the fixture directory.
+
+| Metric | Single drive row | Header and page rows |
+| --- | ---: | ---: |
+| Changed-page commit | 48.95 ms | 4.07 ms |
+| Managed bytes per commit | 11,275,824 | 154,272 |
+| File growth per commit | 2,829,441 B | 44,529 B |
+| Checkpoint bytes | 2,829,406 | 2,830,751 |
+| Reopen | 33.74 ms | 36.96 ms |
+| Keyed generation lookup | 0.021 ms | 0.028 ms |
+
+The change reduces work on partial updates. The ReactiveDB orchestrator is tracking the slower reopen in [issue #828](https://github.com/ChrisPulman/ReactiveDB/issues/828). This workload excludes drive enumeration, process startup and UI rendering. A separate TUnit test copies the committed checkpoint and journal segments before and after a shrinking update while the writer remains open. Both copies recover their corresponding page sets, journal positions and independent drive data. This checks replay at commit boundaries. Physical power loss during a write remains unqualified.
+
+### Cursor-only commits
+
+A cursor update changes only the header when all page bytes and ordinals already match. ReactiveDB durably records the transaction before the index worker closes the cache. VeyloraRx schedules a full checkpoint on close when pages change, a generation is created or migrated, or a commit reaches a multiple of eight in the shared database version. This spreads the cost of compaction across drives and opens. The database and its journal files must stay together. Copying only the base file can lose the latest watermark.
+
+The [commit benchmark](../tools/ProfileDriveCommit.cs) accepts `--cursor`. On Windows x64 Native AOT with local ReactiveDB `12691021e`, each policy ran twice in separate processes with 16 open, update and close cycles each. Each run used 64 pages of 2,048 synthetic filenames and verified the saved position on every reopen. The commit measurement includes a generation lookup, one header update and disposal. Allocation totals cover the managed process during that interval.
+
+| Policy | Median open | Median commit and close | Mean commit and close | Median allocated | Mean allocated |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Checkpoint every close | 26.53 ms | 61.71 ms | 62.86 ms | 5,680,232 B | 5,695,636 B |
+| Periodic cursor checkpoint | 25.57 ms | 4.40 ms | 9.41 ms | 24,760 B | 740,412 B |
+
+The longest observed periodic commit and close was 47.97 ms. These samples include the periodic checkpoints. Timing varies with machine load. They measure cache costs separately from MFT reads, user access checks and rendering.
+
+### Recovery and reopen costs
+
+If a valid database contains a damaged drive header, missing page or incompatible page, a read rejects the generation before exposing its cursor. The scanner can still restore other drives. After a successful scan, the writer replaces the affected header and its pages together. It finds orphan rows using the complete root and NUL separator, so similarly named volumes stay independent. Cancellation before publication leaves the prior database state intact. This repair requires a readable database.
+
+If ReactiveDB rejects the primary checkpoint or journal with an invalid-data error, the catalog leaves the original files in place and builds a fresh shared index in `Files.recovered.dbrx`. The error can also indicate an unsupported data format. This is a new scan of accessible drives. It cannot recover unavailable files from the rejected database. Once the replacement exists, subsequent refreshes and restarts use it directly. The old checkpoint and journal may still contain historical filenames.
+
+A sharing violation, blocked directory or permission failure does not trigger a replacement. If the replacement itself is unreadable, the catalog keeps search in memory and reports a partial index. It never creates a chain of fallback databases. Memory-only mode skips both paths.
+
+The [reopen probe](../tools/ProfileDriveCommit.cs) separates opening the database, retrieving the generation by key and validating all packed pages. Opening includes VeyloraRx's JSON converter and Brotli decompression. Validation rebuilds the in-memory search filters. The new converter decodes compressed Base64 into a rented buffer and clears it on return. Only the decompressed bytes need to survive with the generation.
+
+Four fresh Windows x64 Native AOT processes per variant each ran one initial and seven warm reopens of the 64-page workload above, alternating run order. The table reports medians over 28 warm reopens per variant with process-wide managed allocation counters.
+
+| Phase | Original time | Pooled time | Original bytes | Pooled bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Open | 26.823 ms | 26.194 ms | 12,364,304 | 10,238,864 |
+| Generation lookup | 0.016 ms | 0.014 ms | 3,520 | 3,520 |
+| Page validation | 8.682 ms | 8.745 ms | 280,608 | 280,608 |
+
+Median allocation during open fell by about 2.13 MB. The small timing differences do not establish an engine regression or a repeatable speedup. Both variants use the incremental storage layout. These warm measurements cannot establish whether the first-open difference between layouts has been eliminated.
+
+### Default format retest
+
+For [ReactiveDB #827](https://github.com/ChrisPulman/ReactiveDB/pull/827), we ran the [Native AOT probe](../tools/ProfileDriveCommit.cs) with four fresh databases per revision, alternating which build ran first. Each database held 64 pages of 2,048 synthetic names. The medians below use seven warm reopens per database. The probe checked the cursor, total name count and final page contents each time.
+
+| ReactiveDB | Open | Open allocation | Generation lookup allocation | Page validation allocation |
+| --- | ---: | ---: | ---: | ---: |
+| `6557f656c` | 34.631 ms | 10,241,228 B | 3,520 B | 280,608 B |
+| `12691021e` | 33.598 ms | 10,225,072 B | 3,520 B | 280,608 B |
+
+This comparison covers the default format used by VeyloraRx. The upstream change targets format 3. The small difference here gives no evidence of a material change in default format allocation. Compare timings within each experiment because machine load varied between runs.
+
+### Drive cache measurements
+
+An earlier single-row Release .NET file-based probe generated 131,072 synthetic names in 64 pages. Each of four passes wrote a fresh ReactiveDB database and reopened it six times, checking the packed byte count. The table uses the last three passes, with allocations measured across the managed process. Reopening includes reading the stored buffers. It excludes search filter construction, directory enumeration and UI rendering.
+
+| Format | Database bytes | Write and close | Mean reopen per pass | Allocated per reopen |
+| --- | ---: | ---: | ---: | ---: |
+| Raw | 11,794,588 | 43–46 ms | 16.56–18.84 ms | 29.2–37.7 MB |
+| Adaptive Brotli | 2,362,656 | 73–87 ms | 22.09–23.86 ms | 14.0–14.2 MB |
+
+Repetitive synthetic names favor compression. The saving on a real drive will depend on the paths. Repeated interactive filename lookups use already decoded pages. These measurements do not establish a speed advantage over other applications.
+
+### Optional NTFS indexing service
+
+The desktop runs without elevation. It uses directory enumeration and change notifications, and can skip enumeration for an unchanged local volume. The NTFS reader lives in a dependency-free runtime library shared with the diagnostic probe. The optional service is under development. No installation, service registration, privilege changes or journal changes occur on startup.
+
+A completed scan can save the journal ID and next USN in the drive header in the same ReactiveDB transaction as its ordered packed pages. VeyloraRx takes a sample before and after enumeration. An observed gap, a changed position or a truncated scan leaves the header without a cursor. When a saved cursor exists, a warm start checks the current position before publishing its pages. Only an exact match, all pages within budget and a matching volume serial allow the worker to skip enumeration. A changed or inaccessible journal triggers a normal scan. Repair always enumerates. Rows created without a cursor retain the original warm-start behavior. Changing the cache itself can advance the journal on the system drive, so quiet data drives benefit most.
+
+When the same journal advances, VeyloraRx can show cached names while the background scan runs. The standard-user reader requests [all change reasons](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-read_usn_journal_data_v1) and examines at most sixteen 64 KiB blocks per drive. Each [USN record](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-usn_record_v2) must report a data overwrite, extension or truncation, optionally with a close flag, for an ordinary file. It needs no filename from the journal. Directory, visibility, permission, hard-link and name changes, unknown flags, invalid record order, unavailable reads or a changing journal range all withhold these early results. The worker publishes only after checking the volume serial. The early result never advances the stored checkpoint. A fresh scan still determines what is persisted.
+
+This check only establishes journal continuity. [Windows can delay or combine records](https://learn.microsoft.com/en-us/windows/win32/fileio/change-journal-records). It does not prove that user permissions, open file contents or the underlying media are unchanged. Use **Rebuild drive cache** after a permissions change or if results look stale. Active searches retain the independent file watchers.
+
+Run `dotnet run -c Release --file tools/ProbeNtfs.cs -- C` to check access. The probe prints counts and Windows errors only. On this machine the standard-user journal read returned 1,023 unnamed records and volume access returned error 5. An unnamed record cannot supply a filename for a cold index.
+
+The read-only backend captures a journal position before [MFT enumeration](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_enum_usn_data), then [replays journal changes](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_read_usn_journal) through a sampled watermark. A reset, cursor below either the first readable USN or the [lowest valid USN](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-usn_journal_data_v0), malformed record or stalled cursor invalidates the pending generation. Each record contains a file reference and parent reference. It does not supply a ready-to-display path or file contents.
+
+The service-side reference table samples the journal position before [MFT enumeration](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-mft_enum_data_v0). It stores the full file reference, parent reference, last USN, attributes and one primary name. It replays the overlapping journal interval and ignores older or equal records already represented by the baseline. Later refreshes resume at the previous checkpoint. Directory names are resolved from parent references when a result is requested, so renaming a directory does not require rewriting every child. Candidate batches go through the caller's access checks and a final journal comparison before their staging area can be committed.
+
+The table limits retained entries to two million and name storage to 33,554,432 UTF-16 code units. [Accumulated change reasons](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-usn_record_v2) can describe both sides of a rename. An old name alone leaves a pending move until a destination or deletion arrives. The strict refresh rejects incomplete moves, hard-link changes, invalid USN order, journal loss, cancellation and budget overflow. The publisher can retry a lost interval or incomplete name set within the request as described below. Missing, cyclic and non-directory parent chains prevent staging. The [generation builder](../src/VeyloraRx.Ntfs/NtfsIndex.Image.cs) reads the [link count](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/ns-fileapi-by_handle_file_information) from the same handle that established each file identity. It enumerates aliases only for files with multiple names. Each alias must resolve to that identity under a visible indexed directory. A changed link count, missing primary name, mismatched root or unverified journal change through the final encoding step invalidates the staged generation.
+
+The writer borrows up to 2,048 names at a time for packing. It splits earlier if the worst-case page would exceed 16 MiB and caps the total packed payload at 48 MiB. A busy volume can invalidate repeated attempts. The desktop retains the directory scanner for service failures.
+
+The [Native AOT reference-table benchmark](../tools/ProfileNtfsIndex.cs) generates binary records in memory. On this machine, four runs took 24.06–51.70 ms to parse and store 250,000 ten-character names. Each run allocated about 44.6 MB in total, including dictionary growth. Replaying 10,000 same-name updates took 0.46–0.86 ms with per-block bounds checks. A thousand unchanged polls took 0.03–0.08 ms. Each replay and each group of 1,000 unchanged polls allocated zero managed bytes on the measuring thread. These are synthetic table measurements and exclude volume I/O, access checks, packing and persistence.
+
+For an authorized primary name the indexer expands hard links through [FindFirstFileNameW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findfirstfilenamew) and [FindNextFileNameW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-findnextfilenamew). It borrows one 32,768-character buffer per enumeration and clears it on return. Each volume-relative name goes through a caller-provided access check before staging. The verified reader accepts a trusted local drive path, volume serial and NTFS V2 file reference. It checks the input file and every returned alias separately under the current thread identity. Each [NtOpenFile](https://learn.microsoft.com/en-us/windows/win32/api/winternl/nf-winternl-ntopenfile) request opens one literal component relative to the previous directory handle. The reader requests listing access on every directory and attribute access on the file. It rejects reparse points, alternate streams, relative traversal, missing entries and mismatched [volume or file IDs](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/ns-fileapi-by_handle_file_information). It holds at most two traversal handles simultaneously. The result establishes name visibility at lookup time. Opening content still requires separate read access.
+
+If a primary name fails access checks or its directory is filtered, the image builder passes only the file reference to [alternate name discovery](../src/VeyloraRx.Ntfs/NtfsAccess.Aliases.cs). It opens the [binary reference](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/nf-ntifs-ntcreatefile) under the current client token, checks the volume serial and full file ID and queries the [link entries](https://learn.microsoft.com/en-us/windows-hardware/drivers/ddi/ntifs/ns-ntifs-_file_link_entry_information) only for files with multiple names. Each candidate must pass the indexed directory filters and a fresh handle-relative check of the parent chain, child and parent identity. Only verified paths enter the page writer. A failed reference open yields no names. An incomplete link query or malformed response invalidates the generation. The first check adds a reference open per rejected file. The table remembers only a verified count of one, never an access decision. A denied open or a different identity cannot set this flag. A journal update that stores a new entry resets the flag, and a hard-link mutation requires a new baseline. The ordinary path checks still run each time.
+
+[Integration tests](../tests/VeyloraRx.Ntfs.Tests/NtfsAliasTests.cs) give the table a single name under a hidden directory or a temporary directory that denies the current user listing access. A real hard link outside the directory must be the only search result after reopening ReactiveDB. These tests use an injected journal and real Windows file handles. They also create an alias after two empty results and rename an alias while packing a page. Only the final name survives the journal refresh and cache reopen.
+
+The [Native AOT alias benchmark](../tools/ProfileNtfsAliases.cs) uses 64 real repository file references and a synthetic hidden parent on an unchanged journal. Each process builds one image, then repeats 64 times. Four paired runs alternated the previous and optimized executables in A/B, B/A, A/B, B/A order. First-pass costs overlapped at 82.38–117.37 µs per file before and 82.19–114.32 µs after. Repeated checks fell from 90.02–101.45 µs to 0.84–1.00 µs per file. Both versions allocated 16,888 managed bytes per warm generation on the measuring thread. This measures the single-name fallback only. It excludes page encoding, database writes, service transport and visible searches.
+
+For files in one directory, `NtfsAccess.VerifyBatch` accepts up to 64 literal child names and their expected file references. It opens the parent once through the ancestor chain, compares its serial and directory reference, then opens each child separately. A bit in the returned mask identifies a visible matching file. After closing the parent it reopens the entire directory path and compares the identity again. If that check fails, the whole mask is zero. No handles or access decisions are shared across calls. A child name cannot contain a separator. The check is a point-in-time observation. Changes during the batch still need journal reconciliation before publication.
+
+The Native AOT [identity benchmark](../tools/ProfileNtfs.cs) ran 4,096 lookups per method across the same 64 system DLLs under the signed-in account. The file list, names and expected identities were prepared before timing. Each method allocated zero managed bytes on the measuring thread during each loop.
+
+| Run | Individual checks per file | Batch checks per file | Speedup |
+| --- | ---: | ---: | ---: |
+| 1 | 95.33 µs | 24.64 µs | 3.87× |
+| 2 | 94.33 µs | 23.38 µs | 4.03× |
+
+These figures cover warm lookups on one machine. They exclude MFT enumeration, journal replay, database writes and UI updates. The desktop scanner continues to run without a service.
+
+**Interleaved NTFS records**
+
+The indexer collects up to 64 candidates at a time and checks siblings together even when other directories appear between them. A change of parent after eight or more consecutive siblings closes the window early to avoid splitting the next long run. It maps approval bits and hard-link counts back to the original slots before emitting names. This keeps capped search results in table order and keeps each primary name together with its aliases. The two pooled candidate arrays are cleared on return, including on cancellation. The indexer retains no client permissions between requests.
+
+The [Native AOT batching benchmark](../tools/ProfileNtfsBatches.cs) feeds synthetic MFT records for 128 real files in four Windows directories and four nonexistent candidates through `VisitVerified`. It checks the exact permitted set before timing and counts approvals during 32 warm passes. Five pairs of processes alternated which executable ran first. Each measurement below covers 4,096 successful file checks under the signed-in user.
+
+| Input order | Previous median (range) | Windowed median (range) |
+| --- | ---: | ---: |
+| Grouped siblings | 212.94 ms (203.71–235.35) | 217.75 ms (202.94–230.75) |
+| Alternating parents | 1,496.45 ms (1,453.80–1,640.77) | 287.50 ms (282.33–645.26) |
+
+The interleaved median improved by 5.20×. Grouped input was 2.3% slower at the median with overlapping ranges. Managed allocations on the measuring thread fell from 38,656 to 4,864 bytes in both cases. Timing excludes physical MFT enumeration, service transport, persistence and rendering. Cross-account authorization still needs testing with the installed service.
+
+The indexer library accepts one connection per server-assigned pipe name. The [pipe access list](https://learn.microsoft.com/en-us/windows/win32/ipc/named-pipe-security-and-access-rights) denies network clients and grants interactive clients only data read, data write, read attributes and synchronization. The first-instance flag prevents a listener from joining an existing pipe. After connection, the server allows five seconds to read the four ASCII bytes `VRX1` and one uppercase drive letter. No SID, filename or path comes from the request.
+
+Windows associates [pipe impersonation](https://learn.microsoft.com/en-us/windows/win32/api/namedpipeapi/nf-namedpipeapi-impersonatenamedpipeclient) with the last message read. The verifier runs synchronously under the authenticated thread token. An identification-only token cannot request a batch. The verifier must use the supplied SID to isolate staging, select a trusted local NTFS volume, enforce any narrower scope and avoid queuing work outside the callback. Exceptions from verification propagate after the runtime has checked reversion. A service host must terminate on [failure to revert](https://learn.microsoft.com/en-us/windows/win32/api/securitybaseapi/nf-securitybaseapi-reverttoself).
+
+The client library looks up `VeyloraRxIndex` using [read-only service status](https://learn.microsoft.com/en-us/windows/win32/api/winsvc/nf-winsvc-queryservicestatusex). It requires a running, dedicated service process in session zero. A synchronization handle keeps the original process available for termination checks. Installation must permit status queries and synchronization for eligible clients. Missing access or an unavailable service leaves the directory scanner responsible for indexing.
+
+The public discovery connection grants identification only. The client checks the [pipe server process](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeserverprocessid), [session](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeserversessionid), service registration and original process liveness on the connected handle. The server creates a single private pipe before advertising its 16-byte identifier. After reading that identifier the client repeats its checks before connecting with impersonation rights. It checks the private server again before writing the drive request. The server compares the two client process IDs before reading the request and verifying its token. A single result byte indicates acceptance after reversion. The verification-only endpoint stops there.
+
+**Client lifetime and deadlines**
+
+The desktop holds the identification-only discovery connection until it finishes reading the reply. An outstanding one-byte read on that connection lets the server cancel work when a desktop exits, a drive refresh is superseded or the client disconnects. Any data sent back on that connection violates the protocol. The server cancels and awaits the read before releasing the session. The private pipe has a single request reader, preserving the Windows identity associated with the request.
+
+Discovery and request delivery have a five-second deadline. Once the drive request is complete, a page request gets up to 60 seconds for inventory and authorization. The acknowledgement starts a separate five-second transfer budget. A shorter caller lifetime still wins. This gives large volumes time to finish, but a connected, unresponsive service can delay local fallback for that drive. A missing service still bypasses the wait. Cancellation is cooperative and cannot interrupt an individual synchronous filesystem call.
+
+The page endpoint uses its own discovery identifier and the same owner checks. The builder must prepare a complete generation under the requesting identity. After reversion, the sender writes the accepted byte followed by a `VRP1` header containing the volume serial, journal ID, next USN and page count. The receiver reads each length-prefixed packed page directly into its final byte array and requires a final `DONE` marker. The limits are 4,096 pages, 16 MiB per page and 48 MiB total, further restricted by the desktop's remaining per-drive budget. No partially received page set is eligible for search or persistence.
+
+A write to an existing document can finish while the service checks permissions or packs the last page. At each boundary, the worker can advance the staged filename checkpoint across up to 16 journal blocks of regular data writes. It requires a privileged journal read, a matching primary file reference, parent and exact name for every record, and a stable final journal sample. A reset, missing record block, alias mismatch, rename, access change or unexpected attribute invalidates the image. The reusable table retains its original checkpoint for normal replay. Unprivileged reads remain provisional. This optimization applies only to filenames. File contents and metadata still require fresh reads.
+
+[NtfsPublisher](../src/VeyloraRx.Ntfs/NtfsPublisher.cs) binds a configured drive, volume serial, root reference and service-owned feed. For each authenticated request the host must select a permitted publisher by account and drive. A busy or mismatched volume declines immediately. The publisher refreshes its raw reference table, then checks access and packs a new image synchronously under the client token. If staging fails and the same journal advanced, it discards the first image, replays changes and authorizes everything again once. A second failure propagates to the host. The reusable table holds no client-specific approval decisions or packed images.
+
+A [journal read can lose its starting entry](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ns-winioctl-read_usn_journal_data_v0) after a successful position check. The reader treats [Windows error 1181](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--1000-1299-) from that operation as a lost interval. A provisional search withholds the early results. The publisher can rebuild a warm table. The handler covers only the native journal read, so MFT errors, permission failures and exceptions from record consumers still propagate.
+
+Journal replay checks each record against the start and exclusive continuation of its own block before applying it. USNs must increase strictly within the block. A later block cannot legitimize an earlier record outside those bounds. MFT enumeration has a file-reference continuation and does not impose journal ordering.
+
+Before staging, the publisher checks the saved position against the journal range. After reading changes it checks again for a reset, a lost interval or a continuation beyond the current head. If a rename has only its old name at the sampled boundary, the publisher reads one more interval. When a warm table loses continuity, a hard link changes or a rename remains incomplete, it discards the table and attempts one fresh MFT scan in the same refresh. A failed rebuild, malformed record or cancellation stops publication. Cancellation before work starts preserves the previous table.
+
+[Recovery tests](../tests/VeyloraRx.Ntfs.Tests/NtfsCatchUpTests.cs) rename a temporary file and inject synthetic journal records. A split rename uses one baseline in total. A reset, wrap, native entry loss, hard-link change or missing new name needs two. The tests reopen ReactiveDB after each publication and check the exact filename and cursor. They also invalidate the journal during a cold scan and verify that it stops after one baseline. These tests do not force a physical journal wrap.
+
+The integration test uses real local file references and a private pipe in the test session. A synthetic journal update marks one file hidden during packing. Only the remaining file survives the second pass and the test commits the received generation to a temporary ReactiveDB cache, reopens it and checks the watermark and search results. Service installation, cross-session validation and incremental transmission of changed pages remain outstanding.
+
+The background catalog tries the page endpoint on a normal refresh of an unverified drive with a local journal checkpoint and a persistent cache. It checks the returned serial and journal ID, rejects a checkpoint older than the local preflight sample, validates every packed path under the expected root and rejects a partial set. The local journal must match the returned checkpoint exactly after decoding. The existing volume recheck and single ReactiveDB drive write apply to accepted results. Service absence, timeout, broken connections, invalid data and failed checkpoint checks fall back to local enumeration. A traversal gap reports **Partial index** and clears the checkpoint so the next refresh can retry. Watcher repair bypasses the service. Cancelling the refresh stops work.
+
+The [session probe](../tools/ProbeNtfsSession.cs) runs both ends in one process. The [peer probe](../tools/ProbeNtfsPeer.cs) uses a separate Native AOT child process as the known peer in the current session. These probes do not establish trust in an installed service or protect against a compromised administrator. Deployment still requires service installation, qualification of file-ID opens across sign-ins and on restricted volumes and reconciliation of concurrent renames and access changes before publication. A failed read or cancellation invalidates the staged generation. The desktop retains its directory scanner.
+
+Run `dotnet run tools/ProbeNtfs.cs -- --links C:\Windows\System32\kernel32.dll` to count links under the current account without printing names. Counts vary by installation. The probe counts only names that resolve to the same file through listable directories. It makes no access decision for another user.
+
+The service design requires separate installation consent. Bind each response to the authenticated local client and verify directory visibility under the requesting identity before returning any names. Keep privileged raw records outside the user's cache. Resolve hard links and directory renames before publishing pages. The service must provide a complete, authorized generation for the atomic cache write. If a service is absent, disconnected or cannot prove continuity, retain the ordinary scanner and live file notifications. Shell recovery must remain independent of indexing.
 
 ## Threading and recovery
 
-- The index worker watches roots, validates cached page boundaries and canonical paths, scans metadata and replaces a changed root in a single database transaction. A dirty database is checkpointed at disposal. An unchanged generation skips the write.
+- The index worker watches roots, validates cached page boundaries and canonical paths, scans metadata and replaces a changed root in a single database transaction. Page changes trigger a checkpoint on disposal. [Cursor-only updates](#cursor-only-commits) use periodic compaction. A write is skipped only when the stored cursor, page count and all packed bytes match the fresh inventory. If a smaller per-drive budget admits only a prefix, an older suffix cannot return on the next larger warm start after successful replacement. Repair compares against the stored buffers directly without constructing search pages from the prior inventory. ReactiveDB still reads the database when opening it.
 - ReactiveDB supplies a keyed root snapshot. The ranking worker queries published packed pages directly. It checks a small three-character filter before exact case-insensitive matching and creates full paths for hits. The host uses 2,048 names per page. Short and non-ASCII queries bypass the filter.
 - The recursive watcher coalesces bursts for 75 ms and takes up to 128 queued changes per batch. A directory change may enumerate additional files with cancellation. It retains up to 8,192 paths or 8 MiB of UTF-16 path data. Overflow invalidates the snapshot for search and requests one repair scan. Recent changes are held in memory until a scan persists a complete replacement.
 - Published index changes refresh all active drive searches. A normal folder uses a separate directory watch for current metadata and can be opened with the database offline. The folder and ranking workers process the latest request. Results travel through the Win32 message queue. The window thread checks the request generation before replacing rows. An edit cannot launch a stale file while the new result set is pending. The UI can accept another request while an operating system call finishes.

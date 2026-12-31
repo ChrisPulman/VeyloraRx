@@ -21,6 +21,9 @@ public sealed partial class DesktopTests
     /// <summary>Shared worker fixture value.</summary>
     private const string WorkerStatus = "status";
 
+    /// <summary>Timer command.</summary>
+    private const string WorkerTimer = "timer";
+
     /// <summary>Indicates that the receiving component still owns completion.</summary>
     private const string WorkerHandoff = "handed_off";
 
@@ -94,6 +97,7 @@ public sealed partial class DesktopTests
                 CheckWorker(replies.TryDequeue(out var reply), true);
                 CheckWorker(reply, "alongside");
                 TraceWorkerCommands(host);
+                TracePanelCommands(host, model);
                 host.CompleteQueries();
                 WaitWorker(host, () => host.RankingWorker.IsCompleted);
                 CheckWorker(host.RankingWorker.IsCompletedSuccessfully, true);
@@ -219,14 +223,47 @@ public sealed partial class DesktopTests
         CheckWorker(host.Pump(), 0);
     }
 
+    /// <summary>Checks each panel command and alias against the actual open page.</summary>
+    /// <param name="host">The private host.</param>
+    /// <param name="model">The observed shell state.</param>
+    private static void TracePanelCommands(Desktop host, ShellModel model)
+    {
+        (string Command, ShellPage Page)[] routes =
+        [
+            (WorkerSearch, ShellPage.Search), ("run", ShellPage.Search), ("apps", ShellPage.Search),
+            ("switch", ShellPage.Windows), ("windows", ShellPage.Windows), ("settings", ShellPage.Settings),
+            ("controls", ShellPage.Controls), ("power", ShellPage.Power), ("notifications", ShellPage.Notifications),
+            (WorkerTimer, ShellPage.Plans), ("todo", ShellPage.Plans), ("event", ShellPage.Plans), ("plans", ShellPage.Plans),
+            ("pins", ShellPage.Pins), ("dock", ShellPage.Pins), ("layouts", ShellPage.Layouts),
+            ("clipboard", ShellPage.Clipboard), ("shelf", ShellPage.Shelf), ("calendar", ShellPage.Calendar),
+            ("help-panel", ShellPage.Help), (WorkerAccess, ShellPage.Access), ("files", ShellPage.Files), ("performance", ShellPage.Performance),
+        ];
+        foreach (var (command, page) in routes)
+        {
+            var response = host.ProcessRequest(new(1, "panel", command, []));
+            CheckWorker(response.Status, "ok");
+            CheckWorker(response.Result, page.ToString());
+            CheckWorker(model.State.Page, page);
+        }
+
+        CheckWorker(host.OpenTopic(Ipc.CommandTopic.Unknown, WorkerInvalid, "ignored") is null, true);
+        CheckWorker(model.State.Page, ShellPage.Performance);
+        foreach (var command in new[] { WorkerAccess, WorkerSearch, "run" })
+        {
+            var response = host.ProcessRequest(new(1, "filter", command, ["screen", "reader"]));
+            CheckWorker(response.Result, command);
+            CheckWorker(model.State.Page, command == WorkerAccess ? ShellPage.Access : ShellPage.Search);
+            CheckWorker(model.State.Query, "screen reader");
+        }
+    }
+
     /// <summary>Covers safe command routing without invoking external applications.</summary>
     /// <param name="host">The private host.</param>
     private static void TraceWorkerCommands(Desktop host)
     {
         foreach (var command in new[]
         {
-            WorkerSearch, "run", "windows", "todo", "event", "layout", "displays", "theme", "keys", "quit", "stop", "restore", "resume",
-            "layouts", "clipboard", "shelf", "calendar", "help-panel", WorkerAccess,
+            WorkerStatus, "diagnose", "layout", "displays", "theme", "keys", "quit", "stop", "reveal", "restore", "resume",
         })
         {
             CheckWorker(host.ProcessRequest(new(1, "route", command, [])).Status, command is "quit" or "stop" ? WorkerHandoff : "ok");
@@ -236,7 +273,7 @@ public sealed partial class DesktopTests
         const string Layout = "layout";
         CheckWorker(host.ProcessRequest(new(1, Layout, Layout, ["Compact"])).Status, "ok");
         CheckWorker(host.ProcessRequest(new(1, "display", "displays", ["Primary"])).Status, "ok");
-        CheckWorker(host.ProcessRequest(new(1, "timer", "timer", ["0"])).Error!.Code, WorkerUnsupported);
+        CheckWorker(host.ProcessRequest(new(1, WorkerTimer, WorkerTimer, ["0"])).Error!.Code, WorkerUnsupported);
         CheckWorker(host.ProcessRequest(new(1, WorkerAccess, WorkerAccess, ["network", "settings"])).Status, "ok");
         CheckWorker(host.ProcessRequest(new(1, WorkerInvalid, WorkerStatus, ["unexpected"])).Error!.Code, WorkerUnsupported);
         CheckWorker(host.ProcessRequest(new(1, WorkerInvalid, WorkerSearch, ["line\nbreak"])).Error!.Code, WorkerUnsupported);

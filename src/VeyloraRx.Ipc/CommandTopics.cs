@@ -16,46 +16,56 @@ public static class CommandTopics
     private static readonly System.Buffers.SearchValues<char> FolderCharacters = System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyz-");
 
     /// <summary>Builds ordinal typed lookup once for both processes.</summary>
-    private static readonly FrozenDictionary<string, CommandTopic> TopicsByName = new Dictionary<string, CommandTopic>(StringComparer.Ordinal)
-    {
-        ["status"] = CommandTopic.Status,
-        ["stop"] = CommandTopic.Stop,
-        ["settings"] = CommandTopic.Settings,
-        ["theme"] = CommandTopic.Theme,
-        ["dock"] = CommandTopic.Dock,
-        ["controls"] = CommandTopic.Controls,
-        ["keys"] = CommandTopic.Keys,
-        ["run"] = CommandTopic.Run,
-        ["search"] = CommandTopic.Search,
-        ["notify"] = CommandTopic.Notify,
-        ["notifications"] = CommandTopic.Notifications,
-        ["timer"] = CommandTopic.Timer,
-        ["todo"] = CommandTopic.Todo,
-        ["event"] = CommandTopic.Event,
-        ["switch"] = CommandTopic.Switch,
-        ["windows"] = CommandTopic.Windows,
-        ["apps"] = CommandTopic.Apps,
-        ["power"] = CommandTopic.Power,
-        ["reveal"] = CommandTopic.Reveal,
-        ["resume"] = CommandTopic.Resume,
-        ["restore"] = CommandTopic.Restore,
-        ["diagnose"] = CommandTopic.Diagnose,
-        ["quit"] = CommandTopic.Quit,
-        ["layout"] = CommandTopic.Layout,
-        ["displays"] = CommandTopic.Displays,
-        ["layouts"] = CommandTopic.Layouts,
-        ["clipboard"] = CommandTopic.Clipboard,
-        ["shelf"] = CommandTopic.Shelf,
-        ["calendar"] = CommandTopic.Calendar,
-        ["help-panel"] = CommandTopic.HelpPanel,
-        ["access"] = CommandTopic.Access,
-        ["folder"] = CommandTopic.Folder,
-        ["files"] = CommandTopic.Files,
-    }.ToFrozenDictionary(StringComparer.Ordinal);
+    private static readonly FrozenDictionary<string, CommandTopic> TopicsByName;
 
-    /// <summary>Gets supported wire topic names for command help.</summary>
-    public static string Topics => "status stop settings theme dock controls keys run search notify notifications timer todo event "
-        + "switch windows apps power reveal resume restore diagnose quit layout displays layouts clipboard shelf calendar help-panel access folder files";
+    /// <summary>Initializes the lookup and the client help in catalogue order.</summary>
+    static CommandTopics()
+    {
+        var commands = new Dictionary<string, CommandTopic>(StringComparer.Ordinal)
+        {
+            ["status"] = CommandTopic.Status,
+            ["stop"] = CommandTopic.Stop,
+            ["settings"] = CommandTopic.Settings,
+            ["theme"] = CommandTopic.Theme,
+            ["dock"] = CommandTopic.Dock,
+            ["controls"] = CommandTopic.Controls,
+            ["keys"] = CommandTopic.Keys,
+            ["run"] = CommandTopic.Run,
+            ["search"] = CommandTopic.Search,
+            ["notify"] = CommandTopic.Notify,
+            ["notifications"] = CommandTopic.Notifications,
+            ["timer"] = CommandTopic.Timer,
+            ["todo"] = CommandTopic.Todo,
+            ["event"] = CommandTopic.Event,
+            ["switch"] = CommandTopic.Switch,
+            ["windows"] = CommandTopic.Windows,
+            ["apps"] = CommandTopic.Apps,
+            ["power"] = CommandTopic.Power,
+            ["reveal"] = CommandTopic.Reveal,
+            ["resume"] = CommandTopic.Resume,
+            ["restore"] = CommandTopic.Restore,
+            ["diagnose"] = CommandTopic.Diagnose,
+            ["quit"] = CommandTopic.Quit,
+            ["layout"] = CommandTopic.Layout,
+            ["displays"] = CommandTopic.Displays,
+            ["layouts"] = CommandTopic.Layouts,
+            ["clipboard"] = CommandTopic.Clipboard,
+            ["shelf"] = CommandTopic.Shelf,
+            ["calendar"] = CommandTopic.Calendar,
+            ["help-panel"] = CommandTopic.HelpPanel,
+            ["access"] = CommandTopic.Access,
+            ["folder"] = CommandTopic.Folder,
+            ["files"] = CommandTopic.Files,
+            ["performance"] = CommandTopic.Performance,
+            ["plans"] = CommandTopic.Plans,
+            ["pins"] = CommandTopic.Pins,
+        };
+        Topics = string.Join(' ', commands.Keys);
+        TopicsByName = commands.ToFrozenDictionary(StringComparer.Ordinal);
+    }
+
+    /// <summary>Gets the accepted topic names in help order.</summary>
+    public static string Topics { get; }
 
     /// <summary>Parses an exact ordinal wire topic without allocating.</summary>
     /// <param name="command">The wire topic.</param>
@@ -73,7 +83,7 @@ public static class CommandTopics
     /// <returns>Whether arguments fit the command contract.</returns>
     public static bool Validate(CommandTopic topic, ReadOnlySpan<string> arguments)
     {
-        if (topic is <= CommandTopic.Unknown or > CommandTopic.Files)
+        if (topic is <= CommandTopic.Unknown or > CommandTopic.Pins)
         {
             return false;
         }

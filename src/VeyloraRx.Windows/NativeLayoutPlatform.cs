@@ -42,7 +42,7 @@ internal sealed class NativeLayoutPlatform : IWindowLayoutPlatform
     {
         var selected = anchor != 0 && _api.IsWindow(anchor) ? anchor : _api.Foreground();
         var monitor = _api.Monitor(selected);
-        if (!_api.ReadMonitor(monitor, out var info))
+        if (monitor == 0 || !_api.ReadMonitor(monitor, out var info) || !IsValidWorkArea(info))
         {
             return new(monitor, default, 0, 0, []);
         }
@@ -50,12 +50,12 @@ internal sealed class NativeLayoutPlatform : IWindowLayoutPlatform
         var targets = new List<LayoutTarget>();
         foreach (var window in _catalog.GetWindows())
         {
-            if (window.IsMinimized || window.ProcessId == (uint)Environment.ProcessId || _api.Monitor((nint)window.Handle) != monitor || !_desktops.IsKnownCurrent((nint)window.Handle))
+            if (!IsCandidate(window, monitor))
             {
                 continue;
             }
 
-            if (_api.ReadPlacement((nint)window.Handle, out var placement))
+            if (_api.ReadPlacement((nint)window.Handle, out var placement) && IsValidPlacement(placement))
             {
                 targets.Add(new(window, placement, _api.UsesScreenCoordinates((nint)window.Handle)));
             }
@@ -154,17 +154,30 @@ internal sealed class NativeLayoutPlatform : IWindowLayoutPlatform
     private static bool CanConvertCoordinates(in LayoutRectangle rectangle, int offsetX, int offsetY) => (long)rectangle.Left - offsetX >= int.MinValue
         && (long)rectangle.Right - offsetX <= int.MaxValue && (long)rectangle.Top - offsetY >= int.MinValue && (long)rectangle.Bottom - offsetY <= int.MaxValue;
 
+    /// <summary>Rejects incomplete native identities before sizing the grid or retaining undo data.</summary>
+    /// <param name="window">Catalogue snapshot.</param>
+    /// <returns>Whether the external window has full process and thread metadata.</returns>
+    private static bool HasIdentity(WindowItem window) => window.Handle != 0 && window.ProcessId != 0 && window.ProcessId != (uint)Environment.ProcessId
+        && window.ProcessStartTime > 0 && window.ThreadId != 0;
+
+    /// <summary>Filters tasks before requesting their native placements.</summary>
+    /// <param name="window">Catalogue snapshot.</param>
+    /// <param name="monitor">Selected display.</param>
+    /// <returns>Whether the task belongs to this workspace.</returns>
+    private bool IsCandidate(WindowItem window, long monitor) => !window.IsMinimized && HasIdentity(window)
+        && _api.Monitor((nint)window.Handle) == monitor && _desktops.IsKnownCurrent((nint)window.Handle);
+
     /// <summary>Rejects vanished, recycled and same-process targets.</summary>
     /// <param name="target">The captured target.</param>
     /// <returns>Whether the external task identity still matches.</returns>
-    private bool IsSameTarget(in LayoutTarget target) => target.Window.Handle != 0 && target.Window.ProcessId != 0 && target.Window.ProcessId != (uint)Environment.ProcessId
+    private bool IsSameTarget(in LayoutTarget target) => HasIdentity(target.Window)
         && _api.IsWindow((nint)target.Window.Handle)
         && _api.GetProcessId((nint)target.Window.Handle) == target.Window.ProcessId && _catalog.IsCurrent(target.Window);
 
     /// <summary>Checks complete identity and current-desktop eligibility for direct capture.</summary>
     /// <param name="target">The selected task.</param>
     /// <returns>Whether the live task is eligible.</returns>
-    private bool CanCapture(in LayoutTarget target) => target.Window.ProcessStartTime > 0 && target.Window.ThreadId != 0 && IsSameTarget(in target)
+    private bool CanCapture(in LayoutTarget target) => IsSameTarget(in target)
         && !_api.IsMinimized((nint)target.Window.Handle) && _desktops.IsKnownCurrent((nint)target.Window.Handle);
 
     /// <summary>Revalidates a captured task immediately before placement.</summary>

@@ -22,8 +22,11 @@ public sealed record PlanRow(Guid Id, string Title, PlanKind Kind, bool IsComple
     /// <summary>Gets whether the scheduled date is an all-day appointment.</summary>
     public bool IsAllDay { get; init; }
 
+    /// <summary>Gets the selected system zone, if specified.</summary>
+    public string? ZoneId { get; init; }
+
     /// <summary>Gets a culture-independent schedule suitable for visible and accessible text.</summary>
-    public string DisplaySchedule => string.Create(CultureInfo.InvariantCulture, $"{DueAt:yyyy-MM-dd} {ScheduleTime} {RepeatText}").Trim();
+    public string DisplaySchedule => string.Create(CultureInfo.InvariantCulture, $"{DueAt:yyyy-MM-dd} {ScheduleTime}{RepeatText} {ZoneId}").Trim();
 
     /// <summary>Gets the remaining countdown, including hours when necessary.</summary>
     public string Countdown => string.Create(CultureInfo.InvariantCulture, $"{(long)Remaining.TotalHours:00}:{Remaining.Minutes:00}:{Remaining.Seconds:00}");
@@ -32,5 +35,5 @@ public sealed record PlanRow(Guid Id, string Title, PlanKind Kind, bool IsComple
     private string ScheduleTime => IsAllDay ? "all-day" : DueAt?.ToString("HH:mm", CultureInfo.InvariantCulture) ?? string.Empty;
 
     /// <summary>Gets the optional repeat description.</summary>
-    private string RepeatText => Recurrence == PlanRecurrence.None ? string.Empty : Recurrence.ToString();
+    private string RepeatText => Recurrence == PlanRecurrence.None ? string.Empty : $" {Recurrence}";
 }

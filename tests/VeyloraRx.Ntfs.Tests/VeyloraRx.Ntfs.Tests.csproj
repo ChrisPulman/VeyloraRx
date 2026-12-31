@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="TUnit" />
+    <PackageReference Include="Microsoft.Testing.Extensions.CodeCoverage" />
+    <ProjectReference Include="../../src/VeyloraRx.Ntfs/VeyloraRx.Ntfs.csproj" />
+    <ProjectReference Include="../../src/VeyloraRx.Search/VeyloraRx.Search.csproj" />
+  </ItemGroup>
+</Project>

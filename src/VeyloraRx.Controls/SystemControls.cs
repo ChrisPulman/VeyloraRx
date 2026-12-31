@@ -13,6 +13,20 @@ public static class SystemControls
     /// <summary>The power user menu gesture.</summary>
     private const string PowerMenu = "key:win-x";
 
+    /// <summary>Indexes exact command IDs and displayed shortcuts once, outside search and paint.</summary>
+    private static readonly Dictionary<string, (SystemControl Control, string? Label)> ById;
+
+    /// <summary>Initializes static members of the <see cref="SystemControls"/> class.</summary>
+    static SystemControls()
+    {
+        ById = [with(Items.Count, StringComparer.Ordinal)];
+        foreach (var item in Items)
+        {
+            var label = WindowsControlLauncher.Shortcut(item.Target);
+            ById.Add(item.Id, (item, label));
+        }
+    }
+
     /// <summary>Gets all available controls.</summary>
     public static IReadOnlyList<SystemControl> Items { get; } = Array.AsReadOnly<SystemControl>(
     [
@@ -22,6 +36,7 @@ public static class SystemControls
         new("quick-settings", "Windows Quick Settings", "key:quick-settings"),
         new("notification-center", "Windows notifications and calendar", "key:notifications"),
         new("tray-focus", "Windows notification area", "key:tray"),
+        new("taskbar-focus", "Focus Windows taskbar apps", "key:taskbar-focus"),
         new("task-view", "Windows Task View", "key:task-view"),
         new("task-manager", "Task Manager", "key:task-manager"),
         new("native-clipboard", "Windows clipboard history", "key:clipboard"),
@@ -32,7 +47,28 @@ public static class SystemControls
         new("widgets", "Widgets", "key:widgets"),
         new("gamebar", "Xbox Game Bar", "key:gamebar"),
         new("snap-layouts", "Windows Snap layouts", "key:snap"),
-        new("accessibility", "Windows Accessibility", "key:accessibility"),
+        new("accessibility", "Windows Accessibility settings", "key:accessibility"),
+
+        // Fixed accessibility gestures: https://support.microsoft.com/en-us/accessibility/windows/windows-keyboard-shortcuts-for-accessibility
+        // Magnifier: https://support.microsoft.com/en-us/accessibility/windows/magnifier/keyboard-shortcuts-for-magnifier
+        new("magnifier-zoom-in", "Magnifier zoom in", "key:magnifier-zoom-in"),
+        new("magnifier-zoom-out", "Magnifier zoom out", "key:magnifier-zoom-out"),
+        new("magnifier-close", "Close Magnifier or release view locks", "key:magnifier-close"),
+        new("narrator-toggle", "Toggle Narrator", "key:narrator-toggle"),
+        new("on-screen-keyboard", "Toggle On-Screen Keyboard (OSK)", "key:on-screen-keyboard"),
+
+        // Live captions opens with Win+Ctrl+L and may require Windows' first-use setup.
+        // https://support.microsoft.com/en-us/accessibility/windows/use-live-captions-to-better-understand-audio
+        new("live-captions", "Open live captions", "key:live-captions"),
+        new("color-filters-toggle", "Toggle colour filters", "key:color-filters-toggle"),
+        new("high-contrast-toggle", "Toggle high contrast", "key:high-contrast-toggle"),
+        new("mouse-keys-toggle", "Toggle Mouse Keys", "key:mouse-keys-toggle"),
+        new("voice-typing-focus", "Focus voice typing (when open)", "key:voice-typing-focus"),
+
+        // Input selection: https://support.microsoft.com/en-us/accessibility/windows/keyboard-shortcuts-in-windows
+        new("input-language-next", "Next language or keyboard layout", "key:input-language-next"),
+        new("input-language-previous", "Previous language or keyboard layout", "key:input-language-previous"),
+        new("input-option-previous", "Previously selected input option", "key:input-option-previous"),
         new("settings", "Settings home", "ms-settings:"),
 
         // Windows Shell known-folder names: https://learn.microsoft.com/en-us/windows/win32/shell/knownfolderid
@@ -78,11 +114,24 @@ public static class SystemControls
         new("recovery", "Recovery", "ms-settings:recovery"),
         new("security", "Open Windows Security", "windowsdefender:"),
         new("display", "Display", "ms-settings:display"),
+        new("display-advanced", "Advanced display and refresh rate", "ms-settings:display-advanced"),
+        new("display-advancedgraphics", "Graphics preferences for apps", "ms-settings:display-advancedgraphics"),
+        new("display-advancedgraphics-default", "Default graphics settings", "ms-settings:display-advancedgraphics-default"),
         new("nightlight", "Night light", "ms-settings:nightlight"),
         new("sound", "Sound", "ms-settings:sound"),
+        new("sound-devices", "All sound devices", "ms-settings:sound-devices"),
+        new("sound-defaultinputproperties", "Default microphone properties", "ms-settings:sound-defaultinputproperties"),
+        new("sound-defaultoutputproperties", "Default audio output properties", "ms-settings:sound-defaultoutputproperties"),
         new("apps-volume", "Volume mixer", "ms-settings:apps-volume"),
         new("notifications", "Notifications", "ms-settings:notifications"),
+        new("quiethours", "Focus assist and do not disturb", "ms-settings:quiethours"),
+        new("quietmomentsscheduled", "Do not disturb schedule", "ms-settings:quietmomentsscheduled"),
+        new("quietmomentspresentation", "Do not disturb while duplicating displays", "ms-settings:quietmomentspresentation"),
+        new("quietmomentsgame", "Do not disturb while gaming", "ms-settings:quietmomentsgame"),
         new("powersleep", "Power and sleep", PowerSettings),
+        new("energyrecommendations", "Energy recommendations", "ms-settings:energyrecommendations"),
+        new("batterysaver", "Battery saver", "ms-settings:batterysaver"),
+        new("batterysaver-usagedetails", "Battery usage by app", "ms-settings:batterysaver-usagedetails"),
         new("storagesense", "Storage", "ms-settings:storagesense"),
         new("savelocations", "Default save locations", "ms-settings:savelocations"),
         new("storagepolicies", "Storage Sense", "ms-settings:storagepolicies"),
@@ -90,57 +139,82 @@ public static class SystemControls
         new("disksandvolumes", "Disks and volumes", "ms-settings:disksandvolumes"),
         new("deviceencryption", "Device encryption", "ms-settings:deviceencryption"),
         new("multitasking", "Multitasking", "ms-settings:multitasking"),
+        new("crossdevice", "Shared experiences across devices", "ms-settings:crossdevice"),
         new("project", "Projecting to this PC", "ms-settings:project"),
         new("clipboard", "Clipboard", "ms-settings:clipboard"),
         new("remotedesktop", "Remote Desktop", "ms-settings:remotedesktop"),
         new("about", "About this PC", "ms-settings:about"),
         new("bluetooth", "Bluetooth", "ms-settings:bluetooth"),
+        new("mobile-devices", "Phone Link and mobile devices", "ms-settings:mobile-devices"),
         new("autoplay", "AutoPlay", "ms-settings:autoplay"),
         new("camera", "Cameras", "ms-settings:camera"),
         new("pen", "Pen and Windows Ink", "ms-settings:pen"),
+        new("pen-button", "Pen shortcut button", "ms-settings:pen-button"),
         new("devices-touch", "Touch", "ms-settings:devices-touch"),
         new("printers", "Printers and scanners", "ms-settings:printers"),
         new("mousetouchpad", "Mouse", "ms-settings:mousetouchpad"),
         new("devices-touchpad", "Touchpad", "ms-settings:devices-touchpad"),
         new("typing", "Typing", "ms-settings:typing"),
+        new("keyboard-advanced", "Advanced keyboard settings", "ms-settings:keyboard-advanced"),
+        new("devicestyping-hwkbtextsuggestions", "Hardware keyboard text suggestions", "ms-settings:devicestyping-hwkbtextsuggestions"),
         new("usb", "USB", "ms-settings:usb"),
         new("network-wifi", "Wi-Fi", "ms-settings:network-wifi"),
+        new("network-wifisettings", "Manage known Wi-Fi networks", "ms-settings:network-wifisettings"),
         new("network-ethernet", "Ethernet", "ms-settings:network-ethernet"),
         new("network-vpn", "VPN", "ms-settings:network-vpn"),
         new("network-mobilehotspot", "Mobile hotspot", "ms-settings:network-mobilehotspot"),
         new("network-airplanemode", "Airplane mode", "ms-settings:network-airplanemode"),
         new("network-proxy", "Proxy", "ms-settings:network-proxy"),
+        new("network-advancedsettings", "Advanced network settings", "ms-settings:network-advancedsettings"),
+        new("network-cellular", "Cellular and SIM settings", "ms-settings:network-cellular"),
+        new("network-dialup", "Dial-up connections", "ms-settings:network-dialup"),
         new("personalization-background", "Background", "ms-settings:personalization-background"),
         new("colors", "Colours", "ms-settings:colors"),
         new("lockscreen", "Lock screen", "ms-settings:lockscreen"),
         new("fonts", "Fonts", "ms-settings:fonts"),
         new("taskbar", "Taskbar", "ms-settings:taskbar"),
+        new("personalization-start", "Start menu settings", "ms-settings:personalization-start"),
+        new("personalization-start-places", "Start menu folders", "ms-settings:personalization-start-places"),
+        new("personalization-lighting", "Dynamic lighting", "ms-settings:personalization-lighting"),
+        new("personalization-textinput", "Text input appearance", "ms-settings:personalization-textinput"),
+        new("personalization-touchkeyboard", "Touch keyboard appearance", "ms-settings:personalization-touchkeyboard"),
+        new("themes", "Windows themes", "ms-settings:themes"),
         new("appsfeatures", "Installed apps", "ms-settings:appsfeatures"),
         new("defaultapps", "Default apps", "ms-settings:defaultapps"),
+        new("appsforwebsites", "Apps for websites", "ms-settings:appsforwebsites"),
+        new("videoplayback", "Video playback", "ms-settings:videoplayback"),
         new("startupapps", "Startup apps", "ms-settings:startupapps"),
         new("optionalfeatures", "Optional features", "ms-settings:optionalfeatures"),
         new("yourinfo", "Your info", "ms-settings:yourinfo"),
         new("signinoptions", "Sign-in options", "ms-settings:signinoptions"),
         new("emailandaccounts", "Email and accounts", "ms-settings:emailandaccounts"),
         new("sync", "Windows backup and sync", "ms-settings:sync"),
+        new("workplace", "Access work or school", "ms-settings:workplace"),
+        new("otherusers", "Other users", "ms-settings:otherusers"),
+        new("assignedaccess", "Set up a kiosk", "ms-settings:assignedaccess"),
+        new("family-group", "Family group", "ms-settings:family-group"),
         new("dateandtime", "Date and time", "ms-settings:dateandtime"),
         new("regionlanguage", "Language and region", "ms-settings:regionlanguage"),
+        new("regionformatting", "Regional format", "ms-settings:regionformatting"),
+        new("speech", "Speech settings", "ms-settings:speech"),
         new("gaming-gamemode", "Game Mode", "ms-settings:gaming-gamemode"),
-        new("easeofaccess", "Accessibility", "ms-settings:easeofaccess"),
-        new("easeofaccess-magnifier", "Magnifier", "ms-settings:easeofaccess-magnifier"),
-        new("easeofaccess-audio", "Accessibility audio", "ms-settings:easeofaccess-audio"),
-        new("easeofaccess-closedcaptioning", "Captions", "ms-settings:easeofaccess-closedcaptioning"),
-        new("easeofaccess-colorfilter", "Colour filters", "ms-settings:easeofaccess-colorfilter"),
-        new("easeofaccess-eyecontrol", "Eye control", "ms-settings:easeofaccess-eyecontrol"),
-        new("easeofaccess-hearingaids", "Hearing devices", "ms-settings:easeofaccess-hearingaids"),
-        new("easeofaccess-highcontrast", "Contrast themes", "ms-settings:easeofaccess-highcontrast"),
-        new("easeofaccess-keyboard", "Accessibility keyboard", "ms-settings:easeofaccess-keyboard"),
-        new("easeofaccess-mouse", "Accessibility mouse", "ms-settings:easeofaccess-mouse"),
-        new("easeofaccess-mousepointer", "Mouse pointer and touch", "ms-settings:easeofaccess-mousepointer"),
-        new("easeofaccess-narrator", "Narrator", "ms-settings:easeofaccess-narrator"),
-        new("easeofaccess-speechrecognition", "Accessibility speech", "ms-settings:easeofaccess-speechrecognition"),
-        new("easeofaccess-cursor", "Text cursor", "ms-settings:easeofaccess-cursor"),
-        new("easeofaccess-visualeffects", "Visual effects", "ms-settings:easeofaccess-visualeffects"),
+        new("gaming-gamebar", "Game Bar settings", "ms-settings:gaming-gamebar"),
+        new("gaming-gamedvr", "Game capture and recording settings", "ms-settings:gaming-gamedvr"),
+        new("easeofaccess", "Accessibility settings", "ms-settings:easeofaccess"),
+        new("easeofaccess-magnifier", "Magnifier settings", "ms-settings:easeofaccess-magnifier"),
+        new("easeofaccess-audio", "Accessibility audio settings", "ms-settings:easeofaccess-audio"),
+        new("easeofaccess-closedcaptioning", "Captions settings", "ms-settings:easeofaccess-closedcaptioning"),
+        new("easeofaccess-colorfilter", "Colour filters settings", "ms-settings:easeofaccess-colorfilter"),
+        new("easeofaccess-eyecontrol", "Eye control settings", "ms-settings:easeofaccess-eyecontrol"),
+        new("easeofaccess-hearingaids", "Hearing devices settings", "ms-settings:easeofaccess-hearingaids"),
+        new("easeofaccess-highcontrast", "Contrast themes settings", "ms-settings:easeofaccess-highcontrast"),
+        new("easeofaccess-keyboard", "Accessibility keyboard settings", "ms-settings:easeofaccess-keyboard"),
+        new("easeofaccess-mouse", "Accessibility mouse settings", "ms-settings:easeofaccess-mouse"),
+        new("easeofaccess-mousepointer", "Mouse pointer and touch settings", "ms-settings:easeofaccess-mousepointer"),
+        new("easeofaccess-narrator", "Narrator settings", "ms-settings:easeofaccess-narrator"),
+        new("easeofaccess-speechrecognition", "Accessibility speech settings", "ms-settings:easeofaccess-speechrecognition"),
+        new("easeofaccess-cursor", "Text cursor settings", "ms-settings:easeofaccess-cursor"),
+        new("easeofaccess-visualeffects", "Visual effects settings", "ms-settings:easeofaccess-visualeffects"),
         new("privacy-location", "Location privacy", "ms-settings:privacy-location"),
         new("privacy-webcam", "Camera privacy", "ms-settings:privacy-webcam"),
         new("privacy-microphone", "Microphone privacy", "ms-settings:privacy-microphone"),
@@ -148,11 +222,58 @@ public static class SystemControls
         new("privacy-feedback", "Diagnostics and feedback", "ms-settings:privacy-feedback"),
         new("privacy-broadfilesystemaccess", "File system privacy", "ms-settings:privacy-broadfilesystemaccess"),
         new("privacy-voiceactivation", "Voice activation privacy", "ms-settings:privacy-voiceactivation"),
+        new("privacy-accountinfo", "Account info privacy", "ms-settings:privacy-accountinfo"),
+        new("privacy-appdiagnostics", "App diagnostics privacy", "ms-settings:privacy-appdiagnostics"),
+        new("privacy-automaticfiledownloads", "Automatic file downloads privacy", "ms-settings:privacy-automaticfiledownloads"),
+        new("privacy-calendar", "Calendar privacy", "ms-settings:privacy-calendar"),
+        new("privacy-callhistory", "Call history privacy", "ms-settings:privacy-callhistory"),
+        new("privacy-contacts", "Contacts privacy", "ms-settings:privacy-contacts"),
+        new("privacy-documents", "Documents folder privacy", "ms-settings:privacy-documents"),
+        new("privacy-downloadsfolder", "Downloads folder privacy", "ms-settings:privacy-downloadsfolder"),
+        new("privacy-email", "Email privacy", "ms-settings:privacy-email"),
+        new("privacy-eyetracker", "Eye tracker privacy", "ms-settings:privacy-eyetracker"),
+        new("privacy-graphicscaptureprogrammatic", "App screenshot privacy", "ms-settings:privacy-graphicscaptureprogrammatic"),
+        new("privacy-graphicscapturewithoutborder", "Screenshot border privacy", "ms-settings:privacy-graphicscapturewithoutborder"),
+        new("privacy-speechtyping", "Inking and typing personalisation", "ms-settings:privacy-speechtyping"),
+        new("privacy-messaging", "Messaging privacy", "ms-settings:privacy-messaging"),
+        new("privacy-motion", "Motion sensor privacy", "ms-settings:privacy-motion"),
+        new("privacy-musiclibrary", "Music library privacy", "ms-settings:privacy-musiclibrary"),
+        new("privacy-notifications", "Notification access privacy", "ms-settings:privacy-notifications"),
+        new("privacy-customdevices", "Other devices privacy", "ms-settings:privacy-customdevices"),
+        new("privacy-phonecalls", "Phone call privacy", "ms-settings:privacy-phonecalls"),
+        new("privacy-pictures", "Pictures folder privacy", "ms-settings:privacy-pictures"),
+        new("privacy-radios", "Wireless radio privacy", "ms-settings:privacy-radios"),
+        new("privacy-speech", "Online speech recognition privacy", "ms-settings:privacy-speech"),
+        new("privacy-tasks", "Tasks privacy", "ms-settings:privacy-tasks"),
+        new("privacy-videos", "Videos folder privacy", "ms-settings:privacy-videos"),
         new("findmydevice", "Find my device", "ms-settings:findmydevice"),
+        new("search-permissions", "Windows Search permissions", "ms-settings:search-permissions"),
+        new("search-moredetails", "Windows Search indexing details", "ms-settings:search-moredetails"),
+        new("activation", "Windows activation", "ms-settings:activation"),
+        new("developers", "Developer settings", "ms-settings:developers"),
         new("windowsupdate", "Windows Update", "ms-settings:windowsupdate"),
         new("windowsupdate-options", "Windows Update advanced options", "ms-settings:windowsupdate-options"),
         new("windowsupdate-history", "Windows Update history", "ms-settings:windowsupdate-history"),
+        new("windowsupdate-activehours", "Windows Update active hours", "ms-settings:windowsupdate-activehours"),
+        new("windowsupdate-optionalupdates", "Windows Update optional updates", "ms-settings:windowsupdate-optionalupdates"),
+        new("windowsupdate-restartoptions", "Windows Update restart options", "ms-settings:windowsupdate-restartoptions"),
+        new("delivery-optimization", "Delivery Optimization", "ms-settings:delivery-optimization"),
+        new("delivery-optimization-activity", "Delivery Optimization activity", "ms-settings:delivery-optimization-activity"),
+        new("delivery-optimization-advanced", "Delivery Optimization advanced options", "ms-settings:delivery-optimization-advanced"),
         new("troubleshoot", "Troubleshoot", "ms-settings:troubleshoot"),
+        new("sound-output", "Sound output and volume mixer", "key:sound-output"),
+        new("clock-flyout", "Show Windows date and time", "key:clock-flyout"),
+        new("quick-assist", "Open Quick Assist", "key:quick-assist"),
+        new("jump-list-1", "Jump list for pinned taskbar app 1", "key:jump-list-1"),
+        new("jump-list-2", "Jump list for pinned taskbar app 2", "key:jump-list-2"),
+        new("jump-list-3", "Jump list for pinned taskbar app 3", "key:jump-list-3"),
+        new("jump-list-4", "Jump list for pinned taskbar app 4", "key:jump-list-4"),
+        new("jump-list-5", "Jump list for pinned taskbar app 5", "key:jump-list-5"),
+        new("jump-list-6", "Jump list for pinned taskbar app 6", "key:jump-list-6"),
+        new("jump-list-7", "Jump list for pinned taskbar app 7", "key:jump-list-7"),
+        new("jump-list-8", "Jump list for pinned taskbar app 8", "key:jump-list-8"),
+        new("jump-list-9", "Jump list for pinned taskbar app 9", "key:jump-list-9"),
+        new("jump-list-10", "Jump list for pinned taskbar app 10", "key:jump-list-10"),
         new("power-menu", "Power user menu", PowerMenu),
         new("screenshot", "Capture with Snipping Tool", "ms-screenclip:"),
         new("volume-up", "Volume up", "key:volume-up"),
@@ -168,16 +289,42 @@ public static class SystemControls
         new("shut-down", "Shut down options", PowerMenu),
     ]);
 
+    /// <summary>Returns the shortcut displayed for a registered Windows action.</summary>
+    /// <param name="id">The exact command identifier.</param>
+    /// <returns>The keyboard equivalent, or null if none is registered.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public static string? Shortcut(string id) => ById.GetValueOrDefault(id).Label;
+
+    /// <summary>Matches a trimmed access filter against metadata or a displayed or compact chord.</summary>
+    /// <param name="control">The catalogue action.</param>
+    /// <param name="query">The search text, such as Win+Space.</param>
+    /// <returns>Whether to show the action.</returns>
+    public static bool Matches(SystemControl control, string query)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(query);
+        if (control.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || control.Id.Contains(query, StringComparison.OrdinalIgnoreCase)
+            || control.Target.Contains(query, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return control.Target.StartsWith("key:", StringComparison.Ordinal)
+            && ById.GetValueOrDefault(control.Id).Label is { } chord
+            && MatchesChord(chord, query);
+    }
+
     /// <summary>Determines whether a command needs the native desktop revealed before execution.</summary>
     /// <param name="control">The command to inspect.</param>
     /// <returns>Whether the command requires Windows shell surfaces.</returns>
     public static bool RequiresNativeDesktop(SystemControl control)
     {
         ArgumentNullException.ThrowIfNull(control);
-        return WindowsControlLauncher.UsesWindowsKey(control.Target);
+        return control.Target.StartsWith("key:", StringComparison.Ordinal) && WindowsControlLauncher.UsesWindowsKey(control.Target);
     }
 
-    /// <summary>Finds controls whose title, identifier or target contains the query.</summary>
+    /// <summary>Finds controls whose title, identifier, target or shortcut contains the query.</summary>
     /// <param name="query">The optional search text.</param>
     /// <returns>The matching catalogue controls.</returns>
     public static IReadOnlyList<SystemControl> Search(string? query)
@@ -191,9 +338,7 @@ public static class SystemControls
         var results = new List<SystemControl>();
         foreach (var item in Items)
         {
-            if (item.Title.Contains(text, StringComparison.OrdinalIgnoreCase)
-                || item.Id.Contains(text, StringComparison.OrdinalIgnoreCase)
-                || item.Target.Contains(text, StringComparison.OrdinalIgnoreCase))
+            if (Matches(item, text))
             {
                 results.Add(item);
             }
@@ -216,17 +361,72 @@ public static class SystemControls
     {
         ArgumentNullException.ThrowIfNull(launcher);
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        foreach (var item in Items)
+        if (!ById.TryGetValue(id, out var entry))
         {
-            if (!string.Equals(item.Id, id, StringComparison.Ordinal))
-            {
-                continue;
-            }
-
-            launcher.Execute(item);
-            return;
+            throw new ArgumentException("Unknown control identifier.", nameof(id));
         }
 
-        throw new ArgumentException("Unknown control identifier.", nameof(id));
+        launcher.Execute(entry.Control);
+    }
+
+    /// <summary>Checks every field before a caller-supplied action reaches Windows.</summary>
+    /// <param name="control">The candidate command.</param>
+    /// <returns>Whether it matches the trusted catalogue entry.</returns>
+    internal static bool IsRegistered(SystemControl control) => ById.GetValueOrDefault(control.Id).Control == control;
+
+    /// <summary>Looks up whole key names, or a chord fragment with arbitrary spacing around separators.</summary>
+    /// <param name="chord">Registered shortcut as displayed.</param>
+    /// <param name="query">Trimmed search text.</param>
+    /// <returns>Whether the requested key or sequence is present.</returns>
+    private static bool MatchesChord(ReadOnlySpan<char> chord, ReadOnlySpan<char> query)
+    {
+        var split = query.IndexOf('+');
+        if (split < 0)
+        {
+            foreach (var range in chord.Split('+'))
+            {
+                if (chord[range].Trim().Equals(query, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        // Anchor the fragment on each real separator. No buffer depends on pasted input.
+        while (chord.IndexOf('+') is >= 0 and var separator)
+        {
+            if (chord[..separator].TrimEnd().EndsWith(query[..split].TrimEnd(), StringComparison.OrdinalIgnoreCase)
+                && MatchesTail(chord[(separator + 1)..], query[(split + 1)..]))
+            {
+                return true;
+            }
+
+            chord = chord[(separator + 1)..];
+        }
+
+        return false;
+    }
+
+    /// <summary>Matches complete intervening keys and allows the user to finish typing the last key.</summary>
+    /// <param name="chord">The remaining registered keys.</param>
+    /// <param name="query">The remaining search fragment.</param>
+    /// <returns>Whether all subsequent keys match in order.</returns>
+    private static bool MatchesTail(ReadOnlySpan<char> chord, ReadOnlySpan<char> query)
+    {
+        while (query.IndexOf('+') is >= 0 and var split)
+        {
+            var separator = chord.IndexOf('+');
+            if (separator < 0 || !chord[..separator].Trim().Equals(query[..split].Trim(), StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+
+            chord = chord[(separator + 1)..];
+            query = query[(split + 1)..];
+        }
+
+        return chord.TrimStart().StartsWith(query.TrimStart(), StringComparison.OrdinalIgnoreCase);
     }
 }

@@ -1,4 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup><TargetFramework>net11.0-windows</TargetFramework></PropertyGroup>
-  <ItemGroup><PackageReference Include="ReactiveDB" /></ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="ReactiveDB" Condition="'$(VeyloraRxReactiveDBProject)' == ''" />
+    <ProjectReference Include="$(VeyloraRxReactiveDBProject)" Condition="'$(VeyloraRxReactiveDBProject)' != ''" />
+  </ItemGroup>
 </Project>

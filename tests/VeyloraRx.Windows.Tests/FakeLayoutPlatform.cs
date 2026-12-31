@@ -20,6 +20,9 @@ internal sealed class FakeLayoutPlatform : IWindowLayoutPlatform
     /// <summary>Gets whether disposal occurred.</summary>
     internal bool Disposed { get; private set; }
 
+    /// <summary>Gets or sets a simulated nested window notification.</summary>
+    internal Action<nint>? DuringApply { get; set; }
+
     /// <summary>Gets requested placements.</summary>
     internal List<LayoutRectangle> Applied { get; } = [];
 
@@ -44,6 +47,7 @@ internal sealed class FakeLayoutPlatform : IWindowLayoutPlatform
     public bool Apply(in LayoutTarget target, in LayoutRectangle rectangle, LayoutWorkspace workspace)
     {
         Applied.Add(rectangle);
+        DuringApply?.Invoke((nint)target.Window.Handle);
         return target.Window.Handle != FailedHandle;
     }
 

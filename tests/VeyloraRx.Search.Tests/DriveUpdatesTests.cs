@@ -37,6 +37,26 @@ public sealed class DriveUpdatesTests
     /// <summary>Excluded fixture cache directory.</summary>
     private const string CacheName = "cache";
 
+    /// <summary>Unblocks startup and releases existing watches if a later provider faults.</summary>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    public async Task WatchStartupFailure()
+    {
+        var first = Path.GetFullPath(Needle);
+        using var watch = new DriveUpdatesFakeWatch();
+        using var updates = new DriveUpdates(
+            [first, NestedName],
+            CacheName,
+            static () => { },
+            static () => { },
+            (path, _, _, _) => path == first ? watch : throw new FormatException(),
+            File.GetAttributes,
+            (TimeoutSeconds, TimeoutSeconds));
+        await Assert.That(() => updates.Ready.WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds))).Throws<FormatException>();
+        await Assert.That(() => updates.Completion).Throws<FormatException>();
+        await Assert.That(watch.Disposed).IsTrue();
+    }
+
     /// <summary>Ensures a removed subtree and duplicates cannot hide subsequent matches on one page.</summary>
     /// <returns>Assertion completion.</returns>
     [Test]
@@ -268,7 +288,7 @@ public sealed class DriveUpdatesTests
         await File.WriteAllTextAsync(Path.Combine(directory.FullName, NeedleFile), string.Empty);
         fixture.Watch.Changed(directory.FullName);
         await fixture.ChangedAsync();
-        await fixture.ChangedAsync();
+        await updates.Completion.WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds));
         await Assert.That(updates.Partial).IsTrue();
         await Assert.That(fixture.Overflows).IsEqualTo(1);
     }
@@ -471,7 +491,69 @@ public sealed class DriveUpdatesTests
         await Assert.That(updates.Contains(Path.Combine(fixture.Root.FullName, "Unknown.txt"))).IsTrue();
         await Assert.That(fixture.Overflows).IsEqualTo(1);
         fixture.Watch.Failed();
+        await updates.Completion.WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds));
+        await Assert.That(fixture.Overflows).IsEqualTo(1);
+    }
+
+    /// <summary>Repairs once during a blocked metadata call and immediately withdraws visible names.</summary>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    public async Task OverflowDuringBlockedMetadata()
+    {
+        const int Events = 32_768;
+        using var fixture = new DriveUpdatesFixture();
+        using var resume = new ManualResetEventSlim();
+        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = Path.Combine(fixture.Root.FullName, NeedleFile);
+        var second = Path.Combine(fixture.Root.FullName, Racing);
+        var checks = 0;
+        fixture.Attributes = path =>
+        {
+            if (path != first && path != fixture.Root.FullName)
+            {
+                _ = Interlocked.Increment(ref checks);
+                _ = blocked.TrySetResult();
+                _ = resume.Wait(TimeSpan.FromSeconds(TimeoutSeconds));
+            }
+
+            return FileAttributes.Normal;
+        };
+
+        var updates = await fixture.StartAsync();
+        fixture.Watch.Changed(first);
         await fixture.ChangedAsync();
+        List<string> matches = [];
+        updates.Find(Needle, matches, 1);
+        await Assert.That(matches.Count).IsEqualTo(1);
+        matches.Clear();
+        try
+        {
+            fixture.Watch.Changed(second);
+            fixture.Watch.Changed(Path.Combine(fixture.Root.FullName, NestedName));
+            await blocked.Task.WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds));
+            fixture.Watch.Failed();
+            DrivePage.Create([first]).Search(Needle, matches, 1, null, updates);
+            updates.Find(Needle, matches, 1);
+            await Assert.That(matches.Count).IsEqualTo(0);
+            for (var index = 0; index < Events; index++)
+            {
+                fixture.Watch.Renamed(first, second);
+                fixture.Watch.Failed();
+            }
+
+            await fixture.ChangedAsync();
+            await Assert.That(fixture.Overflows).IsEqualTo(1);
+            await Assert.That(updates.Completion.IsCompleted).IsFalse();
+        }
+        finally
+        {
+            resume.Set();
+        }
+
+        await updates.Completion.WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds));
+        await Assert.That(checks).IsEqualTo(1);
+        updates.Find(string.Empty, matches, Events);
+        await Assert.That(matches.Count).IsEqualTo(0);
         await Assert.That(fixture.Overflows).IsEqualTo(1);
     }
 

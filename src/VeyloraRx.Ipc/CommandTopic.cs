@@ -76,4 +76,13 @@ public enum CommandTopic
 
     /// <summary>Opens the native VeyloraRx file browser.</summary>
     Files = 33,
+
+    /// <summary>Opens the resource and battery panel.</summary>
+    Performance = 34,
+
+    /// <summary>Opens the plans panel without creating an item.</summary>
+    Plans = 35,
+
+    /// <summary>Opens pinned applications.</summary>
+    Pins = 36,
 }

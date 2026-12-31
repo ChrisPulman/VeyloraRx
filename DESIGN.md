@@ -256,9 +256,10 @@ The `VeyloraRxCtl.exe` client recognizes the topic vocabulary grouped below, inc
 |---|---|
 | Session and discovery | `status diagnose stop quit reveal restore resume keys` |
 | Preferences | `settings theme layout displays` |
-| Interactive panels | `run search apps windows switch controls access layouts clipboard shelf calendar help-panel` |
-| Plans and alerts | `timer todo event notify notifications` |
-| Dock and power | `dock power` |
+| Interactive panels | `run search apps windows switch controls access layouts clipboard shelf calendar help-panel performance files` |
+| Windows destinations | `folder <id>` |
+| Plans and alerts | `plans timer todo event notify notifications` |
+| Dock and power | `dock pins power` |
 
 `access` accepts an optional filter. The command opens a panel and leaves the Windows action to the user. Success confirms that the shell dispatched the request. It cannot establish completion of an operation inside another application. The client bounds each transport attempt to five seconds and reports timeout, access denial and unavailable service separately. It never retries an uncertain write automatically.
 

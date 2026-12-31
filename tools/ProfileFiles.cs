@@ -14,13 +14,31 @@ using VeyloraRx.Search;
 using VeyloraRx.Shelf;
 using VeyloraRx.Tools.Files;
 
-await ProfileFiles.RunAsync();
+if (args is ["--repair-pages"])
+{
+    await ProfileFiles.RepairPagesAsync();
+}
+else if (args is ["--folder-order"])
+{
+    ProfileFiles.FolderOrderChanges();
+}
+else if (args is ["--warm-pages"])
+{
+    ProfileFiles.WarmPages();
+}
+else
+{
+    await ProfileFiles.RunAsync();
+}
 
 namespace VeyloraRx.Tools.Files
 {
     /// <summary>Repeatable Native AOT diagnostics over synthetic and owned temporary files.</summary>
     internal static class ProfileFiles
     {
+        /// <summary>Allocation unit for batch measurements.</summary>
+        private const string BytesPerPass = "B/pass";
+
         /// <summary>Total synthetic filename inventory.</summary>
         private const int EntryCount = 180_000;
 
@@ -63,6 +81,57 @@ namespace VeyloraRx.Tools.Files
         /// <summary>The diagnostic result destination.</summary>
         private static readonly TextWriter Output = Console.Out;
 
+        /// <summary>Measures direction changes against a read-only system directory snapshot.</summary>
+        /// <exception cref="InvalidOperationException">The retained order or filter changed unexpectedly.</exception>
+        internal static void FolderOrderChanges()
+        {
+            var token = CancellationToken.None;
+            var initial = FolderSnapshot.Read(Environment.SystemDirectory, FolderOrder.Name, token);
+            var current = initial;
+            var times = new double[QueryPasses];
+            const int Switches = 32;
+            const double NanosecondsPerSecond = 1_000_000_000;
+            long allocated = 0;
+            for (var pass = -Warmups; pass < times.Length; pass++)
+            {
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                var start = Stopwatch.GetTimestamp();
+                for (var step = 0; step < Switches; step++)
+                {
+                    current = current.Reorder(FolderOrder.Name, !current.Descending, token);
+                }
+
+                var elapsed = (Stopwatch.GetTimestamp() - start) * NanosecondsPerSecond / Stopwatch.Frequency / Switches;
+                var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                if (current.Descending || current.Count != initial.Count || current[0] != initial[0])
+                {
+                    throw new InvalidOperationException("Direction change altered the retained metadata.");
+                }
+
+                if (pass < 0)
+                {
+                    continue;
+                }
+
+                times[pass] = elapsed;
+                allocated += bytes;
+            }
+
+            Log($"Read-only system directory, {initial.Count:N0} entries. Enumeration and initial sort excluded.");
+            Array.Sort(times);
+            Log($"{Switches} direction changes per pass, {times.Length} passes, p50 {times[(int)(times.Length * MedianRank) - 1]:F2} ns/switch, "
+                + $"p95 {times[(int)(times.Length * P95Rank) - 1]:F2} ns/switch, allocated {allocated / times.Length:N0} B/pass.");
+            const string Query = ".dll";
+            var expected = initial.Filter(Query).Length;
+            ProfileFilter(initial, Query, expected);
+            ProfileMatches(initial, Query);
+            var reversed = initial.Reorder(FolderOrder.Name, true, token);
+            ProfileFilter(reversed, Query, expected);
+            ProfileMatches(reversed, Query);
+            ProfileMatches(initial, string.Empty);
+            ProfileMatches(initial, "kernel32.dll");
+        }
+
         /// <summary>Runs isolated file diagnostics and removes its owned workspace.</summary>
         /// <returns>Completion of the diagnostic run.</returns>
         internal static async Task RunAsync()
@@ -87,6 +156,163 @@ namespace VeyloraRx.Tools.Files
             {
                 Directory.Delete(temporary, true);
             }
+        }
+
+        /// <summary>Measures page refresh on an already enumerated corpus without touching the filesystem.</summary>
+        internal static void WarmPages()
+        {
+            const int ScanSize = 2048;
+            const string Root = @"C:\Synthetic";
+            var pages = new DrivePage[(EntryCount + ScanSize - 1) / ScanSize];
+            var inputs = new List<string>[pages.Length];
+            for (var i = 0; i < pages.Length; i++)
+            {
+                var names = new List<string>(ScanSize);
+                var offset = i * ScanSize;
+                for (var j = 0; j < Math.Min(ScanSize, EntryCount - offset); j++)
+                {
+                    names.Add(Path.Combine(Root, $"Folder{j % DirectoryCount:D2}", $"Entry{offset + j:D6}.txt"));
+                }
+
+                inputs[i] = names;
+                pages[i] = DrivePage.Load(DrivePage.Create(names).Data, Root);
+            }
+
+            Log($"{EntryCount} names, {pages.Length} pages, dynamic code {RuntimeFeature.IsDynamicCodeSupported}, Windows {Environment.OSVersion.Version}");
+            MeasureRefresh(inputs, pages, "Repack all", 0);
+            MeasureRefresh(inputs, pages, "Reuse unchanged", pages.Length);
+            inputs[^1][^1] = Path.Combine(Root, "Renamed.txt");
+            MeasureRefresh(inputs, pages, "One rename", pages.Length - 1);
+        }
+
+        /// <summary>Measures comparing a fresh scan against a reopened, unchanged ReactiveDB row.</summary>
+        /// <returns>Completion of the diagnostic. Its unique fixture is retained.</returns>
+        internal static async Task RepairPagesAsync()
+        {
+            var directory = Directory.CreateTempSubdirectory("VeyloraRx-RepairPages-").FullName;
+            var database = Path.Join(directory, "Files.dbrx");
+            var root = Path.Join(directory, "Inventory");
+            var token = CancellationToken.None;
+            var pages = CreatePages(root);
+            Log($"Retained fixture {database}. {EntryCount} names, {pages.Length} pages, dynamic code {RuntimeFeature.IsDynamicCodeSupported}.");
+            await using (var seed = await DriveCache.OpenAsync(database, token).ConfigureAwait(false))
+            {
+                await seed.ReplacePagesAsync(root, pages, token).ConfigureAwait(false);
+            }
+
+            await using var cache = await DriveCache.OpenAsync(database, token).ConfigureAwait(false);
+            await MeasureComparisonAsync(cache, root, pages, true).ConfigureAwait(false);
+            await MeasureComparisonAsync(cache, root, pages, false).ConfigureAwait(false);
+        }
+
+        /// <summary>Compares materializing all search pages against checking the stored buffers.</summary>
+        /// <param name="cache">Open cache containing independent copies.</param>
+        /// <param name="root">Synthetic volume root.</param>
+        /// <param name="pages">Newly scanned pages.</param>
+        /// <param name="load">Whether to reconstruct the old search pages first.</param>
+        /// <returns>Completion of the measured passes.</returns>
+        /// <exception cref="InvalidOperationException">Measurement changed threads.</exception>
+        private static async Task MeasureComparisonAsync(DriveCache cache, string root, DrivePage[] pages, bool load)
+        {
+            var times = new double[CachePasses];
+            long allocated = 0;
+            for (var pass = -CacheWarmups; pass < times.Length; pass++)
+            {
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                var timer = Stopwatch.GetTimestamp();
+                if (load)
+                {
+                    LoadAndCompare(cache, root, pages);
+                }
+                else
+                {
+                    var thread = Environment.CurrentManagedThreadId;
+                    await cache.ReplacePagesAsync(root, pages, CancellationToken.None).ConfigureAwait(false);
+                    if (Environment.CurrentManagedThreadId != thread)
+                    {
+                        throw new InvalidOperationException("Measurement changed threads.");
+                    }
+                }
+
+                var elapsed = Stopwatch.GetElapsedTime(timer).TotalMilliseconds;
+                var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                if (pass < 0)
+                {
+                    continue;
+                }
+
+                times[pass] = elapsed;
+                allocated += bytes;
+            }
+
+            Report(load ? "Load and compare" : "Compare stored buffers", times, allocated, BytesPerPass);
+        }
+
+        /// <summary>Builds search pages before comparing buffers.</summary>
+        /// <param name="cache">Reopened cache.</param>
+        /// <param name="root">Volume key.</param>
+        /// <param name="pages">Fresh inventory.</param>
+        /// <exception cref="InvalidOperationException">The inventories differ.</exception>
+        private static void LoadAndCompare(DriveCache cache, string root, DrivePage[] pages)
+        {
+            var index = 0;
+            foreach (var data in cache.ReadPages(root))
+            {
+                if (!DrivePage.Load(data, root).Data.AsSpan().SequenceEqual(pages[index].Data))
+                {
+                    throw new InvalidOperationException("Page content changed.");
+                }
+
+                index++;
+            }
+
+            if (index != pages.Length)
+            {
+                throw new InvalidOperationException("Page count changed.");
+            }
+        }
+
+        /// <summary>Checks reference reuse while measuring the packing step only.</summary>
+        /// <param name="inputs">Fresh ordered file lists.</param>
+        /// <param name="pages">Validated cache pages.</param>
+        /// <param name="label">Scenario description.</param>
+        /// <param name="expected">Number of unchanged page instances expected per scan.</param>
+        /// <exception cref="InvalidOperationException">A page was unexpectedly retained or rebuilt.</exception>
+        private static void MeasureRefresh(List<string>[] inputs, DrivePage[] pages, string label, int expected)
+        {
+            var times = new double[FolderPasses];
+            long allocated = 0;
+            for (var pass = -CacheWarmups; pass < times.Length; pass++)
+            {
+                var reused = 0;
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                var timer = Stopwatch.GetTimestamp();
+                for (var i = 0; i < pages.Length; i++)
+                {
+                    var next = expected == 0 ? DrivePage.Create(inputs[i]) : pages[i].Refresh(inputs[i]);
+                    if (ReferenceEquals(next, pages[i]))
+                    {
+                        reused++;
+                    }
+                }
+
+                var elapsed = Stopwatch.GetElapsedTime(timer).TotalMilliseconds;
+                var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                if (reused != expected)
+                {
+                    throw new InvalidOperationException("Unexpected page reuse count.");
+                }
+
+                if (pass < 0)
+                {
+                    continue;
+                }
+
+                times[pass] = elapsed;
+                allocated += bytes;
+            }
+
+            Report(label, times, allocated, BytesPerPass);
         }
 
         /// <summary>Measures packed storage and filename queries.</summary>
@@ -245,7 +471,7 @@ namespace VeyloraRx.Tools.Files
                     GC.KeepAlive(snapshot);
                 }
 
-                Report($"FolderSnapshot.Read enumeration + {order} sort", times, allocated, "B/pass");
+                Report($"FolderSnapshot.Read enumeration + {order} sort", times, allocated, BytesPerPass);
             }
 
             var filterSnapshot = FolderSnapshot.Read(folder, FolderOrder.Name, CancellationToken.None);
@@ -303,6 +529,47 @@ namespace VeyloraRx.Tools.Files
             }
 
             Report($"DrivePage.Search {label} ({expected} matches)", times, allocated, "B/query; reusable result list, returned path strings included");
+        }
+
+        /// <summary>Checks every projected row against the array API outside the timed section.</summary>
+        /// <param name="snapshot">Sorted metadata.</param>
+        /// <param name="query">Filename substring.</param>
+        /// <exception cref="InvalidOperationException">The compact view returned different entries.</exception>
+        private static void ProfileMatches(FolderSnapshot snapshot, string query)
+        {
+            var expected = snapshot.Filter(query);
+            var times = new double[QueryPasses];
+            long allocated = 0;
+            for (var pass = -Warmups; pass < QueryPasses; pass++)
+            {
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                var start = Stopwatch.GetTimestamp();
+                var matches = snapshot.Match(query, CancellationToken.None);
+                var elapsed = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+                var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                if (matches.Count != expected.Length)
+                {
+                    throw new InvalidOperationException("Compact filter count changed.");
+                }
+
+                for (var index = 0; index < expected.Length; index++)
+                {
+                    if (matches[index] != expected[index])
+                    {
+                        throw new InvalidOperationException("Compact filter order changed.");
+                    }
+                }
+
+                if (pass < 0)
+                {
+                    continue;
+                }
+
+                times[pass] = elapsed;
+                allocated += bytes;
+            }
+
+            Report($"FolderSnapshot.Match '{query}' ({expected.Length} hits, descending={snapshot.Descending})", times, allocated, "B/query");
         }
 
         /// <summary>Measures filtering an existing metadata snapshot.</summary>

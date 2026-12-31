@@ -8,13 +8,16 @@ namespace VeyloraRx;
 internal sealed class ExplorerTabs
 {
     /// <summary>Maximum number of open tabs.</summary>
-    private const int TabLimit = 8;
+    internal const int TabLimit = 8;
 
     /// <summary>Maximum number of locations retained per tab.</summary>
     private const int HistoryLimit = 32;
 
     /// <summary>The open histories.</summary>
     private readonly List<History> _tabs = [new()];
+
+    /// <summary>Recently closed histories in closing order, local to this window.</summary>
+    private readonly List<(int Index, History Tab)> _closed = [];
 
     /// <summary>Gets the current location.</summary>
     internal string Path => _tabs[Selected].Path;
@@ -96,6 +99,28 @@ internal sealed class ExplorerTabs
         return true;
     }
 
+    /// <summary>Adds all selected folders in display order and activates the first without visiting intermediate locations.</summary>
+    /// <param name="folders">Verified directory paths from one file list.</param>
+    /// <returns>False if the entire selection cannot fit.</returns>
+    internal bool AddFolders(ReadOnlySpan<string> folders)
+    {
+        if (folders.Length > TabLimit - Count)
+        {
+            return false;
+        }
+
+        var first = Count;
+        foreach (var folder in folders)
+        {
+            var history = new History();
+            history.Paths[0] = folder;
+            _tabs.Add(history);
+        }
+
+        _ = Select(first);
+        return true;
+    }
+
     /// <summary>Closes the selected tab and selects an adjacent tab.</summary>
     /// <returns>Whether a tab was closed.</returns>
     internal bool Close()
@@ -105,12 +130,35 @@ internal sealed class ExplorerTabs
             return false;
         }
 
+        if (_closed.Count == TabLimit - 1)
+        {
+            _closed.RemoveAt(0);
+        }
+
+        _closed.Add((Selected, _tabs[Selected]));
         _tabs.RemoveAt(Selected);
         if (Selected == _tabs.Count)
         {
             Selected--;
         }
 
+        return true;
+    }
+
+    /// <summary>Reinserts the last closed history with its navigation cursor intact.</summary>
+    /// <returns>Whether a history could be restored.</returns>
+    internal bool Reopen()
+    {
+        if (_closed.Count == 0 || Count == TabLimit)
+        {
+            return false;
+        }
+
+        // Later closes are undone first, so the original slot is always available.
+        var (index, tab) = _closed[^1];
+        _tabs.Insert(index, tab);
+        _closed.RemoveAt(_closed.Count - 1);
+        Selected = index;
         return true;
     }
 

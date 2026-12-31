@@ -23,12 +23,13 @@ internal sealed partial class Desktop
     /// <param name="reason">The Windows session event.</param>
     private void SessionChanged(nuint reason)
     {
+        CancelFileMenu();
         _consumed = 0;
         _removal = null;
         _sessions!.HandleSessionChange(reason);
         _icons.Clear();
         _directory = string.Empty;
-        _transfer = string.Empty;
+        _transfer = [];
         _fileSelection = default;
         State.Close();
         _model.ApplicationFilter = null;
@@ -47,7 +48,7 @@ internal sealed partial class Desktop
     {
         if (State.Page == ShellPage.Files && _fileMode.Length != 0)
         {
-            Navigate(_directory);
+            Navigate(_directory, restoreSelection: true);
             return;
         }
 

@@ -26,7 +26,7 @@ public sealed class ClientTests
     {
         const int UsageError = 2;
         await using var buffer = new StringWriter(CultureInfo.InvariantCulture);
-        foreach (var topic in new[] { "layouts", "clipboard", "shelf", "calendar", "help-panel", "access" })
+        foreach (var topic in new[] { "layouts", "clipboard", "shelf", "calendar", "help-panel", "access", "performance", "plans", "pins" })
         {
             await Assert.That(await Client.ExecuteAsync([topic], buffer, static (r, _) => new(new VeyloraRx.Ipc.IpcResponse(r.RequestId, "ok", Result: r.Command)))).IsEqualTo(0);
         }
@@ -37,7 +37,7 @@ public sealed class ClientTests
             return new(new VeyloraRx.Ipc.IpcResponse(r.RequestId, "ok", Result: string.Join(' ', r.Arguments)));
         })).IsEqualTo(0);
         await Assert.That(buffer.ToString()).Contains("find button");
-        foreach (var topic in new[] { "help", "--help", "-h", VersionTopic, "--version", StatusTopic, "stop", "windows", "layouts", "clipboard", "theme" })
+        foreach (var topic in new[] { "help", "--help", "-h", VersionTopic, "--version", StatusTopic, "stop", "windows", "layouts", "clipboard", "theme", "performance", "plans", "pins" })
         {
             await Assert.That(await Client.ExecuteAsync([topic, "one", "two"], buffer, static (_, _) => throw new InvalidOperationException())).IsEqualTo(UsageError);
         }

@@ -168,13 +168,15 @@ public sealed partial class DesktopTests
             colors.Result(in item, row, true);
         }
 
+        const string Caption = "Fixture action";
         const uint FirstSurfaceButton = 100;
-        const uint LastSurfaceButton = 107;
-        for (var id = FirstSurfaceButton; id <= LastSurfaceButton; id++)
+        for (var id = FirstSurfaceButton; id <= Desktop.InvertButton; id++)
         {
             var button = item with { Id = id };
-            colors.Button(in button, "Fixture action", false);
-            colors.Button(in button, "Fixture action", true);
+            colors.Button(in button, Caption, false);
+            colors.Button(in button, Caption, true);
+            var compact = button with { Bounds = new() { Right = metrics.Row, Bottom = metrics.Row } };
+            colors.Button(in compact, Caption, false);
         }
 
         foreach (var operation in new[] { "Grid", "Columns", "Rows", "Undo" })
@@ -211,9 +213,11 @@ public sealed partial class DesktopTests
 
     /// <summary>Transfers one independently allocated DROPFILES payload to the private host.</summary>
     /// <param name="bar">The private host.</param>
-    /// <param name="paths">Fixture paths. No target is opened.</param>
+    /// <param name="paths">Fixture paths transferred to the private receiver.</param>
+    /// <param name="point">Packed client coordinates.</param>
+    /// <param name="nonClient">Whether the drop is outside the client area.</param>
     /// <exception cref="Win32Exception">The test-owned payload could not be allocated.</exception>
-    private static void SendDrop(nint bar, string[] paths)
+    private static void SendDrop(nint bar, string[] paths, long point = 0, bool nonClient = false)
     {
         const int HeaderSize = 20;
         const int WideOffset = 16;
@@ -233,7 +237,10 @@ public sealed partial class DesktopTests
             throw new Win32Exception(Marshal.GetLastWin32Error());
         }
 
+        const int OutsideOffset = 12;
         Marshal.WriteInt32(pointer, HeaderSize);
+        Marshal.WriteInt64(pointer, sizeof(int), point);
+        Marshal.WriteInt32(pointer, OutsideOffset, nonClient ? 1 : 0);
         Marshal.WriteInt32(pointer, WideOffset, 1);
         Marshal.Copy(bytes, 0, pointer + HeaderSize, bytes.Length);
         _ = NativeMethods.GlobalUnlock(memory);

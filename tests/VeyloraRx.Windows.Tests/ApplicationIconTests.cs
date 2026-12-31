@@ -36,6 +36,17 @@ public sealed partial class ApplicationIconTests
         await Assert.That(ApplicationIconApi.FolderOrFallback(CopiedHandle, LargePixels)).IsEqualTo((nint)CopiedHandle);
     }
 
+    /// <summary>Retains registered application icons and falls back to an owned document icon if no association is available.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task MissingTypeIcon()
+    {
+        var api = new ApplicationIconApi();
+        using var icon = new ApplicationIcon(ApplicationIconApi.FileOrFallback(0, SmallPixels), api.Release);
+        await Assert.That(icon.IsInvalid).IsFalse();
+        await Assert.That(ApplicationIconApi.FileOrFallback(CopiedHandle, LargePixels)).IsEqualTo((nint)CopiedHandle);
+    }
+
     /// <summary>Checks a dotted folder and an extensionless file on the native path.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]

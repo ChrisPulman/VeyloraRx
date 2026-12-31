@@ -18,7 +18,7 @@ public sealed partial class DesktopTests
     public async Task ArrangeOnlyLauncherMonitor()
     {
         var trace = await SessionTrace(ArrangeSelectedDisplay);
-        await Assert.That(trace).IsEqualTo("Notifications|True|True|True|True|True|True|3|3|True");
+        await Assert.That(trace).IsEqualTo("Notifications|True|True|True|True|True|True|3|3|True|True");
     }
 
     /// <summary>Captures window commands and never changes a desktop outside this test.</summary>
@@ -33,6 +33,7 @@ public sealed partial class DesktopTests
         using (var isolated = new Desktop(model, recovery))
         {
             isolated.Prepare(true);
+            isolated.ForgetPlacement(1);
             InvokeIsolatedRow(isolated, model, undo);
             trace.Add(model.State.Page.ToString());
         }
@@ -54,6 +55,9 @@ public sealed partial class DesktopTests
         trace.Add(windows.Applied.ToString(CultureInfo.InvariantCulture));
         trace.Add(windows.Restored.ToString(CultureInfo.InvariantCulture));
         trace.Add((windows.Owner == host.Panel).ToString());
+        _ = layouts.Arrange(WindowLayoutKind.Grid);
+        host.ForgetPlacement(1);
+        trace.Add((layouts.Undo() == 0).ToString());
         return trace;
     }
 

@@ -29,13 +29,17 @@ internal sealed partial class Desktop
             return;
         }
 
+        if (!DriveWorker.IsCompleted)
+        {
+            ResetDriveSearch(Drives!);
+        }
+
         RefreshLocations();
         foreach (var explorer in _explorers.Values)
         {
             explorer.RefreshIndex(true);
         }
 
-        RequestDrives();
         _feed?.Invalidate();
     }
 
@@ -48,6 +52,52 @@ internal sealed partial class Desktop
         }
     }
 
+    /// <summary>Switches cache policy only after the setting has been accepted.</summary>
+    private void ApplyCachePreference()
+    {
+        if (Drives is not { } catalog || catalog.Persistent == _model.Settings.PersistDriveCache)
+        {
+            return;
+        }
+
+        catalog.Persistent = _model.Settings.PersistDriveCache;
+        if (!DriveWorker.IsCompleted)
+        {
+            ResetDriveSearch(catalog);
+        }
+    }
+
+    /// <summary>Starts a repair even before the first drive query.</summary>
+    private void RebuildDriveCache()
+    {
+        if (Drives is null)
+        {
+            _model.AddAlert("Drive search is unavailable in this session.");
+            Open(ShellPage.Notifications);
+            return;
+        }
+
+        ResetDriveSearch(Drives);
+        StartDrives();
+        Open(ShellPage.Search);
+        SetText("/");
+    }
+
+    /// <summary>Withdraws the old generation before queuing a single fresh scan.</summary>
+    /// <param name="catalog">Shared drive inventory.</param>
+    private void ResetDriveSearch(DriveCatalog catalog)
+    {
+        catalog.Invalidate();
+        _model.DriveStatus = catalog.Status;
+        if (_requested.Files)
+        {
+            _matches = [];
+            _ = Interlocked.Increment(ref _queryGeneration);
+        }
+
+        DrivesChanged();
+    }
+
     /// <summary>Starts discovery once, on first use of the file search prefix.</summary>
     private void StartDrives()
     {
@@ -56,6 +106,7 @@ internal sealed partial class Desktop
             return;
         }
 
+        Drives.Persistent = _model.Settings.PersistDriveCache;
         var token = _lifetime.Token;
         _model.DriveStatus = Drives.Status;
         Drives.Request();
@@ -66,12 +117,12 @@ internal sealed partial class Desktop
         }
     }
 
-    /// <summary>Manual repair and device events never start an unused index.</summary>
+    /// <summary>Manual repair never starts an unused index.</summary>
     private void RequestDrives()
     {
         if (!DriveWorker.IsCompleted)
         {
-            Drives!.Request();
+            Drives!.Repair();
         }
     }
 
@@ -79,7 +130,13 @@ internal sealed partial class Desktop
     private void PublishDrives()
     {
         Volatile.Write(ref _drivePosted, 0);
+        var previous = _model.DriveStatus;
         _model.DriveStatus = Drives!.Status;
+        if (State.Page == ShellPage.Settings && previous != _model.DriveStatus)
+        {
+            Refresh();
+        }
+
         foreach (var explorer in _explorers.Values)
         {
             explorer.RefreshIndex();

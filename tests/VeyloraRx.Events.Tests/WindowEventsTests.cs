@@ -15,6 +15,23 @@ public class WindowEventsTests
     /// <summary>The foreground event.</summary>
     private const uint Foreground = 3;
 
+    /// <summary>Delivers every lifetime boundary even while a refresh is pending.</summary>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    public async Task TracksLifetimesBeforeCoalescing()
+    {
+        var native = new FakeNative();
+        var changes = new List<nint>();
+        using var listener = new WindowEvents(Host, 0x8100, native) { LifetimeChanged = changes.Add };
+        native.Emit(Foreground);
+        native.Emit(0x8001, Host);
+        native.Emit(0x8000, Host);
+        native.Emit(0x8001, Host, childId: 1);
+        native.Emit(0x800C, Host);
+        await Assert.That(changes is [Host, Host]).IsTrue();
+        await Assert.That(native.Posts).IsEqualTo(1);
+    }
+
     /// <summary>Verifies filtering, coalescing, acknowledgement, and retry.</summary>
     /// <returns>The asynchronous test.</returns>
     [Test]

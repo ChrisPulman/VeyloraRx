@@ -58,7 +58,7 @@ public sealed partial class NativeLayoutPlatformTests
     [Test]
     public async Task FiltersCurrentWorkspace()
     {
-        var task = new WindowItem(EligibleTarget, TaskProcess, "Task", "task", "task.exe", false, false);
+        var task = new WindowItem(EligibleTarget, TaskProcess, "Task", "task", "task.exe", false, false) { ProcessStartTime = 1, ThreadId = 1 };
         var system = new FakeWindowSystem
         {
             Items =
@@ -85,6 +85,35 @@ public sealed partial class NativeLayoutPlatformTests
         await Assert.That(platform.Capture(0).Targets.Count).IsEqualTo(0);
         api.MonitorAvailable = false;
         await Assert.That(platform.Capture(0).Area).IsEqualTo(default(LayoutRectangle));
+    }
+
+    /// <summary>Rejects incomplete identities before partitioning and when replaying a stale snapshot.</summary>
+    /// <returns>The test task.</returns>
+    [Test]
+    public async Task RejectsIncompleteWorkspace()
+    {
+        var system = new FakeWindowSystem();
+        var task = system.Items[0];
+        var missingStart = task with { Handle = OtherMonitor, ProcessStartTime = 0 };
+        var missingThread = task with { Handle = OtherDesktop, ThreadId = 0 };
+        system.Items = [missingStart, task, missingThread];
+        var api = new FakeLayoutApi();
+        using var platform = new NativeLayoutPlatform(api, new(system), new FakeDesktopPlatform());
+        var workspace = platform.Capture(0);
+        await Assert.That(workspace.Targets.Count).IsEqualTo(1);
+        await Assert.That(workspace.Targets[0].Window).IsEqualTo(task);
+        var target = workspace.Targets[0] with { Window = missingStart };
+        var area = workspace.Area;
+        await Assert.That(platform.Apply(in target, in area, workspace)).IsFalse();
+        target = target with { Window = missingThread };
+        await Assert.That(platform.Restore(in target)).IsFalse();
+        await Assert.That(api.PlacementCount).IsEqualTo(0);
+        api.Placement = default;
+        await Assert.That(platform.Capture(0).Targets.Count).IsEqualTo(0);
+        api.Information = default;
+        await Assert.That(platform.Capture(0).Area).IsEqualTo(default(LayoutRectangle));
+        api.MonitorHandle = 0;
+        await Assert.That(platform.Capture(0).Targets.Count).IsEqualTo(0);
     }
 
     /// <summary>Checks coordinate conversion and identity checks before applying or restoring.</summary>

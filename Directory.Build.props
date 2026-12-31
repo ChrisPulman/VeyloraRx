@@ -1,4 +1,8 @@
 <Project>
+  <Import Project="VeyloraRx.ReactiveDB.props.user" Condition="'$(VeyloraRxReactiveDBProject)' == '' and Exists('$(MSBuildThisFileDirectory)VeyloraRx.ReactiveDB.props.user')" />
+  <PropertyGroup Condition="'$(VeyloraRxReactiveDBProject)' != ''">
+    <ShouldUnsetParentConfigurationAndPlatform>false</ShouldUnsetParentConfigurationAndPlatform>
+  </PropertyGroup>
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <LangVersion>latest</LangVersion>

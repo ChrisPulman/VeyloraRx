@@ -97,6 +97,9 @@ internal sealed partial class Desktop
             _ = SendMessage(ListWindow, SetTopIndex, (nuint)top, 0);
         }
 
-        State.Select(Math.Clamp(selected, top, top + _grid.PageRows - 1));
+        if (_compactCount == 1)
+        {
+            State.Select(Math.Clamp(selected, top, top + _grid.PageRows - 1));
+        }
     }
 }

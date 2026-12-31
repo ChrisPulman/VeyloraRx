@@ -155,7 +155,7 @@ public sealed class DesktopNativeApiTests
                 // Windows assigns a desktop ID asynchronously to an application window. Keep it zero-sized and inactive.
                 const uint VisiblePopup = 0x90000000;
                 const uint InactiveAppWindow = 0x08040000;
-                const int RegistrationTimeout = 2000;
+                const int RegistrationTimeout = 10_000;
                 var window = SafeNativeMethods.CreateWindowExW(InactiveAppWindow, "STATIC", "VeyloraRx desktop identity", VisiblePopup, 0, 0, 0, 0, 0, 0, 0, 0);
                 try
                 {

@@ -22,6 +22,12 @@ internal sealed partial class ShellModel : IDisposable
     /// <summary>Verb for monitor-local window arrangements.</summary>
     internal const string ArrangeVerb = "arrange";
 
+    /// <summary>Rebuilds the shared drive inventory independently of the launcher index.</summary>
+    internal const string RebuildVerb = "rebuild-drives";
+
+    /// <summary>Controls local drive cache persistence.</summary>
+    internal const string CacheVerb = "drive-cache";
+
     /// <summary>Marks the active item in a preference group.</summary>
     private const string SelectedSuffix = "    ✓";
 
@@ -33,6 +39,9 @@ internal sealed partial class ShellModel : IDisposable
 
     /// <summary>Defines the maximum results.</summary>
     private const int MaximumResults = 60;
+
+    /// <summary>Shared search cache action for Settings and the command list.</summary>
+    private static readonly Tile RebuildDrives = new("Rebuild drive cache", RebuildVerb, string.Empty);
 
     /// <summary>One-shot commands are distinct from persistent density preferences.</summary>
     private static readonly Tile[] Arrangements =
@@ -69,6 +78,7 @@ internal sealed partial class ShellModel : IDisposable
         new("VeyloraRx File Explorer", "open", "Files"),
         new("Search connected drives", "prefix", "/"),
         new("Windows File Explorer", "explorer", string.Empty),
+        RebuildDrives,
         new("Refresh apps and files", "rescan", string.Empty),
         new("Search help", "open", "Help"),
         new("Quit VeyloraRx", "quit", string.Empty),
@@ -84,7 +94,7 @@ internal sealed partial class ShellModel : IDisposable
         new("=    Calculate and copy", "prefix", "="),
         new("#    Themes", "prefix", "#"),
         new(";    Clipboard", "prefix", ";"),
-        new("+    Add a task or appointment", "prefix", "+ "),
+        new("+    Add a task or appointment    ·    optional tz:UTC", "prefix", "+ "),
         new("+    Repeat a task daily, weekly or monthly", "prefix", "+ "),
         new("+    All-day event    ·    title YYYY-MM-DD all-day", "prefix", "+ "),
         new("Timer    Start a countdown in minutes", "prefix", "timer "),
@@ -501,9 +511,7 @@ internal sealed partial class ShellModel : IDisposable
         for (var index = 0; index < controls.Count; index++)
         {
             var item = controls[index];
-            if (item.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || item.Id.Contains(query, StringComparison.OrdinalIgnoreCase)
-                || item.Target.Contains(query, StringComparison.OrdinalIgnoreCase))
+            if (SystemControls.Matches(item, query))
             {
                 AddControl(item);
             }
@@ -527,6 +535,8 @@ internal sealed partial class ShellModel : IDisposable
         Add(new($"Dock position    {Settings.DockEdge}", "edge", string.Empty), query);
         Add(new(Settings.DockAutoHide ? "Auto-hide dock    On" : "Auto-hide dock    Off", "autohide", string.Empty), query);
         Add(new(Settings.DockReserve ? "Reserve dock space when visible    On" : "Reserve dock space when visible    Off", "reserve", string.Empty), query);
+        Add(new(Settings.PersistDriveCache ? "Save drive cache on disk    On" : "Save drive cache on disk    Off", CacheVerb, string.Empty), query);
+        Add(RebuildDrives with { Metadata = DriveStatus }, query);
         Add(new("Reload settings from disk", "reload", string.Empty), query);
         AddLayouts(query);
         AddThemes(query);
@@ -616,15 +626,21 @@ internal sealed partial class ShellModel : IDisposable
     /// <param name="query">The query.</param>
     private void AddPlans(string query)
     {
-        if (query.StartsWith('+') || query.StartsWith("timer ", StringComparison.OrdinalIgnoreCase))
+        if (query.StartsWith('+'))
+        {
+            AddDraft(query);
+            return;
+        }
+
+        if (query.StartsWith("timer ", StringComparison.OrdinalIgnoreCase))
         {
             Rows.Add(new($"Add    {query}", "plan", query));
             return;
         }
 
-        if (State.Page == ShellPage.Calendar)
+        if (State.Page == ShellPage.Calendar && AddCalendar(query))
         {
-            Rows.Add(new(TimeProvider.System.GetLocalNow().Date.ToString("dddd, d MMMM yyyy", CultureInfo.InvariantCulture), ControlAction, "dateandtime"));
+            return;
         }
 
         foreach (var entry in Plans.Rows)
