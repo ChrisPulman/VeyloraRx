@@ -280,3 +280,11 @@ Startup, independent repair and the check before starting a guard replay survivi
 The guard captures taskbars visible at activation. Both the guard and standalone repair verify journal ownership and taskbar identities. A stale handle alone never authorizes a visibility change. Record the initial visibility and auto-hide settings so changes are detectable.
 
 The guard monitors parent process exit and its emergency key. It also uses [bounded window messages](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendmessagetimeoutw) to check the UI about every 1.5 seconds. Three successive failures request recovery. Timing varies with load. A hung thread may delay hiding its windows or showing Resume. The guard-exit worker can restore taskbar visibility independently. Appbar removal and displaying Resume require the desktop thread to run. Explorer, hotkey registration, Windows permissions and taskbar identity are external prerequisites. This matrix establishes no result until performed on the target Windows builds and display configurations.
+
+## Guard queue priority
+
+The guard consumes up to 32 ordinary posts per pass. If the batch fills, a filtered queue check finds an outstanding recovery hotkey before a due UI probe. A quit message also requests restoration. After validating the owner and taskbars, the guard checks the independent request event and its private queue again. A request arriving after this last check may still wait for an in-flight 300 ms probe.
+
+The private desktop test posted 64 ordinary messages followed by a synthetic hotkey. The first pass detected the hotkey, leaving ordinary traffic for the next pass. Separate tests raised a repair event or a hotkey during the final identity check. Both skipped the UI probe and notified the host once.
+
+All 241 Recovery TUnit tests passed in Release and as a win-x64 Native AOT executable. Managed coverage reached 1,175 of 1,175 lines and 704 of 704 branches. The separate Native AOT probe passed 38 scenarios, including `queued-quit` with a responsive owner and `hotkey-late-show` with delayed replay. Both inject 64 ordinary posts before the urgent message. The probe uses simulated taskbars and leaves live Windows controls alone.
