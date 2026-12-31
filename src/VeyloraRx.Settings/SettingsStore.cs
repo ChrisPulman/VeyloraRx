@@ -135,7 +135,15 @@ public sealed class SettingsStore
                 throw new SettingsConflictException();
             }
 
-            var snapshot = settings with { Pins = (string[])settings.Pins.Clone() };
+            var pins = settings.Pins.AsSpan().SequenceEqual(_current.Pins) ? _current.Pins : (string[])settings.Pins.Clone();
+            var snapshot = settings with { Pins = pins };
+            if (!overwriteExternalChanges && _loadedBytes is not null && snapshot == _current)
+            {
+                using var reservation = ReserveWriter();
+                VerifyRevision();
+                return;
+            }
+
             var bytes = JsonSerializer.SerializeToUtf8Bytes(snapshot, SettingsJsonContext.Default.UserSettings);
             RequireBounded(bytes.Length);
             var directory = System.IO.Path.GetDirectoryName(Path)!;
@@ -158,12 +166,6 @@ public sealed class SettingsStore
             throw new IOException("settings: file exceeds the 1 MiB limit.");
         }
     }
-
-    /// <summary>Compares revisions including missing files.</summary>
-    /// <param name="left">First revision.</param>
-    /// <param name="right">Second revision.</param>
-    /// <returns>Whether both revisions match.</returns>
-    private static bool EqualBytes(byte[]? left, byte[]? right) => left is null ? right is null : right is not null && left.AsSpan().SequenceEqual(right);
 
     /// <summary>Reads a bounded file revision from the specified path.</summary>
     /// <param name="path">The file path.</param>
@@ -199,6 +201,43 @@ public sealed class SettingsStore
         }
     }
 
+    /// <summary>Checks the original on-disk revision while holding the writer reservation.</summary>
+    /// <exception cref="SettingsConflictException">The original bytes changed or the file appeared or disappeared.</exception>
+    private void VerifyRevision()
+    {
+        const int BlockSize = 4096;
+        if (File.Exists(Path) != (_loadedBytes is not null))
+        {
+            throw new SettingsConflictException();
+        }
+
+        if (_loadedBytes is null)
+        {
+            return;
+        }
+
+        using var stream = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete, 1);
+        RequireBounded(stream.Length);
+        if (stream.Length != _loadedBytes.Length)
+        {
+            throw new SettingsConflictException();
+        }
+
+        Span<byte> block = stackalloc byte[BlockSize];
+        var remaining = _loadedBytes.AsSpan();
+        while (!remaining.IsEmpty)
+        {
+            var count = Math.Min(remaining.Length, block.Length);
+            stream.ReadExactly(block[..count]);
+            if (!block[..count].SequenceEqual(remaining[..count]))
+            {
+                throw new SettingsConflictException();
+            }
+
+            remaining = remaining[count..];
+        }
+    }
+
     /// <summary>Flushes a private file before the final revision check and atomic publication.</summary>
     /// <param name="directory">Settings directory.</param>
     /// <param name="bytes">Validated revision.</param>
@@ -216,13 +255,12 @@ public sealed class SettingsStore
                 stream.Flush(true);
             }
 
-            var diskBytes = overwrite ? null : ReadBytes();
-            if (!overwrite && !EqualBytes(diskBytes, _loadedBytes))
+            if (!overwrite)
             {
-                throw new SettingsConflictException();
+                VerifyRevision();
             }
 
-            if (overwrite ? File.Exists(Path) : diskBytes is not null)
+            if (overwrite ? File.Exists(Path) : _loadedBytes is not null)
             {
                 // An unreadable primary must never displace the fallback that started the desktop.
                 var displaced = _recoveryRequiresOverwrite ? $"{Path}.replaced.{Guid.NewGuid():N}" : $"{Path}.bak";
