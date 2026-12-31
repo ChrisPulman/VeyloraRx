@@ -170,7 +170,7 @@ internal sealed partial class Desktop
         {
             const uint InputStyle = 0x50010080;
             const uint Limit = 0xC5;
-            _feed = _host.CreateFeed((generation, view) => _host.Enqueue(() => Publish(generation, view)));
+            _feed = _host.OpenFeed((generation, view) => _host.Enqueue(() => Publish(generation, view)));
             _host.RefreshLocations();
             _edit = _host.Child(Window, EditId, string.Empty, "Edit", InputStyle);
             _address = _host.Child(Window, Address, string.Empty, "Edit", InputStyle);

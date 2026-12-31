@@ -23,8 +23,10 @@ public sealed partial class DesktopTests
             const int Later = 1000;
             const int Button = Desktop.ExplorerWindow.CancelTransferButton;
             using var started = new ManualResetEventSlim();
-            using var fixture = new FilesFixture(copy: (_, _, meter) =>
+            using var fixture = new FilesFixture(copy: (source, destination, meter) =>
             {
+                File.WriteAllText(Path.Join(destination, meter.CopyName!), "active");
+                File.WriteAllText(Path.Join(destination, ExplorerFiles.NewCopyName()), "retained");
                 meter.Advance(Bytes);
                 meter.Notify(0);
                 meter.Notify(Environment.TickCount64 + Later);
@@ -45,6 +47,10 @@ public sealed partial class DesktopTests
             second.Activate(FilePart.Paste);
             trace.Add(started.Wait(TimeSpan.FromSeconds(Seconds)).ToString());
             trace.Add(DispatchTransfer(host.Bar).ToString());
+            second.Activate(FilePart.Refresh);
+            WaitBrowser(fixture, second, 1);
+            var rows = host.OpenFeed(static (_, _) => { }).Read(fixture.Child, Shelf.FolderOrder.Name, false, 1, CancellationToken.None);
+            trace.Add((!rows.Truncated && File.ReadAllText(Path.Join(fixture.Child, rows[0].Name)) == "retained").ToString());
             trace.Add((!DispatchTransfer(host.Bar)).ToString());
             trace.Add((host.TransferLabel?.Contains("512 bytes", StringComparison.Ordinal) == true).ToString());
             trace.Add((IsWindowVisible(button) != 0 && IsWindowVisible(GetDlgItem(second.Window, Button)) != 0).ToString());
@@ -53,12 +59,13 @@ public sealed partial class DesktopTests
             _ = SendMessage(first.Window, CommandMessage, Button, button);
             trace.Add((host.TransferLabel == "Cancelling file operation…").ToString());
             fixture.Complete();
+            WaitBrowser(fixture, second, InitialFileCount);
             _ = SendMessage(host.Bar, TransferMeter.Changed, 0, 0);
             trace.Add((host.TransferLabel is null && IsWindowVisible(button) == 0).ToString());
             _ = SendMessage(first.Window, CommandMessage, Button, button);
             return trace;
         });
-        await Assert.That(trace).IsEqualTo("True|True|True|True|True|True|True|True");
+        await Assert.That(trace).IsEqualTo("True|True|True|True|True|True|True|True|True");
     }
 
     /// <summary>Checks counter retention when a progress target closes before notification.</summary>

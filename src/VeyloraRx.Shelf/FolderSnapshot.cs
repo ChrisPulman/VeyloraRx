@@ -91,7 +91,19 @@ public sealed class FolderSnapshot
     /// <param name="maximumItems">The entry limit, from one through <see cref="DefaultLimit"/>.</param>
     /// <param name="cancellationToken">Cancels enumeration.</param>
     /// <returns>The sorted metadata snapshot. An entry limit retains the first enumerated entries before sorting.</returns>
-    public static FolderSnapshot Read(string directory, FolderOrder order, bool includeHidden, int maximumItems, CancellationToken cancellationToken)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FolderSnapshot Read(string directory, FolderOrder order, bool includeHidden, int maximumItems, CancellationToken cancellationToken) =>
+        Read(directory, order, includeHidden, maximumItems, null, cancellationToken);
+
+    /// <summary>Enumerates a folder while omitting an active transfer entry before applying the limit.</summary>
+    /// <param name="directory">Folder to enumerate.</param>
+    /// <param name="order">Snapshot ordering.</param>
+    /// <param name="includeHidden">Whether hidden and system items are visible.</param>
+    /// <param name="maximumItems">Maximum retained rows.</param>
+    /// <param name="omit">Optional worker-side test of a leaf name.</param>
+    /// <param name="cancellationToken">Enumeration lifetime.</param>
+    /// <returns>Sorted visible metadata.</returns>
+    public static FolderSnapshot Read(string directory, FolderOrder order, bool includeHidden, int maximumItems, Predicate<string>? omit, CancellationToken cancellationToken)
     {
         ArgumentOutOfRangeException.ThrowIfNegative((int)order);
         ArgumentOutOfRangeException.ThrowIfGreaterThan((int)order, (int)FolderOrder.Type);
@@ -118,6 +130,11 @@ public sealed class FolderSnapshot
         FileAttributes attributes = default;
         foreach (var entry in entries)
         {
+            if (omit?.Invoke(entry.Name) == true)
+            {
+                continue;
+            }
+
             if (items.Count == maximumItems)
             {
                 truncated = true;

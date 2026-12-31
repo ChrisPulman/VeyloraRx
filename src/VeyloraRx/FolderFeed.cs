@@ -67,8 +67,8 @@ internal sealed class FolderFeed
     /// <summary>Gets the native watch subscription.</summary>
     internal Func<string, Action, IDisposable> Watch { get; init; } = Observe;
 
-    /// <summary>Gets the directory reader.</summary>
-    internal Func<string, FolderOrder, bool, int, CancellationToken, FolderSnapshot> Read { get; init; } = FolderSnapshot.Read;
+    /// <summary>Gets or sets the directory reader before the worker starts.</summary>
+    internal Func<string, FolderOrder, bool, int, CancellationToken, FolderSnapshot> Read { get; set; } = FolderSnapshot.Read;
 
     /// <summary>Subscribes before reading to close the enumeration gap.</summary>
     /// <param name="path">Directory path.</param>
