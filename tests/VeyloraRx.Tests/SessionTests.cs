@@ -502,6 +502,9 @@ public sealed partial class DesktopTests
         /// <summary>Gets or sets an action after appbar registration.</summary>
         internal Action? DuringRegister { get; set; }
 
+        /// <summary>Gets or sets a shell adjustment to the requested reservation.</summary>
+        internal Func<AppBarEdge, DisplayBounds, DisplayBounds>? Grant { get; set; }
+
         /// <summary>Gets or sets an action during work-area negotiation.</summary>
         internal Action? DuringReserve { get; set; }
 
@@ -555,7 +558,7 @@ public sealed partial class DesktopTests
         public DisplayBounds Reserve(nint window, AppBarEdge edge, DisplayBounds bounds)
         {
             DuringReserve?.Invoke();
-            return bounds;
+            return Grant?.Invoke(edge, bounds) ?? bounds;
         }
 
         /// <inheritdoc/>

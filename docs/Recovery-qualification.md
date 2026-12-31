@@ -288,3 +288,11 @@ The guard consumes up to 32 ordinary posts per pass. If the batch fills, a filte
 The private desktop test posted 64 ordinary messages followed by a synthetic hotkey. The first pass detected the hotkey, leaving ordinary traffic for the next pass. Separate tests raised a repair event or a hotkey during the final identity check. Both skipped the UI probe and notified the host once.
 
 All 241 Recovery TUnit tests passed in Release and as a win-x64 Native AOT executable. Managed coverage reached 1,175 of 1,175 lines and 704 of 704 branches. The separate Native AOT probe passed 38 scenarios, including `queued-quit` with a responsive owner and `hotkey-late-show` with delayed replay. Both inject 64 ordinary posts before the urgent message. The probe uses simulated taskbars and leaves live Windows controls alone.
+
+## Adjusted appbar reservations
+
+When another toolbar occupies part of an edge, Explorer can grant a shorter or displaced rectangle. VeyloraRx sizes the header controls to that rectangle and keeps the themed dock within it as running tasks change. Changes to dock capacity also update the window picker’s overflow count. Nested position notifications cannot apply stale geometry. A reservation released during negotiation cannot move its window afterward.
+
+A grant must fit the selected display and provide at least the requested thickness. If a later negotiation fails validation or Windows rejects positioning, VeyloraRx releases its reservations and reveals Windows controls. Choose **Resume** to retry after the layout settles. An unexpected exception during negotiation also triggers Reveal before the native callback requests shutdown.
+
+The private desktop tests use a simulated screen to the left of the primary, a 64-pixel edge displacement and widths of 200 and 960 pixels. They inspect window bounds and picker captions across the Windows, Mac and Plasma families. Tests also cover a collapsed rectangle, an off-screen rectangle, a native failure, unexpected shutdown and successful retry. All 22 layout tests passed in Release and as a published Windows x64 Native AOT executable. Physical monitor seams, mixed DPI and live Explorer arbitration still need hardware qualification.

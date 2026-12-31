@@ -95,7 +95,7 @@ internal sealed partial class Desktop
         const int EdgeHeight = 3;
         var colors = strip.Colors;
         var style = DockStyle.For(colors.Family);
-        var edge = colors.Scale(DockStyle.Edge);
+        var edge = Math.Min(colors.Scale(DockStyle.Edge), (area.Right - area.Left - 1) / Two);
         var available = Math.Max(1, area.Right - area.Left - (edge * Two));
         strip.Slots = DockStyle.Capacity(available, colors.Scale(style.Tile), colors.Scale(style.Padding));
         var count = Math.Min(strip.Slots, DockStyle.Populated(strip.Tasks));
