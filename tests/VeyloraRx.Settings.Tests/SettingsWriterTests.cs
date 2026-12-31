@@ -14,6 +14,91 @@ public sealed class SettingsWriterTests : IDisposable
     /// <summary>Gets the shared target of independent stores.</summary>
     private string Target => Path.Join(_directory.FullName, "settings.json");
 
+    /// <summary>Repeated application of a preference keeps the previous useful recovery point.</summary>
+    /// <returns>Checks reader sharing, lock contention and detached pin snapshots.</returns>
+    [Test]
+    public async Task Save_RepeatedPreferences_PreservesDistinctBackup()
+    {
+        var store = new SettingsStore(Target);
+        const string SecondPin = "second";
+        var original = new UserSettings { Takeover = false, Pins = ["first"] };
+        store.Save(original);
+        var previous = await File.ReadAllBytesAsync(Target);
+        var next = original with { Pins = [SecondPin] };
+        store.Save(next);
+        var replay = store.Current;
+        using (File.OpenHandle(Target))
+        {
+            store.Save(replay);
+        }
+
+        replay.Pins[0] = "detached";
+        await Assert.That(store.Current.Pins[0]).IsEqualTo(SecondPin);
+        await Assert.That(store.Reload().Pins[0]).IsEqualTo(SecondPin);
+        using (File.OpenHandle($"{Target}.lock", FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            await Assert.That(() => store.Save(next)).Throws<IOException>();
+        }
+
+        var backup = await File.ReadAllBytesAsync($"{Target}.bak");
+        await Assert.That(backup.AsSpan().SequenceEqual(previous)).IsTrue();
+        await Assert.That(_directory.GetFiles("*.tmp")).IsEmpty();
+    }
+
+    /// <summary>Checks every block of an unchanged proposal against the original hand-edited file.</summary>
+    /// <returns>Checks external edits, missing primaries and deliberate replacement.</returns>
+    [Test]
+    public async Task Save_ReplayedSnapshot_DetectsLateEdits()
+    {
+        const int Padding = 9_000;
+        var store = new SettingsStore(Target);
+        var prefix = new string(' ', Padding);
+        var original = $"{prefix}{{\"theme\":\"Dark\"}}";
+        var edited = $"{prefix}{{\"theme\":\"Dusk\"}}";
+        await File.WriteAllTextAsync(Target, original);
+        var loaded = store.Load();
+        store.Save(loaded);
+        await Assert.That(await File.ReadAllTextAsync(Target)).IsEqualTo(original);
+        await Assert.That(File.Exists($"{Target}.bak")).IsFalse();
+        await File.WriteAllTextAsync(Target, edited);
+        await Assert.That(() => store.Save(loaded)).Throws<SettingsConflictException>();
+        await Assert.That(await File.ReadAllTextAsync(Target)).IsEqualTo(edited);
+        store.Save(loaded, true);
+        await Assert.That(await File.ReadAllTextAsync($"{Target}.bak")).IsEqualTo(edited);
+        File.Move(Target, Path.Join(_directory.FullName, "moved.json"));
+        await Assert.That(() => store.Save(loaded)).Throws<SettingsConflictException>();
+        await Assert.That(File.Exists(Target)).IsFalse();
+    }
+
+    /// <summary>A repaired theme survives a restart without changing the original fallback snapshot.</summary>
+    /// <returns>Checks clean startup metadata and the resolved high contrast palette.</returns>
+    [Test]
+    public async Task Save_RepairedTheme_RestartsWithoutRecovery()
+    {
+        var store = new SettingsStore(Target);
+        await File.WriteAllTextAsync(Target, "{");
+        var startup = store.LoadForStartup();
+        var palette = ThemePresets.Resolve(startup.Settings.Theme, false);
+        var repaired = startup with
+        {
+            Settings = startup.Settings with { Theme = "HighContrast" },
+            Recovery = SettingsRecovery.None,
+            Error = null,
+        };
+        store.Save(repaired.Settings, true);
+        store.Save(repaired.Settings);
+        var restarted = new SettingsStore(Target).LoadForStartup();
+        await Assert.That(restarted.Recovery).IsEqualTo(repaired.Recovery);
+        await Assert.That(restarted.Error).IsNull();
+        await Assert.That(restarted.Settings.Takeover).IsFalse();
+        await Assert.That(restarted.Settings.Theme).IsEqualTo(repaired.Settings.Theme);
+        var contrast = palette with { Background = "#000000", Foreground = "#FFFFFF", Accent = "#FFFF00" };
+        await Assert.That(ThemePresets.Resolve(restarted.Settings.Theme, false)).IsEqualTo(contrast);
+        await Assert.That(startup.Recovery).IsEqualTo(SettingsRecovery.Defaults);
+        await Assert.That(startup.Error).IsNotNull();
+        await Assert.That(palette).IsNotEqualTo(contrast);
+    }
+
     /// <summary>Even explicit overwrite must wait for an active writer to release its handle.</summary>
     /// <param name="existing">Whether the shared revision already exists.</param>
     /// <returns>Contention, conflict and recovery assertions.</returns>

@@ -71,6 +71,7 @@ var original = File.ReadAllBytes(path);
 using (var writer = Start(id, "hold"))
 {
     Require(ready.WaitOne(Timeout));
+    Require(Submit(store, initial) == Rejected);
     Require(Submit(store, initial with { Theme = Dark }) == Rejected);
     Require(File.ReadAllBytes(path).AsSpan().SequenceEqual(original));
     _ = go.Set();
@@ -88,6 +89,7 @@ using (var first = Start(id, "publish"))
     Require(ready.WaitOne(Timeout));
     _ = go.Set();
     Require(first.WaitForExit(Timeout) && first.WaitForExitStatus().ExitCode == 0);
+    Require(Submit(store, store.Current) == Rejected);
     Require(Submit(store, initial) == Rejected);
     Require(File.ReadAllBytes($"{path}.bak").AsSpan().SequenceEqual(beforeChild));
     var observed = store.Reload();
@@ -111,6 +113,33 @@ using (var competitor = Start(id, "race"))
     Require(!store.Current.Takeover && !store.Current.ShowClock);
     output.WriteLine($"PASS interrupted writer, stale staging file, child-first publication, competing saves, exact backup. Winner {store.Current.Theme}.");
 }
+
+const int Repeats = 100;
+
+var replay = store.Reload();
+
+var backup = File.ReadAllBytes($"{path}.bak");
+
+store.Save(replay);
+
+var allocated = GC.GetAllocatedBytesForCurrentThread();
+
+var started = Stopwatch.GetTimestamp();
+
+for (var iteration = 0; iteration < Repeats; iteration++)
+{
+    store.Save(replay);
+}
+
+var elapsed = Stopwatch.GetElapsedTime(started);
+
+var bytes = GC.GetAllocatedBytesForCurrentThread() - allocated;
+
+output.WriteLine($"{Repeats} identical saves: {elapsed.TotalMilliseconds:F2} ms, {bytes / Repeats} allocated bytes/save.");
+
+Require(File.ReadAllBytes($"{path}.bak").AsSpan().SequenceEqual(backup));
+
+output.WriteLine("PASS repeated saves preserved the distinct backup.");
 
 return 0;
 
