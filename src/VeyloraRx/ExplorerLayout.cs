@@ -256,12 +256,13 @@ internal sealed class ExplorerLayout
     /// <param name="reverse">Reverse the default order.</param>
     /// <param name="places">Personal and work sync roots.</param>
     /// <param name="status">Include cloud status in the details columns.</param>
-    internal void Update(ExplorerTabs tabs, FolderOrder order, bool reverse, ReadOnlySpan<Tile> places, bool status)
+    /// <param name="drives">Show read-only volume headings on This PC.</param>
+    internal void Update(ExplorerTabs tabs, FolderOrder order, bool reverse, ReadOnlySpan<Tile> places, bool status, bool drives = false)
     {
         HasStatus = status;
         Navigation(tabs);
         Locations(tabs.Path, places);
-        Columns(order, reverse);
+        Columns(order, reverse, drives);
     }
 
     /// <summary>Gets a redirected folder without checking the network or disk.</summary>
@@ -397,7 +398,8 @@ internal sealed class ExplorerLayout
     /// <summary>Positions the column headings and current direction.</summary>
     /// <param name="order">Sort field.</param>
     /// <param name="reverse">Swap direction within each group.</param>
-    private void Columns(FolderOrder order, bool reverse)
+    /// <param name="drives">Whether the current projection lists volumes.</param>
+    private void Columns(FolderOrder order, bool reverse, bool drives)
     {
         const int Percent = 100;
         var width = Results.Right - Results.Left;
@@ -406,8 +408,21 @@ internal sealed class ExplorerLayout
         {
             var end = Results.Left + ((width * edge) / Percent);
             var arrow = reverse ^ (field is FolderOrder.Size or FolderOrder.Modified) ? "\uE70D" : "\uE70E";
-            _cells[part - FilePart.Back] = new(label, order == field ? arrow : string.Empty, Box(x, Px(Header), end, Px(Rows)));
+            _cells[part - FilePart.Back] = new(label, !drives && order == field ? arrow : string.Empty, Box(x, Px(Header), end, Px(Rows)));
             x = end;
+        }
+
+        if (drives)
+        {
+            const int LocationEnd = 32;
+            const int FreeEnd = 51;
+            const int TotalEnd = 70;
+            Status = default;
+            HeaderCell(FilePart.Name, FolderOrder.Name, "Location", LocationEnd);
+            HeaderCell(FilePart.Modified, FolderOrder.Modified, "Free space", FreeEnd);
+            HeaderCell(FilePart.Type, FolderOrder.Type, "Capacity", TotalEnd);
+            HeaderCell(FilePart.Size, FolderOrder.Size, "Recycle Bin", Percent);
+            return;
         }
 
         const int CloudNamePercent = 33;

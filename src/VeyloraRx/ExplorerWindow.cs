@@ -327,10 +327,11 @@ internal sealed partial class Desktop
             _resetSelection = false;
             _pending = false;
             _view.Badges?.Retire();
+            _host.BindStorage(view);
             view.BindStatus(view.Places, _host.IconsReady);
             _view = view;
             UpdateDropTarget();
-            if (_places != view.Places || _layout.HasStatus != (view.Badges is not null))
+            if (previous.FirstDrive.HasValue != view.FirstDrive.HasValue || _places != view.Places || _layout.HasStatus != (view.Badges is not null))
             {
                 _places = view.Places;
                 Arrange();
@@ -408,7 +409,7 @@ internal sealed partial class Desktop
         /// <summary>Reuses child controls and updates the address and tab strip.</summary>
         private void Arrange()
         {
-            _layout.Update(_tabs, _order, _reverse, _places, _view.Badges is not null);
+            _layout.Update(_tabs, _order, _reverse, _places, _view.Badges is not null, _view.FirstDrive.HasValue);
             for (var part = FilePart.Back; part < FilePart.End; part++)
             {
                 var cell = _layout[part];
@@ -434,12 +435,23 @@ internal sealed partial class Desktop
                 _ = InvalidateRect(button.Handle, 0, 0);
             }
 
+            UpdateNavigation();
+            ArrangeEntry();
+            Repaint();
+        }
+
+        /// <summary>Updates navigation and disables sorting on the fixed drive list.</summary>
+        private void UpdateNavigation()
+        {
+            for (var header = FilePart.Name; header <= FilePart.Size; header++)
+            {
+                _ = EnableWindow(GetDlgItem(Window, (int)header), _view.FirstDrive.HasValue ? 0 : 1);
+            }
+
             _ = EnableWindow(GetDlgItem(Window, (int)FilePart.Back), _tabs.CanBack ? 1 : 0);
             _ = EnableWindow(GetDlgItem(Window, (int)FilePart.Forward), _tabs.CanForward ? 1 : 0);
             _ = EnableWindow(GetDlgItem(Window, (int)FilePart.CloseTab), _tabs.Count > 1 ? 1 : 0);
             _ = SendText(_edit, 0x1501, 1, Directory.Length == 0 ? "Search all drives" : "Search this folder");
-            ArrangeEntry();
-            Repaint();
         }
 
         /// <summary>Swaps the path button with an edit box for explicit input.</summary>

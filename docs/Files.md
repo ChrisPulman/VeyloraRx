@@ -47,6 +47,12 @@ The file worker captures up to 1,024 selected paths and streams file data throug
 
 The worker writes a uniquely named `.partial` file, finishes the archive, flushes and closes the file, then renames it without replacing an existing item. Use **Cancel** in any Explorer window or **Actions → Cancel file operation** in compact Files to request cancellation between entries and data blocks. An interruption can leave a partial archive containing private data. Do not treat it as a complete backup.
 
+## Drive details
+
+**This PC** shows free space, capacity and Recycle Bin usage beside mounted drives. Compact Files shows the same figures on the second line. Sync locations keep their own labels. A worker reads each visible drive once per refresh and shares the result across windows. Use **Refresh** to update totals after a file operation. A device change also invalidates pending results.
+
+Windows reports [space available to your account](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdiskfreespaceexw) and [the number and size of recycled items](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shqueryrecyclebinw) separately. A dash or **Unavailable** means the corresponding query failed. **Empty** means Windows reported zero items. Open **Recycle Bin** in Windows to inspect or restore items. The drive summary never reads deleted filenames or changes the bin.
+
 ## Show the selection in Windows Explorer
 
 Use **Windows Explorer** in a window or **Actions → Open in Windows File Explorer** in compact Files. VeyloraRx captures up to 1,024 selected paths in display order. A shell worker resolves each path and calls [SHOpenFolderAndSelectItems](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shopenfolderandselectitems) with one absolute identifier or a common parent and its direct children. This also works for search results in one folder. The command does not open the selected files or change the clipboard.

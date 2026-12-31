@@ -101,6 +101,9 @@ internal sealed partial class Desktop
     /// <summary>Requested folder version.</summary>
     private long _folderRevision;
 
+    /// <summary>Shared display data for mounted drives, created on first use.</summary>
+    private DriveStorage? _storage;
+
     /// <summary>Gets the worker factory.</summary>
     internal Func<Action<long, FolderView>, FolderFeed> CreateFeed { get; init; } = static publish => new(publish);
 
@@ -149,6 +152,7 @@ internal sealed partial class Desktop
             return;
         }
 
+        _storage?.Reset();
         var locations = new Lazy<Tile[]>(CloudFolders);
         _feed?.SetLocations(locations);
         foreach (var browser in _explorers.Values)
@@ -196,6 +200,7 @@ internal sealed partial class Desktop
         var retain = view.IsRefreshOf(previous, _folderPending);
         _folderPending = false;
         _files.Badges?.Retire();
+        BindStorage(view);
         view.BindStatus(view.Places, IconsReady);
         var clear = _compactCount != 1;
         _files = view;
@@ -493,6 +498,16 @@ internal sealed partial class Desktop
         _fileMode = string.Empty;
         _files.Badges?.Retire();
         _files = new("Connected drives");
+    }
+
+    /// <summary>Attaches read-only drive details only to the published drive picker.</summary>
+    /// <param name="view">Current desktop projection.</param>
+    private void BindStorage(FolderView view)
+    {
+        if (view.FirstDrive.HasValue)
+        {
+            view.Storage = _storage ??= new(Windows.DriveSpace.Read, Enqueue, IconsReady);
+        }
     }
 
     /// <summary>Suspends only a published directory, independent of the transfer size limit.</summary>

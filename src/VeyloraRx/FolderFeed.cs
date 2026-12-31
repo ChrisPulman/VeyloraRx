@@ -320,6 +320,7 @@ internal sealed class FolderFeed
             }
         }
 
+        var firstDrive = rows.Count;
         foreach (var drive in drives)
         {
             if (drive.Contains(filter, StringComparison.OrdinalIgnoreCase))
@@ -328,7 +329,7 @@ internal sealed class FolderFeed
             }
         }
 
-        return new("Connected drives   ·   Enter a folder path", [.. rows]) { Places = places };
+        return new("Connected drives   ·   Enter a folder path", [.. rows]) { Places = places, FirstDrive = firstDrive };
     }
 
     /// <summary>Filters a warm snapshot or reads the requested directory.</summary>

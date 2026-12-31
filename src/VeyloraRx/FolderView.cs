@@ -66,11 +66,34 @@ internal sealed class FolderView
     /// <summary>Gets the sync roots paired with these rows before publication.</summary>
     internal Tile[] Places { get; init; } = [];
 
+    /// <summary>Gets the first volume after filtered sync locations, or null outside This PC.</summary>
+    internal int? FirstDrive { get; init; }
+
+    /// <summary>Gets or sets the desktop-owned drive detail cache.</summary>
+    internal DriveStorage? Storage { get; set; }
+
     /// <summary>Gets the visible sync state cache for a provider-backed folder.</summary>
     internal SyncBadges? Badges { get; private set; }
 
     /// <summary>Gets the small menu for non-directory views.</summary>
     private Tile[] Items { get; } = [];
+
+    /// <summary>Formats a compact size using binary units.</summary>
+    /// <param name="size">File length.</param>
+    /// <returns>Size for the details view.</returns>
+    internal static string Bytes(long size)
+    {
+        const int Unit = 1024;
+        const int Mega = Unit * Unit;
+        if (size < Unit)
+        {
+            return string.Create(CultureInfo.InvariantCulture, $"{size} B");
+        }
+
+        return size < Mega
+            ? string.Create(CultureInfo.InvariantCulture, $"{(double)size / Unit:0.#} KiB")
+            : string.Create(CultureInfo.InvariantCulture, $"{(double)size / Mega:0.#} MiB");
+    }
 
     /// <summary>Matches whole directory components so a similarly named sibling stays local.</summary>
     /// <param name="path">Folder being browsed.</param>
@@ -111,7 +134,8 @@ internal sealed class FolderView
     {
         if (_snapshot is null)
         {
-            return Items[index];
+            var item = Items[index];
+            return index >= FirstDrive && Storage is { } storage ? item with { Metadata = storage.Get(item.Target).Summary } : item;
         }
 
         var sourceIndex = _matches[index];
@@ -244,6 +268,17 @@ internal sealed class FolderView
     /// <returns>Date, kind and size for painting.</returns>
     internal (string Date, string Kind, string Size) Columns(int index)
     {
+        if (Storage is { } storage)
+        {
+            if (index < FirstDrive)
+            {
+                return (string.Empty, string.Empty, string.Empty);
+            }
+
+            var details = storage.Get(Items[index].Target);
+            return (details.Free, details.Total, details.Bin);
+        }
+
         _columns ??= new (int, (string, string, string))[Math.Min(Count, Capacity)];
         ref var hit = ref _columns[index % Capacity];
         if (hit.Key != index + 1)
@@ -309,23 +344,6 @@ internal sealed class FolderView
         var modified = new DateTime(item.ModifiedTicks, DateTimeKind.Utc).ToLocalTime();
         var kind = item.IsDirectory ? "Folder" : Bytes(item.Size);
         return string.Create(CultureInfo.InvariantCulture, $"{kind}   ·   {modified:yyyy-MM-dd HH:mm}");
-    }
-
-    /// <summary>Formats a compact size using binary units.</summary>
-    /// <param name="size">File length.</param>
-    /// <returns>Size for the details view.</returns>
-    private static string Bytes(long size)
-    {
-        const int Unit = 1024;
-        const int Mega = Unit * Unit;
-        if (size < Unit)
-        {
-            return string.Create(CultureInfo.InvariantCulture, $"{size} B");
-        }
-
-        return size < Mega
-            ? string.Create(CultureInfo.InvariantCulture, $"{(double)size / Unit:0.#} KiB")
-            : string.Create(CultureInfo.InvariantCulture, $"{(double)size / Mega:0.#} MiB");
     }
 
     /// <summary>Maps a complete projection through its cached opposite order.</summary>
