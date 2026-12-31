@@ -7,6 +7,7 @@ using System.Runtime.InteropServices;
 
 [assembly: DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
 [assembly: InternalsVisibleTo("VeyloraRx.Tests")]
+[assembly: InternalsVisibleTo("ProfileContent")]
 
 namespace VeyloraRx;
 
@@ -27,6 +28,13 @@ internal static unsafe partial class NativeMethods
     /// <returns>The compositor status code.</returns>
     [LibraryImport("dwmapi.dll")]
     internal static partial int DwmSetWindowAttribute(nint window, uint attribute, in uint value, uint size);
+
+    /// <summary>Asks Windows to choose an application for a single file.</summary>
+    /// <param name="owner">Owning browser window.</param>
+    /// <param name="request">Pointer to OPENASINFO for the duration of the call.</param>
+    /// <returns>The shell HRESULT.</returns>
+    [LibraryImport("shell32.dll", EntryPoint = "SHOpenWithDialog")]
+    internal static partial int OpenWithDialog(nint owner, nint request);
 
     /// <summary>Opens a user-selected target through its registered association.</summary>
     /// <param name="request">SHELLEXECUTEINFOW with the target and error UI policy.</param>
@@ -471,6 +479,22 @@ internal static unsafe partial class NativeMethods
     /// <param name="accept">The accept.</param>
     [LibraryImport("shell32.dll", EntryPoint = "DragAcceptFiles")]
     internal static partial void DragAcceptFiles(nint window, int accept);
+
+    /// <summary>Reads a drop point in receiving window client coordinates.</summary>
+    /// <param name="drop">Borrowed file drop.</param>
+    /// <param name="point">Packed signed POINT coordinates.</param>
+    /// <returns>Nonzero for a client area drop.</returns>
+    [LibraryImport("shell32.dll")]
+    internal static partial int DragQueryPoint(nint drop, out long point);
+
+    /// <summary>Maps one physical point between two window client areas.</summary>
+    /// <param name="from">Source window.</param>
+    /// <param name="to">Destination window.</param>
+    /// <param name="point">Packed signed POINT coordinates.</param>
+    /// <param name="count">Number of points to map.</param>
+    /// <returns>The packed translation.</returns>
+    [LibraryImport("user32.dll")]
+    internal static partial int MapWindowPoints(nint from, nint to, ref long point, uint count);
 
     /// <summary>Calls shell32!DragQueryFileW on the owning desktop thread.</summary>
     /// <param name="drop">The drop.</param>

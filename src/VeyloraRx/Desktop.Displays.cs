@@ -218,26 +218,65 @@ internal sealed partial class Desktop
     }
 
     /// <summary>Registers temporary work area reservations with Explorer.</summary>
-    private void ReserveEdges()
+    /// <returns>Whether every requested edge retained healthy ownership.</returns>
+    private bool ReserveEdges()
     {
-        var top = _model.Settings.DockEdge == "top";
-        foreach (var strip in _strips)
+        try
         {
-            var display = strip.Monitor.Bounds;
-            var size = strip.Colors.Scale(Metrics.Strip);
-            strip.Upper = new(_layout, strip.Header, AppBarMessage, top ? AppBarEdge.Bottom : AppBarEdge.Top, size, display);
-            if (!_model.Settings.DockReserve || _model.Settings.DockAutoHide)
+            var top = _model.Settings.DockEdge == "top";
+            foreach (var strip in _strips)
             {
-                continue;
+                if (!ReserveStripEdges(strip, top))
+                {
+                    return false;
+                }
             }
 
-            var family = strip.Colors.Family;
-            var reserve = family == Settings.ThemeFamily.VeyloraRx
-                ? size
-                : strip.Colors.Scale(Math.Max(Metrics.Strip, DockStyle.For(family).Height)) + strip.Colors.Scale(DockStyle.Edge);
-            strip.Lower = new(_layout, strip.Footer, AppBarMessage, top ? AppBarEdge.Top : AppBarEdge.Bottom, reserve, display);
-            ArrangeDock(strip, strip.Lower.Bounds.Right - strip.Lower.Bounds.Left, reserve);
+            return CanReserveEdges(verifyExplorer: true);
         }
+        catch
+        {
+            Reveal();
+            throw;
+        }
+    }
+
+    /// <summary>Checks independent recovery around each newly negotiated display edge.</summary>
+    /// <param name="strip">The display whose claims are being acquired.</param>
+    /// <param name="top">Whether the dock occupies the upper edge.</param>
+    /// <returns>Whether all requested claims retained ownership.</returns>
+    private bool ReserveStripEdges(DisplayStrip strip, bool top)
+    {
+        if (!CanReserveEdges())
+        {
+            return false;
+        }
+
+        var display = strip.Monitor.Bounds;
+        var size = strip.Colors.Scale(Metrics.Strip);
+        strip.Upper = new(_layout, strip.Header, AppBarMessage, top ? AppBarEdge.Bottom : AppBarEdge.Top, size, display);
+        if (!CanReserveEdges())
+        {
+            return false;
+        }
+
+        if (!_model.Settings.DockReserve || _model.Settings.DockAutoHide)
+        {
+            return true;
+        }
+
+        var family = strip.Colors.Family;
+        var reserve = family == Settings.ThemeFamily.VeyloraRx
+            ? size
+            : strip.Colors.Scale(Math.Max(Metrics.Strip, DockStyle.For(family).Height)) + strip.Colors.Scale(DockStyle.Edge);
+        strip.Lower = new(_layout, strip.Footer, AppBarMessage, top ? AppBarEdge.Top : AppBarEdge.Bottom, reserve, display);
+        if (!CanReserveEdges())
+        {
+            return false;
+        }
+
+        ArrangeDock(strip, strip.Lower.Bounds.Right - strip.Lower.Bounds.Left, reserve);
+        return CanReserveEdges();
     }
 
     /// <summary>Reflows controls after Explorer grants a new appbar rectangle.</summary>
@@ -247,13 +286,18 @@ internal sealed partial class Desktop
     private void AppBarChanged(nint window, uint message, nuint word)
     {
         var strip = StripFor(window);
-        if (strip is null)
+        if (strip is null || !_recovery.IsActive || !CanReserveEdges())
         {
             return;
         }
 
         var reservation = strip.Header == window ? strip.Upper : strip.Lower;
         if (reservation?.HandleMessage(message, word) != true)
+        {
+            return;
+        }
+
+        if (!CanReserveEdges())
         {
             return;
         }
@@ -281,13 +325,22 @@ internal sealed partial class Desktop
         try
         {
             ReleaseEdges();
+            if (_recovery.IsActive)
+            {
+                _ = CanReserveEdges(verifyExplorer: true);
+            }
+            else if (RevealPending && !_revealed)
+            {
+                Reveal();
+            }
+
             ReconcileDisplays();
             using var prior = _palette;
             _palette = new(_model.Settings.Theme, _active.Dpi);
             Arrange();
             if (_recovery.IsActive)
             {
-                ReserveEdges();
+                _ = ReserveEdges();
             }
 
             if (!_revealed)
@@ -454,7 +507,7 @@ internal sealed partial class Desktop
 
             case QuitButton:
             {
-                PostQuitMessage(0);
+                QuitDesktop();
                 break;
             }
 

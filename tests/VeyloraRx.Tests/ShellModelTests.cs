@@ -8,7 +8,7 @@ using VeyloraRx.Search;
 namespace VeyloraRx.Tests;
 
 /// <summary>Exercises managed host projections without opening native windows.</summary>
-public sealed class ShellModelTests
+public sealed partial class ShellModelTests
 {
     /// <summary>Case-insensitive search input.</summary>
     private const string Filter = "example";
@@ -127,7 +127,8 @@ public sealed class ShellModelTests
         await Assert.That(model.Rows.Count).IsEqualTo(PlanCount);
         await Assert.That(model.Rows[0].Title.StartsWith('✓')).IsTrue();
         Project(model, ShellPage.Plans, "+ Example");
-        await Assert.That(model.Rows.Count).IsEqualTo(1);
+        const int DraftChoices = 2;
+        await Assert.That(model.Rows.Count).IsEqualTo(DraftChoices);
         await Assert.That(model.Rows[0].Verb).IsEqualTo("plan");
         Project(model, ShellPage.Calendar, "timer 2 Example");
         await Assert.That(model.Rows.Count).IsEqualTo(1);

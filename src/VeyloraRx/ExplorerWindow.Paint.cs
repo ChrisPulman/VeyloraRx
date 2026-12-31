@@ -28,6 +28,12 @@ internal sealed partial class Desktop
                 return;
             }
 
+            if (item.Id == CancelTransferButton)
+            {
+                _colors.Button(item, "Cancel", false);
+                return;
+            }
+
             if (item.Id == ActionButton)
             {
                 _colors.Button(item, "Open", true);
@@ -49,8 +55,9 @@ internal sealed partial class Desktop
                 _ = GetClientRect(Window, out var client);
                 var selected = Selected;
                 var columns = selected.Title is null ? default : _view.Columns(_selected);
-                var label = _status.Length == 0 ? _view.Cue : _status;
-                _colors.ExplorerFrame(dc, client, _layout, label, _view.Count);
+                var label = _status.Length == 0 ? _selectionLabel : _status;
+                label = label.Length == 0 ? _view.Cue : label;
+                _colors.ExplorerFrame(dc, client, _layout, label, _view.Count, _host.TransferLabel);
                 if (_layout.HasDetails)
                 {
                     _colors.ExplorerDetail(dc, _layout.Detail, selected, columns, Icon(selected, PreviewPixels));

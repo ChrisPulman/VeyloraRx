@@ -4,8 +4,10 @@
 
 using System.Buffers.Binary;
 using System.ComponentModel;
+using System.IO.Enumeration;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using Microsoft.Win32.SafeHandles;
 
 namespace VeyloraRx.Windows;
 
@@ -30,42 +32,23 @@ public static partial class ExplorerFiles
     /// <summary>Extracts the Windows error code from a native copy HRESULT.</summary>
     private const int NativeErrorMask = 0xFFFF;
 
-    /// <summary>Copies one file with native cancellation and fail-if-exists semantics.</summary>
+    /// <summary>Bounds the active directory handles, buffers and recursion stack.</summary>
+    private const int MaximumDepth = 128;
+
+    /// <summary>Reuses the invalid character table across all entries in a copy.</summary>
+    private static readonly char[] InvalidCharacters = Path.GetInvalidFileNameChars();
+
+    /// <summary>Visits hidden and system entries and fails visibly on an unreadable directory.</summary>
+    private static readonly EnumerationOptions TreeOptions = new() { AttributesToSkip = 0, IgnoreInaccessible = false };
+
+    /// <summary>Copies a file or an ordinary folder tree without merging or replacing destinations.</summary>
     /// <param name="source">The source file.</param>
     /// <param name="destinationDirectory">The existing destination directory.</param>
     /// <param name="token">Cancellation for the native transfer.</param>
-    /// <exception cref="NotSupportedException">The source is a directory.</exception>
-    public static unsafe void Copy(string source, string destinationDirectory, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        var sourcePath = Path.GetFullPath(source);
-        var destination = Destination(sourcePath, destinationDirectory);
-        if ((File.GetAttributes(sourcePath) & FileAttributes.Directory) != 0)
-        {
-            throw new NotSupportedException("Copying directories is not supported.");
-        }
-
-        var state = GCHandle.Alloc(token);
-        try
-        {
-            // COPYFILE2_PROGRESS_CANCEL removes only the incomplete destination Windows created.
-            Span<byte> buffer = stackalloc byte[CopyParameterCapacity];
-            var parameters = buffer[..(CopyParameterPrefix + (DevicePrefixLength * IntPtr.Size))];
-            parameters.Clear();
-            BinaryPrimitives.WriteUInt32LittleEndian(parameters, (uint)parameters.Length);
-            BinaryPrimitives.WriteUInt32LittleEndian(parameters[CopyFlagsOffset..], 1);
-            fixed (byte* native = parameters)
-            {
-                *(nint*)(native + CopyParameterPrefix + IntPtr.Size) = (nint)(delegate* unmanaged[Stdcall]<nint, nint, uint>)&Progress;
-                *(nint*)(native + CopyParameterPrefix + (CopyContextSlot * IntPtr.Size)) = GCHandle.ToIntPtr(state);
-                CompleteCopy(CopyFile2(sourcePath, destination, native), token);
-            }
-        }
-        finally
-        {
-            state.Free();
-        }
-    }
+    /// <exception cref="IOException">The destination is inside the source tree.</exception>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static void Copy(string source, string destinationDirectory, CancellationToken token) =>
+        CopyTracked(source, destinationDirectory, new(token));
 
     /// <summary>Moves a file or directory within its volume without replacing any item.</summary>
     /// <param name="source">The source item.</param>
@@ -92,6 +75,17 @@ public static partial class ExplorerFiles
         Complete(MoveFileExW(sourcePath, Path.Combine(parent, name), 0), CancellationToken.None);
     }
 
+    /// <summary>Creates an empty text document without replacing an existing item.</summary>
+    /// <param name="directory">Destination folder.</param>
+    /// <param name="name">Single file name with an optional text extension.</param>
+    public static void NewTextFile(string directory, string name)
+    {
+        const string Extension = ".txt";
+        ValidateName(name);
+        var leaf = name.EndsWith(Extension, StringComparison.OrdinalIgnoreCase) ? name : name + Extension;
+        using var handle = File.OpenHandle(Path.Combine(Path.GetFullPath(directory), leaf), FileMode.CreateNew, FileAccess.Write);
+    }
+
     /// <summary>Creates a new folder, failing if its name is already occupied.</summary>
     /// <param name="directory">The existing parent directory.</param>
     /// <param name="name">A single valid Windows folder name.</param>
@@ -99,6 +93,56 @@ public static partial class ExplorerFiles
     {
         ValidateName(name);
         Complete(CreateDirectoryW(Path.Combine(Path.GetFullPath(directory), name), 0), CancellationToken.None);
+    }
+
+    /// <summary>Shares the same counters throughout a folder tree.</summary>
+    /// <param name="source">File or folder to copy.</param>
+    /// <param name="destinationDirectory">Existing destination folder.</param>
+    /// <param name="meter">Shared progress and cancellation.</param>
+    /// <exception cref="IOException">The destination is inside the source tree.</exception>
+    internal static void CopyTracked(string source, string destinationDirectory, TransferMeter meter)
+    {
+        var token = meter.Token;
+        token.ThrowIfCancellationRequested();
+        var sourcePath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
+        var destination = Destination(sourcePath, destinationDirectory);
+        var attributes = File.GetAttributes(sourcePath);
+        var state = GCHandle.Alloc(meter);
+        try
+        {
+            if ((attributes & FileAttributes.Directory) == 0)
+            {
+                CopyLeaf(sourcePath, destination, state, token);
+                return;
+            }
+
+            CheckEntry(attributes, sourcePath);
+            var root = ResolveDirectory(sourcePath);
+            var parent = ResolveDirectory(Path.GetDirectoryName(destination)!);
+            if (parent.Equals(root, StringComparison.OrdinalIgnoreCase) || parent.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new IOException("Choose a destination outside the source folder.");
+            }
+
+            CopyBranch(root, Path.Join(parent, Path.GetFileName(sourcePath)), MaximumDepth, state, token);
+        }
+        finally
+        {
+            state.Free();
+        }
+    }
+
+    /// <summary>Rejects link traversal and implicit downloads inside a recursive copy.</summary>
+    /// <param name="attributes">Current filesystem attributes.</param>
+    /// <param name="path">Item to report.</param>
+    /// <exception cref="NotSupportedException">The tree contains a redirected or unavailable item.</exception>
+    internal static void CheckEntry(FileAttributes attributes, string path)
+    {
+        const FileAttributes Recall = (FileAttributes)0x00440000;
+        if ((attributes & (FileAttributes.ReparsePoint | FileAttributes.Offline | Recall)) != 0)
+        {
+            throw new NotSupportedException($"Use Windows Explorer to copy linked or provider-managed items. Stopped at {path}");
+        }
     }
 
     /// <summary>Converts an immediately preceding Windows result to an exception.</summary>
@@ -132,13 +176,110 @@ public static partial class ExplorerFiles
         throw new Win32Exception(result & NativeErrorMask);
     }
 
-    /// <summary>Checks cancellation while the owning copy keeps the token rooted.</summary>
+    /// <summary>Checks cancellation and counts completed native file chunks.</summary>
     /// <param name="message">The native progress message.</param>
-    /// <param name="data">The rooted cancellation token.</param>
+    /// <param name="data">The rooted transfer meter.</param>
     /// <returns>COPYFILE2_PROGRESS_CANCEL or COPYFILE2_PROGRESS_CONTINUE.</returns>
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    internal static uint Progress(nint message, nint data) =>
-        ((CancellationToken)GCHandle.FromIntPtr(data).Target!).IsCancellationRequested ? 1U : 0U;
+    internal static unsafe uint Progress(nint message, nint data)
+    {
+        const int ChunkFinished = 2;
+        const int HeaderBytes = 16;
+        const int Handles = 2;
+        var meter = (TransferMeter)GCHandle.FromIntPtr(data).Target!;
+        if (meter.Token.IsCancellationRequested)
+        {
+            return 1;
+        }
+
+        if (message != 0 && *(int*)message == ChunkFinished)
+        {
+            // COPYFILE2_MESSAGE header, stream and flags, two handles, then the chunk number.
+            var offset = HeaderBytes + (Handles * IntPtr.Size) + sizeof(long);
+            meter.Advance(*(long*)(message + offset));
+        }
+
+        return 0;
+    }
+
+    /// <summary>Resolves ancestor junctions and short names before testing containment.</summary>
+    /// <param name="path">An existing directory.</param>
+    /// <returns>The normalized native path.</returns>
+    /// <exception cref="Win32Exception">The directory cannot be opened or resolved.</exception>
+    private static unsafe string ResolveDirectory(string path)
+    {
+        const uint BackupSemantics = 0x02000000;
+        const int Capacity = 32_768;
+        using var directory = CreateFileW(path, 0, FileShare.ReadWrite | FileShare.Delete, 0, FileMode.Open, BackupSemantics, 0);
+        char* buffer = stackalloc char[Capacity];
+        var length = GetFinalPathNameByHandleW(directory, buffer, Capacity, 0);
+        if (length == 0)
+        {
+            throw new Win32Exception(Marshal.GetLastPInvokeError());
+        }
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(length, (uint)Capacity);
+        return new(buffer, 0, (int)length);
+    }
+
+    /// <summary>Streams a depth-first copy, retaining only the active directory chain.</summary>
+    /// <param name="source">Source directory.</param>
+    /// <param name="destination">New directory to create exclusively.</param>
+    /// <param name="remaining">Remaining safe depth.</param>
+    /// <param name="state">Shared native progress context.</param>
+    /// <param name="token">Transfer lifetime.</param>
+    /// <exception cref="NotSupportedException">The depth limit was reached.</exception>
+    private static void CopyBranch(string source, string destination, int remaining, GCHandle state, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (remaining == 0)
+        {
+            throw new NotSupportedException("Use Windows Explorer to copy folders deeper than 128 levels.");
+        }
+
+        Complete(CreateDirectoryW(destination, 0), token);
+        var entries = new FileSystemEnumerable<(string Path, FileAttributes Attributes)>(
+            source,
+            static (ref FileSystemEntry entry) => (entry.ToFullPath(), entry.Attributes),
+            TreeOptions);
+        foreach (var (path, attributes) in entries)
+        {
+            token.ThrowIfCancellationRequested();
+            CheckEntry(attributes, path);
+            var leaf = Path.GetFileName(path);
+            ValidateName(leaf);
+            var target = Path.Join(destination, leaf);
+            if ((attributes & FileAttributes.Directory) != 0)
+            {
+                CopyBranch(path, target, remaining - 1, state, token);
+            }
+            else
+            {
+                CopyLeaf(path, target, state, token);
+            }
+        }
+    }
+
+    /// <summary>Transfers one file using the operation's shared cancellation context.</summary>
+    /// <param name="sourcePath">Source file.</param>
+    /// <param name="destination">New file path.</param>
+    /// <param name="state">Rooted transfer meter.</param>
+    /// <param name="token">Transfer lifetime.</param>
+    private static unsafe void CopyLeaf(string sourcePath, string destination, GCHandle state, CancellationToken token)
+    {
+        // COPYFILE2_PROGRESS_CANCEL removes only the incomplete destination Windows created.
+        Span<byte> buffer = stackalloc byte[CopyParameterCapacity];
+        var parameters = buffer[..(CopyParameterPrefix + (DevicePrefixLength * IntPtr.Size))];
+        parameters.Clear();
+        BinaryPrimitives.WriteUInt32LittleEndian(parameters, (uint)parameters.Length);
+        BinaryPrimitives.WriteUInt32LittleEndian(parameters[CopyFlagsOffset..], 1);
+        fixed (byte* native = parameters)
+        {
+            *(nint*)(native + CopyParameterPrefix + IntPtr.Size) = (nint)(delegate* unmanaged[Stdcall]<nint, nint, uint>)&Progress;
+            *(nint*)(native + CopyParameterPrefix + (CopyContextSlot * IntPtr.Size)) = GCHandle.ToIntPtr(state);
+            CompleteCopy(CopyFile2(sourcePath, destination, native), token);
+        }
+    }
 
     /// <summary>Builds a destination from the source leaf, rejecting volume roots.</summary>
     /// <param name="source">The normalized source.</param>
@@ -158,7 +299,7 @@ public static partial class ExplorerFiles
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         var stem = name.AsSpan(0, name.IndexOf('.') is var dot && dot >= 0 ? dot : name.Length).TrimEnd();
-        if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || name[^1] is '.' or ' ' || IsDevice(stem))
+        if (name.IndexOfAny(InvalidCharacters) >= 0 || name[^1] is '.' or ' ' || IsDevice(stem))
         {
             throw new ArgumentException("Use a valid Windows file or folder name.", nameof(name));
         }
@@ -183,6 +324,14 @@ public static partial class ExplorerFiles
         stem.Length == DevicePrefixLength + 1
         && (stem[..DevicePrefixLength].Equals("COM", StringComparison.OrdinalIgnoreCase) || stem[..DevicePrefixLength].Equals("LPT", StringComparison.OrdinalIgnoreCase))
         && stem[DevicePrefixLength] is >= '1' and <= '9' or '¹' or '²' or '³';
+
+    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static partial SafeFileHandle CreateFileW(string path, uint access, FileShare share, nint security, FileMode mode, uint flags, nint template);
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static unsafe partial uint GetFinalPathNameByHandleW(SafeFileHandle handle, char* path, uint capacity, uint flags);
 
     [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

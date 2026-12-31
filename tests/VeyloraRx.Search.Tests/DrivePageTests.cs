@@ -23,6 +23,35 @@ public sealed class DrivePageTests
     /// <summary>Header and single entry bytes.</summary>
     private const int RecordBytes = 28;
 
+    /// <summary>Checks allocation-free reuse, ordered matching and changed directory and file names.</summary>
+    /// <returns>Verification task.</returns>
+    [Test]
+    public async Task WarmRefreshUsesExactPaths()
+    {
+        const int Passes = 256;
+        const string Other = $"{Prefix}next.txt";
+        var paths = new List<string> { FilePath, Other };
+        var page = DrivePage.Load(DrivePage.Create(paths).Data, Root);
+        _ = page.Refresh(paths);
+        var reused = true;
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        for (var pass = 0; pass < Passes; pass++)
+        {
+            reused &= ReferenceEquals(page, page.Refresh(paths));
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        await Assert.That(reused).IsTrue();
+        await Assert.That(allocated).IsEqualTo(0L);
+        await Assert.That(page.Refresh([FilePath]).Count).IsEqualTo(1);
+        await Assert.That(ReferenceEquals(page, page.Refresh([Other, FilePath]))).IsFalse();
+        await Assert.That(ReferenceEquals(page, page.Refresh([FilePath, $"{Prefix}NEXT.txt"]))).IsFalse();
+        await Assert.That(ReferenceEquals(page, page.Refresh([FilePath, Other.ToUpperInvariant()]))).IsFalse();
+        await Assert.That(ReferenceEquals(page, page.Refresh([FilePath, $"{Other}x"]))).IsFalse();
+        await Assert.That(() => page.Refresh(null!)).Throws<ArgumentNullException>();
+        await Assert.That(() => page.Refresh([FilePath, "relative"])).Throws<ArgumentException>();
+    }
+
     /// <summary>Validates filtering against exact substring matches across different directory prefixes.</summary>
     /// <returns>Assertion task.</returns>
     [Test]
@@ -36,6 +65,7 @@ public sealed class DrivePageTests
         }
 
         var page = DrivePage.Load(DrivePage.Create(paths).Data, Root);
+        await Assert.That(ReferenceEquals(page, page.Refresh(paths))).IsTrue();
         foreach (var term in new[] { "xxz", "révision", "e-", "ChIvE-31.", "RÉV", "xT", "IVE-511", "rch!vE", "archive-no" })
         {
             var matches = new List<string>();

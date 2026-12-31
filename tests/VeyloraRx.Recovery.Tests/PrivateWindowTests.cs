@@ -82,7 +82,10 @@ public partial class PrivateWindowTests
         await Assert.That(platform.IsGone(captured)).IsTrue();
         using var scenario = new GuardScenario();
         await Assert.That(scenario.Journal.Prepare(captured.Explorer, [captured])).IsTrue();
-        await Assert.That(scenario.Journal.RestoreOwned(platform, captured.Explorer)).IsTrue();
+        await Assert.That(scenario.Journal.RestoreOwned(platform, captured.Explorer)).IsFalse();
+        await Assert.That(File.Exists(scenario.Path)).IsTrue();
+        var ready = new RecoveryNativeOperations { ShellWindow = static () => 1, PrimaryVisible = static () => true };
+        await Assert.That(scenario.Journal.Restore(platform, captured.Explorer, native: ready)).IsEqualTo(ReplayResult.Complete);
         await Assert.That(File.Exists(scenario.Path)).IsFalse();
     }
 

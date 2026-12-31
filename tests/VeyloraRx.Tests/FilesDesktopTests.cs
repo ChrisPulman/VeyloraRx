@@ -2,6 +2,7 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Runtime.InteropServices;
 using VeyloraRx.Core;
 using VeyloraRx.Recovery;
 using static VeyloraRx.NativeMethods;
@@ -32,6 +33,9 @@ public sealed partial class DesktopTests
     /// <summary>File page semantic identifier.</summary>
     private const string FilesPageName = "Files";
 
+    /// <summary>Shared paste action.</summary>
+    private const string PasteCommand = "paste";
+
     /// <summary>Renamed fixture filename.</summary>
     private const string RenamedFileName = "Renamed.txt";
 
@@ -45,6 +49,15 @@ public sealed partial class DesktopTests
     {
         var trace = await SessionTrace(CheckFileNavigation);
         await Assert.That(trace).IsEqualTo("True|True|True|True|True|True|True|True|True|True|True|True");
+    }
+
+    /// <summary>Copies a folder from the compact action menu to another directory.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task CompactFolderCopy()
+    {
+        var trace = await SessionTrace(CheckCompactFolderCopy);
+        await Assert.That(trace).IsEqualTo("True|True");
     }
 
     /// <summary>Verifies contextual menus, local copy, move, rename and new folder commands.</summary>
@@ -88,6 +101,39 @@ public sealed partial class DesktopTests
         await Assert.That(TileText.PageIcon(FilesPageName)).IsEqualTo("\uE8B7");
         await Assert.That(TileText.Icon(folder)).IsEqualTo("\uE8B7");
         await Assert.That(TileText.Hint(new(FilesPageName, "open", FilesPageName))).IsEqualTo("Browse connected drives. Choose a folder or type a path, then use View and Actions.");
+    }
+
+    /// <summary>Checks a second selection of Name reverses only the file group in compact Files.</summary>
+    /// <returns>Results from a private desktop.</returns>
+    [Test]
+    public async Task CompactReverseOrder()
+    {
+        var result = await SessionTrace(CheckCompactOrder);
+        await Assert.That(result).IsEqualTo("True|True");
+    }
+
+    /// <summary>Uses the injected launch boundary to observe the first file after each sort.</summary>
+    /// <returns>Observed file choices.</returns>
+    private static List<string> CheckCompactOrder()
+    {
+        using var fixture = new FilesFixture();
+        var last = Path.Combine(fixture.Data, "Zulu.txt");
+        File.WriteAllText(last, "z");
+        fixture.Open();
+        var trace = new List<string>();
+        foreach (var expected in new[] { last, fixture.File })
+        {
+            fixture.Host.Navigate(fixture.Data);
+            fixture.Wait(MovedFileCount);
+            fixture.Host.FileToolbar(Desktop.ViewButton);
+            fixture.Choose(1);
+            fixture.Wait(MovedFileCount);
+            fixture.Choose(1);
+            trace.Add((fixture.Launches[^1] == expected).ToString());
+            fixture.Open(MovedFileCount);
+        }
+
+        return trace;
     }
 
     /// <summary>Drives the virtual list and toolbar without displaying the desktop.</summary>
@@ -153,21 +199,24 @@ public sealed partial class DesktopTests
         var host = fixture.Host;
         fixture.Open();
         host.FileToolbar(Desktop.FilesButton);
-        var trace = new List<string> { (fixture.Count == 4).ToString() };
-        fixture.Choose(0);
+        const int DriveActions = 9;
+        var trace = new List<string> { (fixture.Count == DriveActions).ToString() };
+        fixture.Choose(fixture.Count - CreatedFileCount);
         fixture.Wait(1);
         fixture.Choose(0);
         fixture.Wait(InitialFileCount);
         fixture.Model.State.Select(1);
         host.FileToolbar(Desktop.FilesButton);
-        trace.Add((fixture.Count == 8).ToString());
+        const int FileActions = 16;
+        trace.Add((fixture.Count == FileActions).ToString());
         host.FileCommand("copy-file");
         fixture.Wait(InitialFileCount);
         host.Navigate(fixture.Child);
         fixture.Wait(0);
         host.FileToolbar(Desktop.FilesButton);
-        trace.Add((fixture.Count == 6).ToString());
-        host.FileCommand("paste");
+        const int PasteActions = 11;
+        trace.Add((fixture.Count == PasteActions).ToString());
+        host.FileCommand(PasteCommand);
         fixture.Complete();
         trace.Add(File.Exists(Path.Combine(fixture.Child, "Alpha.txt")).ToString());
         fixture.Wait(1);
@@ -178,13 +227,13 @@ public sealed partial class DesktopTests
         fixture.Choose(0);
         fixture.Complete();
         trace.Add(File.Exists(Path.Combine(fixture.Child, RenamedFileName)).ToString());
-        fixture.Wait(1);
+        fixture.Wait(1, Path.Combine(fixture.Child, RenamedFileName));
         host.FileToolbar(Desktop.FilesButton);
         host.FileCommand("cut");
         fixture.Wait(1);
         host.Navigate(fixture.Data);
         fixture.Wait(InitialFileCount);
-        host.FileCommand("paste");
+        host.FileCommand(PasteCommand);
         fixture.Complete();
         trace.Add((File.Exists(Path.Combine(fixture.Data, RenamedFileName)) && !File.Exists(Path.Combine(fixture.Child, RenamedFileName))).ToString());
         fixture.Wait(MovedFileCount);
@@ -199,6 +248,33 @@ public sealed partial class DesktopTests
         fixture.Wait(0);
         host.FileCommand("windows");
         trace.Add((fixture.Launches.Count == 1 && fixture.Launches[0] == Path.Combine(fixture.Data, CreatedFolderName)).ToString());
+        return trace;
+    }
+
+    /// <summary>Stages the first folder and checks copied contents and conflict handling.</summary>
+    /// <returns>Observed transfer results.</returns>
+    private static List<string> CheckCompactFolderCopy()
+    {
+        using var fixture = new FilesFixture();
+        var destination = Directory.CreateDirectory(Path.Join(Path.GetDirectoryName(fixture.Data), CreatedFolderName)).FullName;
+        File.WriteAllText(Path.Join(fixture.Child, RenamedFileName), BatchContents);
+        fixture.Open();
+        var host = fixture.Host;
+        host.Navigate(fixture.Data);
+        fixture.Wait(InitialFileCount);
+        fixture.Model.State.Select(0);
+        host.FileToolbar(Desktop.FilesButton);
+        fixture.Choose(0);
+        fixture.Wait(InitialFileCount);
+        host.Navigate(destination);
+        fixture.Wait(0);
+        host.FileCommand(PasteCommand);
+        fixture.Complete();
+        var copied = Path.Join(destination, Path.GetFileName(fixture.Child), RenamedFileName);
+        var trace = new List<string> { (File.ReadAllText(copied) == BatchContents).ToString() };
+        host.FileCommand(PasteCommand);
+        fixture.Complete();
+        trace.Add((fixture.Model.Alerts.Count == 1 && File.ReadAllText(copied) == BatchContents).ToString());
         return trace;
     }
 
@@ -221,13 +297,13 @@ public sealed partial class DesktopTests
         trace.Add((fixture.Count == 6).ToString());
         host.Navigate(fixture.Data);
         fixture.Wait(InitialFileCount);
-        host.PerformFileOperation("copy", fixture.File, fixture.Child, string.Empty, cancelled.Token);
+        host.PerformFileOperation("copy", [fixture.File], fixture.Child, string.Empty, cancelled.Token);
         host.Drain();
         trace.Add((fixture.Model.Alerts.Count == 1).ToString());
-        host.PerformFileOperation("copy", Path.Combine(fixture.Data, "missing.txt"), fixture.Child, string.Empty, CancellationToken.None);
+        host.PerformFileOperation("copy", [Path.Combine(fixture.Data, "missing.txt")], fixture.Child, string.Empty, CancellationToken.None);
         host.Drain();
         trace.Add((fixture.Model.Alerts.Count == 2).ToString());
-        host.PerformFileOperation("new", string.Empty, fixture.Data, "bad/name", CancellationToken.None);
+        host.PerformFileOperation("new", [string.Empty], fixture.Data, "bad/name", CancellationToken.None);
         host.Drain();
         trace.Add((fixture.Model.Alerts.Count == 3).ToString());
         host.Navigate(Path.Combine(fixture.Data, "unavailable"));
@@ -242,7 +318,7 @@ public sealed partial class DesktopTests
         fixture.Model.State.SetQuery("stale");
         fixture.Choose(1);
         host.FileToolbar(Desktop.FilesButton);
-        trace.Add((fixture.Count == 5 && fixture.Launches.Count == 0).ToString());
+        trace.Add((fixture.Count == 8 && fixture.Launches.Count == 0).ToString());
         host.Navigate(fixture.Data);
         fixture.Wait(InitialFileCount);
         fixture.Choose(1);
@@ -269,18 +345,19 @@ public sealed partial class DesktopTests
         host.Navigate(fixture.Child);
         fixture.Wait(0);
         host.FileToolbar(Desktop.FilesButton);
-        trace.Add((fixture.Count == 5).ToString());
+        const int EmptyFolderActions = 10;
+        trace.Add((fixture.Count == EmptyFolderActions).ToString());
         host.FileToolbar(Desktop.ViewButton);
         trace.Add((fixture.Count == 6).ToString());
         host.FileCommand("new");
         fixture.Model.State.SetQuery("Cancelled folder");
         fixture.Choose(0);
         host.FileToolbar(Desktop.FilesButton);
-        trace.Add((fixture.Count == 5).ToString());
+        trace.Add((fixture.Count == 7).ToString());
         host.FileCommand("cancel");
         fixture.Model.State.Open(ShellPage.Search);
         fixture.Complete();
-        host.PerformFileOperation("new", string.Empty, fixture.Data, "After page", CancellationToken.None);
+        host.PerformFileOperation("new", [string.Empty], fixture.Data, "After page", CancellationToken.None);
         host.Drain();
         trace.Add((Directory.Exists(Path.Combine(fixture.Data, "After page")) && fixture.Model.State.Page == ShellPage.Search).ToString());
         return trace;
@@ -301,7 +378,9 @@ public sealed partial class DesktopTests
         /// <summary>Initializes a new instance of the <see cref="FilesFixture"/> class.</summary>
         /// <param name="catalog">Optional shared drive fixture.</param>
         /// <param name="cloud">Optional local sync roots.</param>
-        internal FilesFixture(DriveCatalog? catalog = null, Func<Tile[]>? cloud = null)
+        /// <param name="reveal">Optional independent emergency request.</param>
+        /// <param name="copy">Optional worker-side copy operation.</param>
+        internal FilesFixture(DriveCatalog? catalog = null, Func<Tile[]>? cloud = null, EventWaitHandle? reveal = null, Action<string, string, Windows.TransferMeter>? copy = null)
         {
             Data = Directory.CreateDirectory(Path.Combine(_root.FullName, "Data")).FullName;
             Child = Directory.CreateDirectory(Path.Combine(Data, "A folder")).FullName;
@@ -310,12 +389,48 @@ public sealed partial class DesktopTests
             Model = new(_root.FullName, _root.FullName);
             Host = new(Model, _recovery)
             {
+                CopyItem = copy ?? Windows.ExplorerFiles.CopyTracked,
                 EnumerateDisplays = static () => [FixtureScreens().Primary],
+                ReadFileClipboard = owner =>
+                {
+                    FileReads.Add(owner);
+                    return [.. ClipboardPaths];
+                },
+                WriteFileClipboard = (owner, paths) =>
+                {
+                    FileWrites.Add((owner, paths.ToArray()));
+                    return !ClipboardBusy;
+                },
+                WriteClipboard = (owner, text) =>
+                {
+                    PathWrites.Add((owner, text));
+                    return !ClipboardBusy;
+                },
+                RevealRequest = reveal,
+                CreateFileMenu = () => FailPopup ? 0 : CreatePopupMenu(),
+                TrackFileMenu = (menu, _, x, y, owner, _) => Popup(menu, x, y, owner),
+                ExecuteControl = id =>
+                {
+                    PlaceRequests.Add(id);
+                    if (FailLaunch)
+                    {
+                        throw new System.ComponentModel.Win32Exception();
+                    }
+                },
                 LaunchFile = (_, path) => RecordLaunch(path),
+                SelectInExplorer = (folder, count, items, flags) => SelectItems(folder, count, items, flags),
+                PresentProperties = (data, flags) => ShowBatch(data, flags),
+                LaunchProperties = RecordPropertyRequest,
+                ChooseApplication = (owner, request) =>
+                {
+                    var path = Marshal.PtrToStringUni(Marshal.ReadIntPtr(request));
+                    OpenWithRequests.Add((owner, path, Marshal.ReadIntPtr(request, IntPtr.Size), Marshal.ReadInt32(request, IntPtr.Size + IntPtr.Size)));
+                    return PickerResult;
+                },
                 Drives = catalog,
                 CloudFolders = cloud ?? (static () => []),
-                KeyState = key => ControlDown && key == 0x11 ? (short)-1 : (short)0,
-                CreateFeed = publish => FailFeed ? throw new IOException() : new((revision, view) =>
+                KeyState = key => (ControlDown && key == 0x11) || (ShiftDown && key == 0x10) || (WindowsDown && key == 0x5B) ? (short)-1 : (short)0,
+                CreateFeed = publish => FailFeed ? throw FeedFailure : new((revision, view) =>
                 {
                     _ = Interlocked.Exchange(ref _revision, revision);
                     publish(revision, view);
@@ -324,6 +439,12 @@ public sealed partial class DesktopTests
             };
             Host.Prepare(true);
         }
+
+        /// <summary>Gets or sets a value indicating whether allocation fails.</summary>
+        internal bool FailPopup { get; set; }
+
+        /// <summary>Gets or sets the menu choice on the desktop thread.</summary>
+        internal Func<nint, int, int, nint, int> Popup { get; set; } = static (_, _, _, _) => 0;
 
         /// <summary>Gets the isolated host.</summary>
         internal Desktop Host { get; }
@@ -349,17 +470,59 @@ public sealed partial class DesktopTests
         /// <summary>Gets the last delivered worker revision.</summary>
         internal long Revision => Volatile.Read(ref _revision);
 
+        /// <summary>Gets simulated external files.</summary>
+        internal List<string> ClipboardPaths { get; } = [];
+
+        /// <summary>Gets reader windows for external imports.</summary>
+        internal List<nint> FileReads { get; } = [];
+
+        /// <summary>Gets the paths passed to the simulated Windows file clipboard.</summary>
+        internal List<(nint Owner, string[] Paths)> FileWrites { get; } = [];
+
+        /// <summary>Gets the text passed to the clipboard boundary.</summary>
+        internal List<(nint Owner, string Text)> PathWrites { get; } = [];
+
+        /// <summary>Gets or sets whether the clipboard is unavailable.</summary>
+        internal bool ClipboardBusy { get; set; }
+
         /// <summary>Gets recorded file handoffs.</summary>
         internal List<string> Launches { get; } = [];
+
+        /// <summary>Gets the native chooser inputs while the file path is pinned.</summary>
+        internal List<(nint Owner, string? Path, nint ClassName, int Flags)> OpenWithRequests { get; } = [];
+
+        /// <summary>Gets or sets the simulated chooser HRESULT.</summary>
+        internal int PickerResult { get; set; }
+
+        /// <summary>Gets Properties requests without opening any real property sheets.</summary>
+        internal List<(nint Owner, string Path)> PropertyRequests { get; } = [];
 
         /// <summary>Gets or sets a value indicating whether Control is held.</summary>
         internal bool ControlDown { get; set; }
 
+        /// <summary>Gets or sets a value indicating whether Shift is held.</summary>
+        internal bool ShiftDown { get; set; }
+
+        /// <summary>Gets or sets whether the Windows key is held.</summary>
+        internal bool WindowsDown { get; set; }
+
+        /// <summary>Gets the virtual folders sent to Windows.</summary>
+        internal List<string> PlaceRequests { get; } = [];
+
         /// <summary>Gets or sets a value indicating whether a requested launch should fail.</summary>
         internal bool FailLaunch { get; set; }
 
+        /// <summary>Gets or sets the isolated Explorer selection endpoint.</summary>
+        internal Func<nint, uint, nint, uint, int> SelectItems { get; set; } = static (_, _, _, _) => 0;
+
+        /// <summary>Gets or sets the merged property sheet callback.</summary>
+        internal Func<nint, uint, int> ShowBatch { get; set; } = static (_, _) => 0;
+
         /// <summary>Gets or sets a value indicating whether the next feed creation fails.</summary>
         internal bool FailFeed { get; set; }
+
+        /// <summary>Gets or sets the simulated error during file window setup.</summary>
+        internal Exception FeedFailure { get; set; } = new IOException();
 
         /// <inheritdoc/>
         public void Dispose()
@@ -384,21 +547,23 @@ public sealed partial class DesktopTests
         {
             const nuint FileDoubleClick = 0x200CA;
             Model.State.Select(index);
-            _ = SendMessage(List, SelectRowMessage, (nuint)index, 0);
+            _ = SendMessage(List, SetBrowserSelection, 0, -1);
+            _ = SendMessage(List, SetBrowserSelection, 1, index);
             _ = SendMessage(Host.Panel, CommandMessage, FileDoubleClick, 0);
         }
 
         /// <summary>Drains prepared worker snapshots until the expected virtual count is visible.</summary>
         /// <param name="count">Expected rows.</param>
+        /// <param name="firstPath">Required first row after a same-count refresh.</param>
         /// <exception cref="TimeoutException">The worker failed to publish in time.</exception>
-        internal void Wait(int count)
+        internal void Wait(int count, string? firstPath = null)
         {
             const int TimeoutSeconds = 5;
             if (!SpinWait.SpinUntil(
                 () =>
             {
                 Host.Drain();
-                return Count == count;
+                return Count == count && (firstPath is null || Host.ResultAt(0).Target == firstPath);
             },
                 TimeSpan.FromSeconds(TimeoutSeconds)))
             {
@@ -417,6 +582,16 @@ public sealed partial class DesktopTests
             }
 
             Host.Drain();
+        }
+
+        /// <summary>Captures a property sheet request without opening Windows UI.</summary>
+        /// <param name="owner">Owning frame.</param>
+        /// <param name="path">Selected path.</param>
+        /// <returns>Simulated launch status.</returns>
+        private int RecordPropertyRequest(nint owner, string path)
+        {
+            PropertyRequests.Add((owner, path));
+            return FailLaunch ? 0 : 1;
         }
 
         /// <summary>Records a handoff without starting Windows applications.</summary>

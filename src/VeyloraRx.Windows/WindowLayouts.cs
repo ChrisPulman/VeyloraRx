@@ -15,7 +15,10 @@ public sealed class WindowLayouts : IDisposable
     private readonly int _ownerThread;
 
     /// <summary>Stores the latest successfully moved task placements.</summary>
-    private List<LayoutTarget> _undo = [];
+    private readonly List<LayoutTarget> _undo = [];
+
+    /// <summary>Detects nested lifetime notifications during native capture or placement.</summary>
+    private long _revision;
 
     /// <summary>Tracks session disposal.</summary>
     private int _disposed;
@@ -52,25 +55,29 @@ public sealed class WindowLayouts : IDisposable
             return 0;
         }
 
+        var revision = _revision;
         var workspace = _platform.Capture(anchor);
         var rectangles = WindowLayoutGeometry.Create(kind, workspace.Area, workspace.Targets.Count);
-        var moved = new List<LayoutTarget>(rectangles.Length);
+        var moved = 0;
         for (var index = 0; index < rectangles.Length; index++)
         {
             var target = workspace.Targets[index];
             var rectangle = rectangles[index];
-            if (rectangle.Right > rectangle.Left && rectangle.Bottom > rectangle.Top && _platform.Apply(in target, in rectangle, workspace))
+            if (rectangle.Right <= rectangle.Left || rectangle.Bottom <= rectangle.Top || !TryPlace(in target, in rectangle, workspace, revision))
             {
-                moved.Add(target);
+                continue;
             }
+
+            if (moved == 0)
+            {
+                _undo.Clear();
+            }
+
+            _undo.Add(target);
+            moved++;
         }
 
-        if (moved.Count != 0)
-        {
-            _undo = moved;
-        }
-
-        return moved.Count;
+        return moved;
     }
 
     /// <summary>Snaps a matching task within its monitor work area and retains one undo snapshot.</summary>
@@ -85,6 +92,7 @@ public sealed class WindowLayouts : IDisposable
             return false;
         }
 
+        var revision = _revision;
         var workspace = _platform.Capture(item);
         if (workspace.Targets.Count != 1 || workspace.Targets[0].Window != item || !WindowLayoutGeometry.TrySnap(zone, workspace.Area, out var rectangle))
         {
@@ -92,13 +100,33 @@ public sealed class WindowLayouts : IDisposable
         }
 
         var target = workspace.Targets[0];
-        if (!_platform.Apply(in target, in rectangle, workspace))
+        if (!TryPlace(in target, in rectangle, workspace, revision))
         {
             return false;
         }
 
-        _undo = [target];
+        _undo.Clear();
+        _undo.Add(target);
         return true;
+    }
+
+    /// <summary>Discards the previous lifetime of a created or destroyed window on the owning UI thread.</summary>
+    /// <param name="window">Handle delivered by the window event hook.</param>
+    public void ForgetWindow(nint window)
+    {
+        if (!CanUse())
+        {
+            return;
+        }
+
+        _revision++;
+        for (var index = _undo.Count - 1; index >= 0; index--)
+        {
+            if (_undo[index].Window.Handle == window)
+            {
+                _undo.RemoveAt(index);
+            }
+        }
     }
 
     /// <summary>Restores the latest layout's matching task identities once.</summary>
@@ -111,15 +139,18 @@ public sealed class WindowLayouts : IDisposable
         }
 
         var restored = 0;
-        foreach (var target in _undo)
+
+        // Consume before crossing the native boundary. A nested event can retire another target.
+        while (_undo.Count != 0)
         {
+            var target = _undo[^1];
+            _undo.RemoveAt(_undo.Count - 1);
             if (_platform.Restore(in target))
             {
                 restored++;
             }
         }
 
-        _undo.Clear();
         return restored;
     }
 
@@ -144,6 +175,15 @@ public sealed class WindowLayouts : IDisposable
     /// <param name="item">The task snapshot.</param>
     /// <returns>Whether every required identity component is known.</returns>
     private static bool HasIdentity(WindowItem item) => item.Handle != 0 && item.ProcessId != 0 && item.ProcessStartTime > 0 && item.ThreadId != 0;
+
+    /// <summary>Stops a stale batch if native calls dispatch window lifetime events.</summary>
+    /// <param name="target">Captured task.</param>
+    /// <param name="rectangle">Destination.</param>
+    /// <param name="workspace">Original display.</param>
+    /// <param name="revision">Lifetime revision before capture.</param>
+    /// <returns>Whether the placement was accepted without an intervening lifetime change.</returns>
+    private bool TryPlace(in LayoutTarget target, in LayoutRectangle rectangle, LayoutWorkspace workspace, long revision) =>
+        revision == _revision && _platform.Apply(in target, in rectangle, workspace) && revision == _revision;
 
     /// <summary>Checks lifetime and UI-thread ownership.</summary>
     /// <returns>Whether a session operation is allowed.</returns>

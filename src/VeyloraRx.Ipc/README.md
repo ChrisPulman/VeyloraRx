@@ -6,6 +6,8 @@ Host `new IpcServer(handler).RunAsync(shutdownToken)` on a worker. The handler h
 
 Frames use a four-byte little-endian length and explicit AOT-safe UTF-8 JSON, limited to 64 KiB. Unknown and duplicate object members are rejected. Eight client lanes and eight outstanding callbacks are allowed, with a five-second deadline per exchange. Handlers must honor cancellation and must not begin a delayed mutation after cancellation; a timeout cannot retract an action already handed off. Even an uncooperative handler retains its callback slot until completion, preventing unbounded callback accumulation. Unexpected handler failures stop the remaining lanes and propagate to the host promptly.
 
+The client help and parser share an ordered catalogue. Both endpoints validate the topic before dispatch. The desktop uses the parsed topic to open each panel. `performance`, `pins` and `plans` accept no arguments. They return `Performance`, `Pins` and `Plans` respectively. `dock` remains an alias for `pins`. With no arguments, `timer`, `todo` and `event` also open Plans.
+
 The `files` topic opens the compact launcher panel. Its only accepted argument is `window`, which creates a fresh modeless Explorer window in the running shell. All windows share one drive catalog. The command accepts no paths.
 
 The `folder` topic accepts exactly one ID of up to 32 lowercase ASCII letters or hyphens. The host checks the [Explorer destinations](../../docs/Windows-access.md#explorer-destinations) before dispatch. Unknown IDs, paths and raw URIs cannot reach Explorer. Success returns `handed_off` and the ID. Windows owns display of the result. The `quit` and `stop` replies also use `handed_off` because shutdown follows delivery.

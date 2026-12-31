@@ -8,21 +8,23 @@ namespace VeyloraRx.Recovery;
 
 /// <summary>Checks exact Windows process lifetimes before durable recovery mutations.</summary>
 [DebuggerDisplay("Session {SessionId}")]
-public sealed class WindowsRecoveryJournalPlatform : IRecoveryJournalPlatform
+public sealed class WindowsRecoveryJournalPlatform : IRecoveryJournalPlatform, ITaskbarReplay
 {
     /// <summary>Provides the process-lifetime lookup boundary.</summary>
     private readonly Func<int, Process> _lookup;
 
     /// <summary>Provides the exact window-class verification boundary.</summary>
-    private readonly Func<nint, bool> _verify;
+    private readonly Func<nint, bool>? _verify;
 
     /// <summary>Provides bounded native visibility changes.</summary>
     private readonly Func<nint, bool, bool> _setVisible;
 
     /// <summary>Initializes a new instance of the <see cref="WindowsRecoveryJournalPlatform"/> class.</summary>
     public WindowsRecoveryJournalPlatform()
-        : this(Process.GetProcessById, NativeMethods.IsExplorerTaskbar, NativeMethods.SetTaskbarVisibility)
     {
+        _lookup = Process.GetProcessById;
+        _setVisible = NativeMethods.SetTaskbarVisibility;
+        Batch = new();
     }
 
     /// <summary>Initializes a new instance of the <see cref="WindowsRecoveryJournalPlatform"/> class with replaceable native boundaries.</summary>
@@ -53,7 +55,13 @@ public sealed class WindowsRecoveryJournalPlatform : IRecoveryJournalPlatform
     public static string JournalPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VeyloraRx", "recovery", $"session-{CurrentOwner.SessionId}.journal");
 
     /// <inheritdoc/>
+    TaskbarBatch? ITaskbarReplay.Batch => Batch;
+
+    /// <inheritdoc/>
     public int SessionId => CurrentOwner.SessionId;
+
+    /// <summary>Gets the native show operations for the production adapter.</summary>
+    private TaskbarBatch? Batch { get; }
 
     /// <summary>Captures an originally visible taskbar with its exact Explorer lifetime.</summary>
     /// <param name="window">The verified taskbar handle.</param>
@@ -72,6 +80,11 @@ public sealed class WindowsRecoveryJournalPlatform : IRecoveryJournalPlatform
     /// <inheritdoc/>
     public bool Matches(RecoveryWindowIdentity window)
     {
+        if (_verify is null)
+        {
+            return NativeMethods.MatchesTaskbar(window);
+        }
+
         _ = NativeMethods.GetWindowThreadProcessId((nint)window.Handle, out uint processId);
         return processId == (uint)window.Explorer.ProcessId && CheckLifetime(window.Explorer) == true
             && _verify((nint)window.Handle) && NativeMethods.IsSecondaryTaskbar((nint)window.Handle) == window.Secondary;

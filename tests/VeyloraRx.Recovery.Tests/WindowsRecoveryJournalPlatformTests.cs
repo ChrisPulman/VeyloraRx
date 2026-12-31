@@ -6,6 +6,47 @@ namespace VeyloraRx.Recovery.Tests;
 /// <summary>Checks read-only process identity without changing the desktop.</summary>
 public class WindowsRecoveryJournalPlatformTests
 {
+    /// <summary>Checks the actual Explorer identity without changing taskbar visibility.</summary>
+    /// <returns>The assertion task.</returns>
+    [Test]
+    public async Task LiveTaskbarIdentity()
+    {
+        const int Checks = 1024;
+        var handle = NativeMethods.FindWindowEx(0, 0, "Shell_TrayWnd", null);
+        await Assert.That(handle).IsNotEqualTo((nint)0);
+        var identity = WindowsRecoveryJournalPlatform.Capture(handle);
+        var platform = new WindowsRecoveryJournalPlatform();
+        var owner = identity.Explorer;
+        await Assert.That(platform.Matches(identity)).IsTrue();
+        await Assert.That(platform.Matches(identity with { Secondary = true })).IsFalse();
+        await Assert.That(platform.Matches(identity with { Explorer = owner with { CreationTicks = 1 } })).IsFalse();
+        await Assert.That(platform.Matches(identity with { Explorer = owner with { SessionId = -1 } })).IsFalse();
+        await Assert.That(platform.Matches(identity with { Explorer = owner with { ProcessId = int.MaxValue } })).IsFalse();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var valid = true;
+        for (var i = 0; i < Checks; i++)
+        {
+            valid &= platform.Matches(identity);
+        }
+
+        var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+        await Assert.That(valid).IsTrue();
+        await Assert.That(bytes).IsEqualTo(0L);
+    }
+
+    /// <summary>Fails closed for unreadable or unrelated processes.</summary>
+    /// <returns>The assertion task.</returns>
+    [Test]
+    public async Task InvalidNativeIdentity()
+    {
+        var owner = WindowsRecoveryJournalPlatform.CurrentOwner;
+        await Assert.That(NativeMethods.MatchesShellProcess(owner)).IsFalse();
+        await Assert.That(NativeMethods.MatchesShellProcess(owner with { ProcessId = int.MaxValue })).IsFalse();
+        await Assert.That(NativeMethods.HasSession(uint.MaxValue, 0)).IsFalse();
+        await Assert.That(NativeMethods.HasCreationTime(0, 0)).IsFalse();
+        await Assert.That(NativeMethods.HasExplorerImage(0)).IsFalse();
+    }
+
     /// <summary>Distinguishes process lifetime reuse and invalid windows without native mutation.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]

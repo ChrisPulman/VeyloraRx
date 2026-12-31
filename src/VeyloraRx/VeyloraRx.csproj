@@ -18,6 +18,7 @@
     <ProjectReference Include="../VeyloraRx.Ipc/VeyloraRx.Ipc.csproj" />
     <ProjectReference Include="../VeyloraRx.Layout/VeyloraRx.Layout.csproj" />
     <ProjectReference Include="../VeyloraRx.Metrics/VeyloraRx.Metrics.csproj" />
+    <ProjectReference Include="../VeyloraRx.Ntfs/VeyloraRx.Ntfs.csproj" />
     <ProjectReference Include="../VeyloraRx.Plans/VeyloraRx.Plans.csproj" />
     <ProjectReference Include="../VeyloraRx.Recovery/VeyloraRx.Recovery.csproj" />
     <ProjectReference Include="../VeyloraRx.Search/VeyloraRx.Search.csproj" />

@@ -281,6 +281,45 @@ public sealed class PlanBook
         return parsed;
     }
 
+    /// <summary>Skips missing wall times and selects the later instant in an overlap.</summary>
+    /// <param name="date">An unspecified wall time.</param>
+    /// <param name="zone">The schedule zone.</param>
+    /// <returns>The resolved instant or null for a gap.</returns>
+    private static DateTimeOffset? Resolve(DateTime date, TimeZoneInfo zone)
+    {
+        if (zone.IsInvalidTime(date))
+        {
+            return null;
+        }
+
+        var offset = zone.IsAmbiguousTime(date) ? zone.GetAmbiguousTimeOffsets(date).Min() : zone.GetUtcOffset(date);
+        var utcTicks = date.Ticks - offset.Ticks;
+        return utcTicks < 0 || utcTicks > DateTime.MaxValue.Ticks ? null : new DateTimeOffset(date, offset);
+    }
+
+    /// <summary>Jumps directly to the candidate period, retaining month-end intent.</summary>
+    /// <param name="entry">The repeating item.</param>
+    /// <param name="due">The preceding occurrence.</param>
+    /// <param name="today">Today's date in the schedule zone.</param>
+    /// <returns>The candidate wall time.</returns>
+    private static DateTime NextDate(PlanEntry entry, DateTime due, DateTime today)
+    {
+        const int DaysPerWeek = 7;
+        const int MonthsPerYear = 12;
+        if (entry.Recurrence == PlanRecurrence.Monthly)
+        {
+            var months = Math.Max(1, ((today.Year - due.Year) * MonthsPerYear) + today.Month - due.Month);
+            var next = due.AddDays(1 - due.Day).AddMonths(months);
+            var day = entry.RecurrenceDay == 0 ? due.Day : entry.RecurrenceDay;
+            entry.RecurrenceDay = day;
+            return next.AddDays(Math.Min(day, DateTime.DaysInMonth(next.Year, next.Month)) - 1);
+        }
+
+        var days = entry.Recurrence == PlanRecurrence.Weekly ? DaysPerWeek : 1;
+        var intervals = Math.Max(1, (DateOnly.FromDateTime(today).DayNumber - DateOnly.FromDateTime(due).DayNumber) / days);
+        return due.AddDays(intervals * days);
+    }
+
     /// <summary>Parses a task or calendar appointment.</summary>
     /// <param name="title">The command following the plus prefix.</param>
     /// <returns>Whether an item was created.</returns>
@@ -291,6 +330,31 @@ public sealed class PlanBook
             return false;
         }
 
+        const string ZoneMarker = " tz:";
+        var zoneIndex = title.LastIndexOf(ZoneMarker, StringComparison.OrdinalIgnoreCase);
+        var zone = _timeProvider.LocalTimeZone;
+        string? zoneId = null;
+        if (zoneIndex >= 0)
+        {
+            if (!TimeZoneInfo.TryFindSystemTimeZoneById(title[(zoneIndex + ZoneMarker.Length)..].Trim(), out zone))
+            {
+                return false;
+            }
+
+            zoneId = zone.Id;
+            title = title[..zoneIndex].TrimEnd();
+        }
+
+        return AddScheduledPlan(title, zone, zoneId);
+    }
+
+    /// <summary>Creates an item after validating the wall time.</summary>
+    /// <param name="title">The command without the zone suffix.</param>
+    /// <param name="zone">The calendar zone.</param>
+    /// <param name="zoneId">The selected zone identifier or null for local time.</param>
+    /// <returns>Whether the item was created.</returns>
+    private bool AddScheduledPlan(string title, TimeZoneInfo zone, string? zoneId)
+    {
         var recurrence = ReadRecurrence(ref title);
         const string AllDaySuffix = " all-day";
         var allDay = title.EndsWith(AllDaySuffix, StringComparison.OrdinalIgnoreCase);
@@ -299,8 +363,14 @@ public sealed class PlanBook
             title = $"{title[..^AllDaySuffix.Length]} 00:00";
         }
 
-        var due = ReadSchedule(ref title);
-        if (allDay && !due.HasValue)
+        var date = ReadSchedule(ref title, zone);
+        if ((allDay || zoneId is not null) && !date.HasValue)
+        {
+            return false;
+        }
+
+        DateTimeOffset? due = null;
+        if (date.HasValue && (due = Resolve(date.Value, zone)) is null)
         {
             return false;
         }
@@ -311,21 +381,22 @@ public sealed class PlanBook
             due = Now;
         }
 
-        _entries.Add(new PlanEntry { Title = title, Kind = kind, DueAt = due, IsAllDay = allDay, Recurrence = recurrence, RecurrenceDay = due.GetValueOrDefault().Day });
+        _entries.Add(new PlanEntry { Title = title, Kind = kind, ZoneId = zoneId, DueAt = due, IsAllDay = allDay, Recurrence = recurrence, RecurrenceDay = due.GetValueOrDefault().Day });
         return true;
     }
 
     /// <summary>Removes a recognized date suffix from a command.</summary>
     /// <param name="title">The command text.</param>
-    /// <returns>The local scheduled instant, if recognized.</returns>
-    private DateTimeOffset? ReadSchedule(ref string title)
+    /// <param name="zone">The calendar used for relative dates.</param>
+    /// <returns>The scheduled wall time, if recognized.</returns>
+    private DateTime? ReadSchedule(ref string title, TimeZoneInfo zone)
     {
         var tomorrow = title.LastIndexOf(TomorrowMarker, StringComparison.OrdinalIgnoreCase);
         if (tomorrow > 0 && TimeOnly.TryParseExact(title[(tomorrow + TomorrowMarker.Length)..], "HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var time))
         {
-            var localDate = Now.Date.AddDays(1).Add(time.ToTimeSpan());
+            var localDate = TimeZoneInfo.ConvertTime(Now, zone).Date.AddDays(1).Add(time.ToTimeSpan());
             title = title[..tomorrow];
-            return new DateTimeOffset(localDate, _timeProvider.LocalTimeZone.GetUtcOffset(localDate));
+            return localDate;
         }
 
         if (title.Length <= DateSuffixLength + 1 || !DateTime.TryParseExact(title[^DateSuffixLength..], "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
@@ -334,7 +405,7 @@ public sealed class PlanBook
         }
 
         title = title[..^(DateSuffixLength + 1)];
-        return new DateTimeOffset(date, _timeProvider.LocalTimeZone.GetUtcOffset(date));
+        return date;
     }
 
     /// <summary>Creates one immutable display snapshot.</summary>
@@ -346,7 +417,12 @@ public sealed class PlanBook
         for (var index = 0; index < _entries.Count; index++)
         {
             var entry = _entries[index];
-            rows[index] = new(entry.Id, entry.Title, entry.Kind, entry.IsCompleted, entry.IsPaused, entry.DueAt, Remaining(entry)) { Recurrence = entry.Recurrence, IsAllDay = entry.IsAllDay };
+            rows[index] = new(entry.Id, entry.Title, entry.Kind, entry.IsCompleted, entry.IsPaused, entry.DueAt, Remaining(entry))
+            {
+                ZoneId = entry.ZoneId,
+                Recurrence = entry.Recurrence,
+                IsAllDay = entry.IsAllDay,
+            };
             if (entry.Kind == PlanKind.Timer && !entry.IsCompleted && !entry.IsPaused)
             {
                 _hasRunningTimers = true;
@@ -430,32 +506,35 @@ public sealed class PlanBook
             return false;
         }
 
-        var due = entry.DueAt.Value.DateTime;
-        var now = Now.DateTime;
-        const int DaysPerWeek = 7;
-        const int MonthsPerYear = 12;
-        if (entry.Recurrence == PlanRecurrence.Monthly)
+        var zone = _timeProvider.LocalTimeZone;
+        if (entry.ZoneId is not null && !TimeZoneInfo.TryFindSystemTimeZoneById(entry.ZoneId, out zone))
         {
-            var months = Math.Max(1, ((now.Year - due.Year) * MonthsPerYear) + now.Month - due.Month);
-            var next = due.AddDays(1 - due.Day).AddMonths(months);
-            var day = entry.RecurrenceDay == 0 ? due.Day : entry.RecurrenceDay;
-            entry.RecurrenceDay = day;
-            due = next.AddDays(Math.Min(day, DateTime.DaysInMonth(next.Year, next.Month)) - 1);
-            if (due <= now)
-            {
-                next = due.AddDays(1 - due.Day).AddMonths(1);
-                due = next.AddDays(Math.Min(day, DateTime.DaysInMonth(next.Year, next.Month)) - 1);
-            }
-        }
-        else
-        {
-            var days = entry.Recurrence == PlanRecurrence.Weekly ? DaysPerWeek : 1;
-            var intervals = Math.Max(1, (int)Math.Floor((now - due).TotalDays / days) + 1);
-            due = due.AddDays(intervals * days);
+            // Keep the series pending until Windows can resolve the saved zone again.
+            return true;
         }
 
-        entry.DueAt = new DateTimeOffset(due, _timeProvider.LocalTimeZone.GetUtcOffset(due));
-        return true;
+        var now = Now;
+        var today = TimeZoneInfo.ConvertTime(now, zone).Date;
+        var due = entry.DueAt.Value.DateTime;
+        try
+        {
+            do
+            {
+                due = NextDate(entry, due, today);
+                var candidate = Resolve(due, zone);
+                if (candidate > now)
+                {
+                    entry.DueAt = candidate;
+                    return true;
+                }
+            }
+            while (true);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            // The last occurrence has reached the end of the supported calendar.
+            return false;
+        }
     }
 
     /// <summary>Atomically replaces stored data.</summary>

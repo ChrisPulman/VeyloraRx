@@ -346,8 +346,6 @@ internal sealed partial class Palette : IDisposable
 
         rect.Left = icon.Right + Scale(Gutter);
         var end = DrawResultSync(dc, rect, row.Sync);
-        rect.Right = end;
-        rect.Right -= Scale(TagSpace);
         var titleFont = selected ? Strong : Font;
         if (row.Metadata is { } metadata)
         {
@@ -358,11 +356,15 @@ internal sealed partial class Palette : IDisposable
             return;
         }
 
+        var badge = WindowsShortcuts.Badge(row);
+        const int BadgeCharacter = 8;
+        var width = Scale(Math.Max(TagSpace, (badge.Length * BadgeCharacter) + Inset + Gutter));
+        rect.Right = end - Math.Min(width, (end - rect.Left) / Half);
         Text(dc, row.Title, rect, titleFont, Foreground, SingleLine);
         var tag = Box(rect.Right, rect.Top, end - Scale(Inset), rect.Bottom);
         if (row.Chart.IsEmpty)
         {
-            Text(dc, WindowsShortcuts.Badge(row), tag, Small, selected ? Accent : Muted, Right);
+            Text(dc, badge, tag, Small, selected ? Accent : Muted, Right);
         }
         else
         {
@@ -404,13 +406,19 @@ internal sealed partial class Palette : IDisposable
     /// <param name="font">The font.</param>
     /// <param name="color">The color.</param>
     /// <param name="format">The format.</param>
-    private static void Text(nint dc, string label, NativeRect bounds, nint font, uint color, uint format)
+    private static void Text(nint dc, string label, NativeRect bounds, nint font, uint color, uint format) =>
+        _ = DrawLabel(dc, label, bounds, font, color, format);
+
+    /// <inheritdoc cref="Text"/>
+    /// <returns>Height drawn in device pixels, for positioning following text without a second measurement.</returns>
+    private static int DrawLabel(nint dc, string label, NativeRect bounds, nint font, uint color, uint format)
     {
         _ = SetTextColor(dc, color);
         _ = SetBkMode(dc, 1);
         var previous = SelectObject(dc, font);
-        _ = DrawText(dc, label, label.Length, ref bounds, format);
+        var height = DrawText(dc, label, label.Length, ref bounds, format);
         _ = SelectObject(dc, previous);
+        return height;
     }
 
     /// <summary>Paints a rounded surface with reusable stock GDI objects.</summary>
@@ -449,6 +457,24 @@ internal sealed partial class Palette : IDisposable
         _ => null,
     };
 
+    /// <summary>Uses symbols when the compact file strip cannot fit five text labels.</summary>
+    /// <param name="id">Native control identifier.</param>
+    /// <param name="width">Available device pixels.</param>
+    /// <returns>A symbol or null to retain the native caption.</returns>
+    private string? FileButtonGlyph(uint id, int width)
+    {
+        const int LabelWidth = 72;
+        return width >= Scale(LabelWidth) ? null : id switch
+        {
+            Desktop.UpButton => "\uE74A",
+            Desktop.ViewButton => "\uE8FD",
+            Desktop.FilesButton => "\uE712",
+            Desktop.ExplorerButton => "\uE8A7",
+            Desktop.InvertButton => "\uE8AB",
+            _ => null,
+        };
+    }
+
     /// <summary>Buttons Label.</summary>
     /// <param name="item">The item.</param>
     /// <param name="label">The label.</param>
@@ -466,7 +492,7 @@ internal sealed partial class Palette : IDisposable
             Desktop.PinLaterButton => "\uE74B",
             Desktop.PreviousPageButton => "\uE76B",
             Desktop.NextPageButton => "\uE76C",
-            _ => null,
+            _ => FileButtonGlyph(item.Id, bounds.Right - bounds.Left),
         };
         if (glyph is not null)
         {

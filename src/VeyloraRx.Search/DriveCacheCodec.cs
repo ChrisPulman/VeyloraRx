@@ -1,6 +1,9 @@
 // Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
+using System.Buffers;
+using System.Buffers.Text;
+using System.IO.Compression;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -9,6 +12,9 @@ namespace VeyloraRx.Search;
 /// <summary>Encodes cache rows directly without reflection or generated serializer machinery.</summary>
 internal sealed class DriveCacheCodec : JsonConverter<DriveCacheRow[]>
 {
+    /// <summary>Minimum page size worth compressing.</summary>
+    private const int MinimumSize = 1024;
+
     /// <summary>Reads the compact root, format and ordered page array for each row.</summary>
     /// <param name="reader">Verified database payload reader.</param>
     /// <param name="typeToConvert">The row array type.</param>
@@ -34,17 +40,11 @@ internal sealed class DriveCacheCodec : JsonConverter<DriveCacheRow[]>
             var pages = new List<byte[]>();
             while (Next(ref reader) != JsonTokenType.EndArray)
             {
-                Require(reader.TokenType, JsonTokenType.String);
-                if (!reader.TryGetBytesFromBase64(out var page))
-                {
-                    throw new JsonException("Invalid drive cache page.");
-                }
-
-                pages.Add(page);
+                pages.Add(ReadPage(ref reader));
             }
 
-            Require(Next(ref reader), JsonTokenType.EndArray);
-            rows.Add(new(root, version, [.. pages]));
+            var cursor = ReadCursor(ref reader);
+            rows.Add(new(root, version, [.. pages]) { Cursor = cursor });
         }
 
         return [.. rows];
@@ -65,14 +65,139 @@ internal sealed class DriveCacheCodec : JsonConverter<DriveCacheRow[]>
             writer.WriteStartArray();
             foreach (var page in row.Pages)
             {
-                writer.WriteBase64StringValue(page);
+                WritePage(writer, page);
             }
 
             writer.WriteEndArray();
+            if (row.Cursor is { } cursor)
+            {
+                writer.WriteStartArray();
+                writer.WriteNumberValue(cursor.JournalId);
+                writer.WriteNumberValue(cursor.Next);
+                writer.WriteEndArray();
+            }
+
             writer.WriteEndArray();
         }
 
         writer.WriteEndArray();
+    }
+
+    /// <summary>Reads a paired position or accepts a legacy row ending after the pages.</summary>
+    /// <param name="reader">Reader positioned at the end of the page collection.</param>
+    /// <returns>The complete checkpoint, if present.</returns>
+    /// <exception cref="JsonException">The position is malformed.</exception>
+    private static (long JournalId, long Next)? ReadCursor(ref Utf8JsonReader reader)
+    {
+        if (Next(ref reader) == JsonTokenType.EndArray)
+        {
+            return null;
+        }
+
+        Require(reader.TokenType, JsonTokenType.StartArray);
+        Require(Next(ref reader), JsonTokenType.Number);
+        if (!reader.TryGetInt64(out var id))
+        {
+            throw new JsonException("Invalid journal identifier.");
+        }
+
+        Require(Next(ref reader), JsonTokenType.Number);
+        if (!reader.TryGetInt64(out var next) || next < 0)
+        {
+            throw new JsonException("Invalid journal offset.");
+        }
+
+        Require(Next(ref reader), JsonTokenType.EndArray);
+        Require(Next(ref reader), JsonTokenType.EndArray);
+        return (id, next);
+    }
+
+    /// <summary>Accepts raw pages and bounded compressed pages with an explicit decoded size.</summary>
+    /// <param name="reader">Page value in the current row.</param>
+    /// <returns>Original packed bytes.</returns>
+    /// <exception cref="JsonException">Invalid database page data.</exception>
+    private static byte[] ReadPage(ref Utf8JsonReader reader)
+    {
+        if (reader.TokenType == JsonTokenType.String)
+        {
+            return Decode(ref reader);
+        }
+
+        Require(reader.TokenType, JsonTokenType.StartArray);
+        Require(Next(ref reader), JsonTokenType.Number);
+        if (!reader.TryGetInt32(out var size) || size is < MinimumSize or > DrivePage.MaximumBytes)
+        {
+            throw new JsonException("Invalid decoded drive page size.");
+        }
+
+        Require(Next(ref reader), JsonTokenType.String);
+
+        // CopyString handles both split JSON tokens and escaped Base64 characters.
+        var length = checked((int)(reader.BytesConsumed - reader.TokenStartIndex));
+        var scratch = ArrayPool<byte>.Shared.Rent(length);
+        try
+        {
+            var encoded = reader.CopyString(scratch);
+            if (Base64.DecodeFromUtf8InPlace(scratch.AsSpan(0, encoded), out var compressed) != OperationStatus.Done)
+            {
+                throw new JsonException("Invalid compressed drive page encoding.");
+            }
+
+            Require(Next(ref reader), JsonTokenType.EndArray);
+            var page = GC.AllocateUninitializedArray<byte>(size);
+            if (!BrotliDecoder.TryDecompress(scratch.AsSpan(0, compressed), page, out var written) || written != size)
+            {
+                throw new JsonException("Invalid compressed drive page.");
+            }
+
+            return page;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(scratch, true);
+        }
+    }
+
+    /// <summary>Decodes one base64 value.</summary>
+    /// <param name="reader">Current string token.</param>
+    /// <returns>Decoded payload.</returns>
+    /// <exception cref="JsonException">Invalid database page data.</exception>
+    private static byte[] Decode(ref Utf8JsonReader reader) =>
+        reader.TryGetBytesFromBase64(out var page) ? page : throw new JsonException("Invalid drive cache page.");
+
+    /// <summary>Uses fast compression only when it saves at least one eighth of the payload.</summary>
+    /// <param name="writer">Database row writer.</param>
+    /// <param name="page">Packed index.</param>
+    private static void WritePage(Utf8JsonWriter writer, byte[] page)
+    {
+        const int Quality = 1;
+        const int Window = 18;
+        const int Saving = 8;
+        if (page.Length is < MinimumSize or > DrivePage.MaximumBytes)
+        {
+            writer.WriteBase64StringValue(page);
+            return;
+        }
+
+        var limit = page.Length - (page.Length / Saving);
+        var buffer = ArrayPool<byte>.Shared.Rent(limit);
+        try
+        {
+            if (!BrotliEncoder.TryCompress(page, buffer.AsSpan(0, limit), out var written, Quality, Window))
+            {
+                writer.WriteBase64StringValue(page);
+                return;
+            }
+
+            writer.WriteStartArray();
+            writer.WriteNumberValue(page.Length);
+            writer.WriteBase64StringValue(buffer.AsSpan(0, written));
+            writer.WriteEndArray();
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer, true);
+        }
     }
 
     /// <summary>Reads the next element of a complete cache payload.</summary>

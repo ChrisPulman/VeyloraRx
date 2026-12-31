@@ -13,6 +13,9 @@ internal sealed partial class Desktop
     /// <summary>Manages one modeless browser on the desktop thread.</summary>
     internal sealed partial class ExplorerWindow
     {
+        /// <summary>Gets the number of selected rows in this window.</summary>
+        private int SelectionCount => SelectedFileCount(_list);
+
         /// <summary>Routes keys for this window independently of launcher shortcuts.</summary>
         /// <param name="message">Original window message.</param>
         /// <returns>Whether the browser handled it.</returns>
@@ -21,6 +24,17 @@ internal sealed partial class Desktop
             const int AltDown = 0x104;
             if (message.Message == AltDown)
             {
+                if (message.Word == EnterKey && message.Window == _list)
+                {
+                    const int PreviousState = 1 << 30;
+                    if ((message.Data & PreviousState) == 0)
+                    {
+                        Activate(FilePart.Properties);
+                    }
+
+                    return true;
+                }
+
                 return HistoryKey((int)message.Word);
             }
 
@@ -30,7 +44,12 @@ internal sealed partial class Desktop
             }
 
             var key = (int)message.Word;
-            return _host.KeyState(ControlKey) < 0 ? Control(key, message.Window == _list) : RegularKey(key, message.Window);
+            if (key == EnterKey && message.Window == _list)
+            {
+                return OpenListKey(message.Data);
+            }
+
+            return _host.KeyState(ControlKey) < 0 ? Control(key, message) : RegularKey(key, message.Window);
         }
 
         /// <summary>Invokes a navigation or view button.</summary>
@@ -53,20 +72,22 @@ internal sealed partial class Desktop
                     break;
                 }
 
-                case >= FilePart.Cloud1:
+                case >= FilePart.Network:
                 {
-                    var index = part - FilePart.Cloud1;
-                    if (index < _places.Length)
-                    {
-                        Visit(_places[index].Target);
-                    }
-
+                    ActivatePlace(part);
                     break;
                 }
 
                 case >= FilePart.NewTab or FilePart.Back or FilePart.Forward:
                 {
                     ChangeTab(part);
+                    break;
+                }
+
+                case FilePart.Properties or FilePart.OpenWith:
+                {
+                    ShowItemDialog(part);
+                    Repaint();
                     break;
                 }
 
@@ -158,7 +179,7 @@ internal sealed partial class Desktop
                     break;
                 }
 
-                case EnterKey when focus == _list || focus == _edit:
+                case EnterKey when focus == _edit:
                 {
                     OpenSelected();
                     break;
@@ -193,10 +214,16 @@ internal sealed partial class Desktop
 
         /// <summary>Routes control shortcuts while preserving native text editing.</summary>
         /// <param name="key">Virtual key.</param>
-        /// <param name="list">List owns focus.</param>
+        /// <param name="message">Original key and focused control.</param>
         /// <returns>Whether consumed.</returns>
-        private bool Control(int key, bool list)
+        private bool Control(int key, in NativeMessage message)
         {
+            const int Tab = 0x09;
+            if (key is Tab or 'T' or 'W' or (>= '1' and <= '9'))
+            {
+                return TabShortcut(key, message.Data);
+            }
+
             switch (key)
             {
                 case 'F':
@@ -217,65 +244,130 @@ internal sealed partial class Desktop
                     break;
                 }
 
-                case 'T':
-                {
-                    Activate(FilePart.NewTab);
-                    break;
-                }
-
-                case 'W':
-                {
-                    if (_tabs.Count == 1)
-                    {
-                        Dispose();
-                        break;
-                    }
-
-                    Activate(FilePart.CloseTab);
-                    break;
-                }
-
                 default:
                 {
-                    return list && TransferKey(key);
+                    return message.Window == _list && TransferKey(key, message.Data);
                 }
             }
 
             return true;
         }
 
-        /// <summary>Handles file transfer shortcuts.</summary>
-        /// <param name="key">Virtual key.</param>
-        /// <returns>Whether consumed.</returns>
-        private bool TransferKey(int key)
+        /// <summary>Handles tab commands once per press while leaving system chords available.</summary>
+        /// <param name="key">Virtual key with Control pressed.</param>
+        /// <param name="data">Key state and repeat bits.</param>
+        /// <returns>Whether the shortcut was consumed.</returns>
+        private bool TabShortcut(int key, nint data)
         {
-            switch (key)
+            const int Tab = 0x09;
+            const int Shift = 0x10;
+            const int Repeat = 1 << 30;
+            if (_host.ProtectedChord(key, key is Tab or 'T'))
             {
-                case 'X':
-                {
-                    Activate(FilePart.Cut);
-                    break;
-                }
+                return false;
+            }
 
-                case 'C':
-                {
-                    Activate(FilePart.Copy);
-                    break;
-                }
+            if ((data & Repeat) != 0)
+            {
+                return true;
+            }
 
-                case 'V':
-                {
-                    Activate(FilePart.Paste);
-                    break;
-                }
+            if (key == 'W' && _tabs.Count == 1)
+            {
+                Dispose();
+                return true;
+            }
 
-                default:
-                {
-                    return false;
-                }
+            var reverse = _host.KeyState(Shift) < 0;
+            var changed = key switch
+            {
+                'W' => _tabs.Close(),
+                'T' => reverse ? _tabs.Reopen() : _tabs.Add(),
+                Tab => _tabs.Select((_tabs.Selected + (reverse ? _tabs.Count - 1 : 1)) % _tabs.Count),
+                '9' => _tabs.Select(_tabs.Count - 1),
+                _ => _tabs.Select(key - '1'),
+            };
+            if (changed)
+            {
+                Navigate();
             }
 
             return true;
+        }
+
+        /// <summary>Handles selection and transfer shortcuts.</summary>
+        /// <param name="key">Virtual key.</param>
+        /// <param name="data">Native repeat flags.</param>
+        /// <returns>Whether consumed.</returns>
+        private bool TransferKey(int key, nint data)
+        {
+            var gesture = TransferGesture(key);
+            if (gesture == FileGesture.None || _host.ProtectedChord(key, AllowsShift(gesture)))
+            {
+                return false;
+            }
+
+            if ((data & FileRepeat) != 0)
+            {
+                return true;
+            }
+
+            const int ShiftKey = 0x10;
+            if (gesture == FileGesture.Select)
+            {
+                _ = SendMessage(_list, SetSelection, _host.KeyState(ShiftKey) < 0 ? 0U : 1U, -1);
+                ReadSelection();
+                Repaint();
+            }
+            else
+            {
+                Activate(gesture switch
+                {
+                    FileGesture.Invert => FilePart.Invert,
+                    FileGesture.Cut => FilePart.Cut,
+                    FileGesture.Copy => _host.KeyState(ShiftKey) < 0 ? FilePart.CopyPath : FilePart.Copy,
+                    _ => FilePart.Paste,
+                });
+            }
+
+            return true;
+        }
+
+        /// <summary>Restricts single-item commands to an actual, unambiguous selection.</summary>
+        private void ReadSelection()
+        {
+            _status = string.Empty;
+            SyncSelection();
+        }
+
+        /// <summary>Refreshes the current item and batch label without discarding transfer status.</summary>
+        private void SyncSelection()
+        {
+            var count = SelectionCount;
+            _selected = count == 1 ? SingleIndex(_list) : -1;
+            _selectionLabel = count > 1 ? $"{count:N0} selected" : string.Empty;
+        }
+
+        /// <summary>Captures the current rows before any folder worker can replace their snapshot.</summary>
+        /// <param name="move">Whether to stage a move instead of a copy.</param>
+        private void StageBatch(bool move)
+        {
+            var count = SelectionCount;
+            if (count > MaximumItems)
+            {
+                _status = "Select up to 1,024 items or use Windows Explorer.";
+                return;
+            }
+
+            var paths = CapturePaths(_list, _view, count);
+            if (paths.Length != count)
+            {
+                _status = "The selection changed. Select the items again.";
+                return;
+            }
+
+            _host.StagePaths(Window, paths, move);
+            _status = $"Ready to paste   ·   {count:N0} items";
         }
 
         /// <summary>Routes native notifications.</summary>
@@ -285,9 +377,9 @@ internal sealed partial class Desktop
         {
             switch (id)
             {
-                case FolderList:
+                case FolderList when code is 1 or DoubleClick:
                 {
-                    _selected = Math.Max(0, (int)SendMessage(_list, Selection, 0, 0));
+                    ReadSelection();
                     if (code == DoubleClick)
                     {
                         OpenSelected();
@@ -305,6 +397,12 @@ internal sealed partial class Desktop
                     break;
                 }
 
+                case CancelTransferButton:
+                {
+                    _host.CancelTransfer();
+                    break;
+                }
+
                 case ActionButton:
                 {
                     OpenSelected();
@@ -314,7 +412,7 @@ internal sealed partial class Desktop
                 case Exposure:
                 {
                     _hidden = !_hidden;
-                    Request(true);
+                    Request(true, preserve: true);
                     _ = InvalidateRect(GetDlgItem(Window, Exposure), 0, 0);
                     break;
                 }
@@ -327,12 +425,34 @@ internal sealed partial class Desktop
             }
         }
 
+        /// <summary>Preserves the previous status when the user cancels the picker.</summary>
+        /// <param name="part">Requested item command.</param>
+        private void ShowItemDialog(FilePart part)
+        {
+            if (part == FilePart.OpenWith)
+            {
+                _status = _host.ShowOpenWith(Window, Selected) ?? _status;
+                return;
+            }
+
+            var count = _pending ? 0 : SelectionCount;
+            _status = count > 1
+                ? _host.ShowBatchProperties(CapturePaths(_list, _view, count, true))
+                : _host.ShowItemProperties(Window, Selected);
+        }
+
         /// <summary>Dispatches view and file actions.</summary>
         /// <param name="part">File action.</param>
         private void Toolbar(FilePart part)
         {
             switch (part)
             {
+                case FilePart.FolderTabs or FilePart.FolderWindow:
+                {
+                    OpenFolders(part);
+                    break;
+                }
+
                 case FilePart.Actions:
                 {
                     _ = _host.OpenExplorer(Directory);
@@ -341,7 +461,26 @@ internal sealed partial class Desktop
 
                 case FilePart.Windows:
                 {
-                    Launch(Directory.Length == 0 ? ExplorerPath : Directory);
+                    OpenWindowsExplorer();
+                    break;
+                }
+
+                case FilePart.CopyPath:
+                {
+                    CopySelectionPaths();
+                    break;
+                }
+
+                case FilePart.Invert:
+                {
+                    if (!_pending)
+                    {
+                        _host.ChangeFileSelection(_list, _view);
+                        ReadSelection();
+                        Repaint();
+                        _ = SetFocus(_list);
+                    }
+
                     break;
                 }
 
@@ -362,7 +501,7 @@ internal sealed partial class Desktop
                 case FilePart.Refresh:
                 {
                     _host.RefreshLocations();
-                    Request(true);
+                    Request(true, preserve: true);
                     break;
                 }
 
@@ -374,6 +513,24 @@ internal sealed partial class Desktop
             }
         }
 
+        /// <summary>Forwards current file rows to Windows, or opens the location directly.</summary>
+        private void OpenWindowsExplorer()
+        {
+            if (_pending || !_host.QueueExplorer(CapturePaths(_list, _view, SelectionCount, true), Directory))
+            {
+                Launch(Directory.Length == 0 ? ExplorerPath : Directory);
+            }
+        }
+
+        /// <summary>Copies a complete text selection without changing the shared transfer.</summary>
+        private void CopySelectionPaths()
+        {
+            var paths = _pending ? [] : CapturePaths(_list, _view, SelectionCount, true);
+            var error = _host.CopyPaths(Window, paths);
+            _status = error.Length == 0 ? "Copied paths to clipboard" : error;
+            Repaint();
+        }
+
         /// <summary>Changes sort order without rereading the directory.</summary>
         /// <param name="part">Header clicked.</param>
         private void Sort(FilePart part)
@@ -383,7 +540,7 @@ internal sealed partial class Desktop
             _reverse = order == _order && !_reverse;
             _order = order;
             Arrange();
-            Request(false);
+            Request(false, preserve: true);
         }
 
         /// <summary>Switches tabs and traverses each tab's bounded history.</summary>
@@ -411,6 +568,61 @@ internal sealed partial class Desktop
             FilePart.CloseTab => _tabs.Close(),
             _ => _tabs.Select(part - FilePart.Tab1),
         };
+
+        /// <summary>Routes a single list activation without repeating navigation while Enter is held.</summary>
+        /// <param name="data">Native keyboard state.</param>
+        /// <returns>Whether the focused list handled the chord.</returns>
+        private bool OpenListKey(nint data)
+        {
+            const int Shift = 0x10;
+            const int PreviousState = 1 << 30;
+            var control = _host.KeyState(ControlKey) < 0;
+            var shift = _host.KeyState(Shift) < 0;
+            if (_host.ProtectedChord(0, true) || (control && shift))
+            {
+                return false;
+            }
+
+            if ((data & PreviousState) == 0)
+            {
+                if (control || shift)
+                {
+                    Activate(control ? FilePart.FolderTabs : FilePart.FolderWindow);
+                }
+                else
+                {
+                    OpenSelected();
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>Opens a validated folder batch without replacing the current tab.</summary>
+        /// <param name="part">New tabs or a separate window.</param>
+        private void OpenFolders(FilePart part)
+        {
+            var folders = _pending ? [] : SelectedFolders(_list, _view);
+            if (folders.Length == 0)
+            {
+                _status = "Select up to eight folders or drives.";
+            }
+            else if (part == FilePart.FolderWindow)
+            {
+                _status = _host.OpenFolderWindow(folders);
+            }
+            else if (_tabs.AddFolders(folders))
+            {
+                Navigate();
+                return;
+            }
+            else
+            {
+                _status = "This window supports eight tabs. Open the folders in a new window.";
+            }
+
+            Repaint();
+        }
 
         /// <summary>Opens the selected folder or passes a file to Windows.</summary>
         private void OpenSelected()
@@ -449,6 +661,7 @@ internal sealed partial class Desktop
 
             _selected = 0;
             _mode = string.Empty;
+            _zipSources = [];
             _status = string.Empty;
             _filter = string.Empty;
             _view.Badges?.Retire();
@@ -471,19 +684,34 @@ internal sealed partial class Desktop
                 return;
             }
 
+            EditReady(part);
+        }
+
+        /// <summary>Runs the edit action once the current location permits file operations.</summary>
+        /// <param name="part">Target command.</param>
+        private void EditReady(FilePart part)
+        {
             var row = Selected;
             if (part == FilePart.New)
             {
                 Entry("new", "New folder");
+            }
+            else if (part == FilePart.NewText)
+            {
+                Entry(NewTextAction, "New text file.txt");
+            }
+            else if (part == FilePart.Zip)
+            {
+                EnterArchive();
             }
             else if (part == FilePart.Rename && row.Title is not null)
             {
                 _renameSource = row.Target;
                 Entry(RenameAction, row.Title);
             }
-            else if (part == FilePart.Paste && _host._transfer.Length != 0)
+            else if (part == FilePart.Paste)
             {
-                _host.StartTransfer(_host._move ? "move" : "copy", _host._transfer, Directory, string.Empty);
+                PasteSelection();
             }
             else
             {
@@ -491,15 +719,54 @@ internal sealed partial class Desktop
             }
         }
 
+        /// <summary>Shift explicitly selects the Windows clipboard even with a staged transfer.</summary>
+        private void PasteSelection()
+        {
+            const int Shift = 0x10;
+            if (_host._transfer.Length != 0 && _host.KeyState(Shift) >= 0)
+            {
+                _host.StartTransfer(_host._move ? "move" : "copy", _host._transfer, Directory, string.Empty);
+                return;
+            }
+
+            _status = _acceptsDrops ? _host.ImportFiles(Window, Directory) : "Wait for the folder to finish loading or editing.";
+            Repaint();
+        }
+
+        /// <summary>Captures the complete visible selection before editing the archive name.</summary>
+        private void EnterArchive()
+        {
+            var count = SelectionCount;
+            var paths = CapturePaths(_list, _view, count);
+            if (_pending || paths.Length != count)
+            {
+                _status = "Wait for the folder to load and select up to 1,024 items.";
+                Repaint();
+                return;
+            }
+
+            _zipSources = paths;
+            Entry(ZipAction, "Archive.zip");
+        }
+
         /// <summary>Shares the selected source across browser windows and the launcher.</summary>
         /// <param name="part">File operation.</param>
         /// <param name="row">Selected row.</param>
         private void CopySelection(FilePart part, in Tile row)
         {
-            if ((part == FilePart.Copy && row.Verb == "file") || (part == FilePart.Cut && row.Title is not null))
+            var transfer = part is FilePart.Copy or FilePart.Cut;
+            if (transfer)
             {
-                _host._move = part == FilePart.Cut;
-                _host._transfer = row.Target;
+                _host._transfer = [];
+            }
+
+            if (transfer && SelectionCount > 1 && !_pending)
+            {
+                StageBatch(part == FilePart.Cut);
+            }
+            else if (transfer && row.Target?.Length > 0)
+            {
+                _host.StagePaths(Window, [row.Target], part == FilePart.Cut);
                 _status = $"Ready to paste   ·   {row.Title}";
             }
             else
@@ -522,6 +789,40 @@ internal sealed partial class Desktop
             _ = SendMessage(_address, SetCaret, 0, -1);
         }
 
+        /// <summary>Opens a virtual destination or browses a detected sync root.</summary>
+        /// <param name="part">Sidebar control.</param>
+        private void ActivatePlace(FilePart part)
+        {
+            if (part < FilePart.Cloud1)
+            {
+                _status = _host.OpenShellPlace(part == FilePart.Network ? NetworkAction : RecycleBinAction);
+                Repaint();
+                return;
+            }
+
+            var index = part - FilePart.Cloud1;
+            if (index < _places.Length)
+            {
+                Visit(_places[index].Target);
+            }
+        }
+
+        /// <summary>Resolves only known Windows folder names, never shell arguments.</summary>
+        /// <param name="value">Address entered by the user.</param>
+        /// <returns>Handoff status.</returns>
+        private string ShellAddress(string value)
+        {
+            foreach (var pair in WindowsShortcuts.Folders)
+            {
+                if (value.Equals(pair.Value, StringComparison.OrdinalIgnoreCase))
+                {
+                    return _host.OpenShellPlace(pair.Key);
+                }
+            }
+
+            return "Enter an absolute path or a registered Windows folder name.";
+        }
+
         /// <summary>Submits the typed location or an explicit file operation.</summary>
         private void Submit()
         {
@@ -534,11 +835,11 @@ internal sealed partial class Desktop
                     return;
                 }
 
-                _status = "Enter an absolute folder path.";
+                _status = ShellAddress(value);
             }
             else
             {
-                _host.StartTransfer(_mode, _renameSource, Directory, value);
+                _host.StartTransfer(_mode, _mode == ZipAction ? _zipSources : [_renameSource], Directory, value);
             }
 
             FinishEntry();
@@ -548,6 +849,7 @@ internal sealed partial class Desktop
         private void FinishEntry()
         {
             _mode = string.Empty;
+            _zipSources = [];
             ArrangeEntry();
             _ = SetFocus(_list);
             Repaint();

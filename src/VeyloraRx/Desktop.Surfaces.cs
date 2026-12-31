@@ -12,6 +12,9 @@ namespace VeyloraRx;
     /// <summary>Owns native control layout and painting.</summary>
 internal sealed partial class Desktop
 {
+    /// <summary>Defines the input length.</summary>
+    internal const int InputLength = 1024;
+
     /// <summary>Defines the reveal button.</summary>
     private const int RevealButton = 100;
 
@@ -41,9 +44,6 @@ internal sealed partial class Desktop
 
     /// <summary>Defines the two.</summary>
     private const int Two = 2;
-
-    /// <summary>Defines the input length.</summary>
-    private const int InputLength = 1024;
 
     /// <summary>Defines the set font.</summary>
     private const uint SetFont = 0x30;

@@ -36,8 +36,11 @@ public sealed class GuardOperations
     /// <summary>Gets the visible native taskbar snapshot.</summary>
     public Func<nint[]> Taskbars { get; init; } = static () => NativeMethods.FindTaskbars();
 
-    /// <summary>Gets the process lifetime wait primitive.</summary>
-    public Func<SafeProcessHandle, uint, uint> WaitForProcess { get; init; } = NativeMethods.WaitForSingleObject;
+    /// <summary>Gets the combined process, revocation, independent request and private message wait.</summary>
+    public Func<SafeProcessHandle, EventWaitHandle, EventWaitHandle, uint, uint> WaitForSignal { get; init; } = NativeMethods.WaitForSignal;
+
+    /// <summary>Gets the monotonic clock for UI health deadlines.</summary>
+    public Func<long> Milliseconds { get; init; } = static () => Environment.TickCount64;
 
     /// <summary>Gets the bounded host responsiveness probe.</summary>
     public Func<nint, bool> Responds { get; init; } = NativeMethods.Responds;
@@ -56,4 +59,7 @@ public sealed class GuardOperations
 
     /// <summary>Gets native availability and fallback operations.</summary>
     public RecoveryNativeOperations Native { get; init; } = RecoveryNativeOperations.Default;
+
+    /// <summary>Gets the lifetime check for the retained process handle.</summary>
+    internal Func<SafeProcessHandle, RecoveryOwner, bool> MatchesParent { get; init; } = NativeMethods.MatchesParent;
 }

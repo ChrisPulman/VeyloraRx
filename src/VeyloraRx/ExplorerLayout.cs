@@ -93,7 +93,7 @@ internal sealed class ExplorerLayout
     private const int UpLeft = 92;
 
     /// <summary>Window width in logical pixels.</summary>
-    private const int WindowWidth = 98;
+    private const int WindowWidth = 120;
 
     /// <summary>Details width in logical pixels.</summary>
     private const int DetailsWidth = 106;
@@ -168,7 +168,10 @@ internal sealed class ExplorerLayout
         _width = grid.Width;
         var split = _width >= Px(WithPlaces) ? Px(Rail) : 0;
         var right = details && _width >= Px(WithDetails) ? _width - Px(Inspector) : _width;
+        const int CancelWidth = 104;
+        const int Margin = 4;
         var bottom = grid.Height - Px(Footer);
+        Cancel = Box(_width - Px(CancelWidth), bottom + Px(Margin), _width - Px(Gap), grid.Height - Px(Margin));
         Results = Box(split + Px(Gap), Px(Rows), right - Px(Gap), bottom);
         Detail = Box(right, Px(Header), _width, bottom);
         RailEdge = split;
@@ -179,6 +182,9 @@ internal sealed class ExplorerLayout
         Action = HasDetails ? Box(right + Px(ActionGap), bottom - Px(ActionTop), _width - Px(ActionGap), bottom - Px(ActionBottom)) : default;
         Toolbar();
     }
+
+    /// <summary>Gets the footer command bounds.</summary>
+    internal NativeRect Cancel { get; }
 
     /// <summary>Gets the virtual list.</summary>
     internal NativeRect Results { get; }
@@ -275,24 +281,43 @@ internal sealed class ExplorerLayout
     {
         const int Top = 94;
         const int Bottom = 130;
-        var dense = _width < Px(WithDetails);
+        const int PropertiesWidth = 120;
+        const int TabWidth = 94;
+        const int OpenWidth = 110;
+        const int TextWidth = 136;
+        const int FullToolbar = ViewWidth + TextWidth + PropertiesWidth + NewWidth + NewWidth + CutWidth + CopyWidth + CopyWidth + RenameWidth + ViewWidth + ViewWidth
+            + TabWidth + OpenWidth + WindowWidth + HandoffWidth + PropertiesWidth + DetailsWidth + (Gap * 3);
+        const int CompactToolbar = FullToolbar - CutWidth - CopyWidth - CopyWidth - RenameWidth - ViewWidth - PropertiesWidth + (Step * 6);
+        var compact = _width < Px(FullToolbar);
+        var dense = _width < Px(CompactToolbar);
+        const int Commands = FilePart.Properties - FilePart.New + 1;
         var x = Px(Gap);
+        var symbolWidth = Math.Clamp((_width - x - x) / Commands, 0, Px(Step));
         void Tool(FilePart key, string name, string icon, int width)
         {
-            var end = x + Px(dense ? Step : width);
-            _cells[key - FilePart.Back] = new(name, icon, Box(x, Px(Top), end, Px(Bottom)), false, dense);
+            var symbol = dense || (compact && key is >= FilePart.Cut and <= FilePart.Invert);
+            var end = x + (symbol ? symbolWidth : Px(width));
+            _cells[key - FilePart.Back] = new(name, icon, Box(x, Px(Top), end, Px(Bottom)), false, symbol);
             x = end;
         }
 
         Tool(FilePart.New, "New folder", "\uE8F4", NewWidth);
+        Tool(FilePart.NewText, "New text file", "\uE8A5", TextWidth);
+        Tool(FilePart.Zip, "ZIP", "\uF012", ViewWidth);
+        Tool(FilePart.OpenWith, "Open with…", "\uE8E5", NewWidth);
         Tool(FilePart.Cut, "Cut", "\uE8C6", CutWidth);
         Tool(FilePart.Copy, "Copy", "\uE8C8", CopyWidth);
+        Tool(FilePart.CopyPath, "Copy as path", "\uE71B", PropertiesWidth);
         Tool(FilePart.Paste, "Paste", "\uE77F", CopyWidth);
         Tool(FilePart.Rename, "Rename", "\uE8AC", RenameWidth);
+        Tool(FilePart.Invert, "Invert", "\uE8AB", ViewWidth);
         Tool(FilePart.View, "View", "\uE8FD", ViewWidth);
-        Tool(FilePart.Actions, "Window", "\uE8A7", WindowWidth);
+        Tool(FilePart.FolderTabs, "Tabs", "\uE710", TabWidth);
+        Tool(FilePart.FolderWindow, "Window", "\uE78B", OpenWidth);
+        Tool(FilePart.Actions, "Duplicate", "\uE8A7", WindowWidth);
+        Tool(FilePart.Properties, "Properties", "\uE946", PropertiesWidth);
         Tool(FilePart.Windows, "Windows Explorer", "\uE8B7", HandoffWidth);
-        var size = Px(dense ? Step : DetailsWidth);
+        var size = dense ? symbolWidth : Px(DetailsWidth);
         _cells[FilePart.Details - FilePart.Back] = new("Details", "\uE8A4", Box(_width - size - Px(Gap), Px(Top), _width - Px(Gap), Px(Bottom)), HasDetails, dense);
     }
 
@@ -334,19 +359,25 @@ internal sealed class ExplorerLayout
     /// <param name="places">Available local sync locations.</param>
     private void Locations(string path, ReadOnlySpan<Tile> places)
     {
-        var y = Header + Gap;
+        const int FixedRows = 11;
+        const int MinimumStep = 24;
+        var slots = _cells.AsSpan(FilePart.Cloud1 - FilePart.Back);
+        var count = Math.Min(places.Length, slots.Length);
+        var gap = Px(Gap);
+        var y = Px(Header) + gap;
+        var step = Math.Clamp((Results.Bottom - y - gap) / (FixedRows + count), Px(MinimumStep), Px(Step));
         void Place(FilePart part, string name, string icon, bool selected = false)
         {
-            var bounds = Box(Px(Gap), Px(y), RailEdge - Px(Gap), Px(y + Step));
+            var bounds = Box(gap, y, RailEdge - gap, y + step);
             _cells[part - FilePart.Back] = new(name, icon, bounds, selected);
-            y += Step;
+            y += step;
         }
 
         Place(FilePart.Home, "Home", "\uE80F");
         Place(FilePart.Computer, ComputerLabel, "\uE770", path.Length == 0);
         Place(FilePart.Drives, "Search all drives", "\uE721");
-        var slots = _cells.AsSpan(FilePart.Cloud1 - FilePart.Back);
-        var count = Math.Min(places.Length, slots.Length);
+        Place(FilePart.Network, "Network", WindowsShortcuts.Icon(Desktop.NetworkAction));
+        Place(FilePart.RecycleBin, "Recycle Bin", WindowsShortcuts.Icon(Desktop.RecycleBinAction));
         slots[count..].Clear();
         for (var i = 0; i < count; i++)
         {
@@ -354,7 +385,7 @@ internal sealed class ExplorerLayout
             Place(FilePart.Cloud1 + i, place.Title, "\uE753", string.Equals(path, place.Target, StringComparison.OrdinalIgnoreCase));
         }
 
-        y += Gap;
+        y += gap;
         Place(FilePart.Desktop, nameof(FilePart.Desktop), "\uE7F4");
         Place(FilePart.Downloads, "Downloads", "\uE896");
         Place(FilePart.Documents, "Documents", "\uE8A5");

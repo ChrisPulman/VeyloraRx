@@ -6,6 +6,12 @@ namespace VeyloraRx.Recovery;
 /// <summary>Windows ABI values and bounded recovery deadlines.</summary>
 internal static class RecoveryConstants
 {
+    /// <summary>Initial delay before either surviving peer retries a stalled taskbar.</summary>
+    internal const int FirstReplayDelay = 250;
+
+    /// <summary>Final delay in the bounded exponential replay schedule.</summary>
+    internal const int LastReplayDelay = 4000;
+
     /// <summary>Bounds asynchronous taskbar visibility confirmation.</summary>
     internal const int VisibilityAttempts = 10;
 
@@ -39,6 +45,12 @@ internal static class RecoveryConstants
     /// <summary>Defines ExplorerPollMilliseconds.</summary>
     internal const int ExplorerPollMilliseconds = 100;
 
+    /// <summary>Bounds the Explorer startup and taskbar readiness check together.</summary>
+    internal const int ExplorerPollCount = 50;
+
+    /// <summary>Allows an independent repair caller to wait through shell startup and ordinary replay.</summary>
+    internal const int RepairTimeoutMilliseconds = GuardExitMilliseconds + (ExplorerPollCount * ExplorerPollMilliseconds);
+
     /// <summary>Defines ReadyTimeoutSeconds.</summary>
     internal const int ReadyTimeoutSeconds = 5;
 
@@ -62,6 +74,15 @@ internal static class RecoveryConstants
 
     /// <summary>Defines WaitTimeout.</summary>
     internal const int WaitTimeout = 0x102;
+
+    /// <summary>Number of kernel handles before the private queue in the guard wait.</summary>
+    internal const uint GuardHandles = 3;
+
+    /// <summary>Index of the independent request after the owner and release handles.</summary>
+    internal const uint GuardRequest = 2;
+
+    /// <summary>Spaces sustained-stall checks independently from emergency wakeups.</summary>
+    internal const int ProbeMilliseconds = 1500;
 
     /// <summary>Defines HotKeyMessage.</summary>
     internal const int HotKeyMessage = 0x0312;

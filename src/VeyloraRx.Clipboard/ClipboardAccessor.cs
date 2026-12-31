@@ -10,7 +10,7 @@ namespace VeyloraRx.Clipboard;
 
 /// <summary>Provides synchronous Unicode clipboard access. Call from a Windows message thread.</summary>
 [DebuggerDisplay("Clipboard access")]
-internal sealed class ClipboardAccessor
+internal sealed partial class ClipboardAccessor
 {
     /// <summary>The Unicode text format.</summary>
     private const uint UnicodeFormat = 13;
@@ -20,6 +20,9 @@ internal sealed class ClipboardAccessor
 
     /// <summary>The maximum accepted allocation.</summary>
     private const uint MaximumBytes = 1_048_576;
+
+    /// <summary>DWORD offset, POINT, nonclient flag and Unicode flag in DROPFILES.</summary>
+    private const int DropHeader = 20;
 
     /// <summary>The native operations.</summary>
     private readonly IClipboardNative _native;
@@ -40,60 +43,33 @@ internal sealed class ClipboardAccessor
             return false;
         }
 
-        var memory = _native.GlobalAlloc(0x42, checked((nuint)(text.Length + 1) * CharacterBytes));
-        if (memory == 0)
+        return Write(owner, UnicodeFormat, (text.Length + 1) * CharacterBytes, text, []);
+    }
+
+    /// <summary>Publishes existing path references without opening the files.</summary>
+    /// <param name="owner">Clipboard owner.</param>
+    /// <param name="files">Fully qualified file or folder names in display order.</param>
+    /// <returns>Whether the complete selection was published.</returns>
+    internal bool WriteFiles(nint owner, ReadOnlySpan<string> files)
+    {
+        if (owner == 0 || files.Length is 0 or > MaximumItems)
         {
             return false;
         }
 
-        try
+        var bytes = DropHeader + CharacterBytes;
+        foreach (var path in files)
         {
-            var pointer = _native.GlobalLock(memory);
-            if (pointer == 0)
+            if (string.IsNullOrEmpty(path) || path.Length >= (MaximumBytes - bytes) / CharacterBytes
+                || !Path.IsPathFullyQualified(path) || path.AsSpan().ContainsAny("\"\r\n\0"))
             {
                 return false;
             }
 
-            try
-            {
-                unsafe
-                {
-                    text.AsSpan().CopyTo(new((void*)pointer, text.Length));
-                    ((char*)pointer)[text.Length] = '\0';
-                }
-            }
-            finally
-            {
-                _ = _native.GlobalUnlock(memory);
-            }
-
-            if (!_native.OpenClipboard(owner))
-            {
-                return false;
-            }
-
-            try
-            {
-                if (!_native.EmptyClipboard() || _native.SetClipboardData(UnicodeFormat, memory) == 0)
-                {
-                    return false;
-                }
-
-                memory = 0;
-                return true;
-            }
-            finally
-            {
-                _ = _native.CloseClipboard();
-            }
+            bytes += (path.Length + 1) * CharacterBytes;
         }
-        finally
-        {
-            if (memory != 0)
-            {
-                _ = _native.GlobalFree(memory);
-            }
-        }
+
+        return Write(owner, FileDrop, bytes, default, files);
     }
 
     /// <summary>Reads text, or returns null when unavailable, busy, malformed, or larger than 1 MiB.</summary>
@@ -150,6 +126,99 @@ internal sealed class ClipboardAccessor
         finally
         {
             _ = _native.CloseClipboard();
+        }
+    }
+
+    /// <summary>Fills the locked block in place without allocating a joined string.</summary>
+    /// <param name="buffer">Owned clipboard storage.</param>
+    /// <param name="text">Unicode text for a text write.</param>
+    /// <param name="files">Paths for a file write.</param>
+    private static void Fill(Span<byte> buffer, ReadOnlySpan<char> text, ReadOnlySpan<string> files)
+    {
+        if (files.IsEmpty)
+        {
+            var chars = MemoryMarshal.Cast<byte, char>(buffer);
+            text.CopyTo(chars);
+            chars[^1] = '\0';
+            return;
+        }
+
+        var header = MemoryMarshal.Cast<byte, int>(buffer[..DropHeader]);
+        header.Clear();
+        header[0] = DropHeader;
+        header[^1] = 1;
+        var names = MemoryMarshal.Cast<byte, char>(buffer[DropHeader..]);
+        foreach (var path in files)
+        {
+            path.AsSpan().CopyTo(names);
+            names[path.Length] = '\0';
+            names = names[(path.Length + 1)..];
+        }
+
+        names[0] = '\0';
+    }
+
+    /// <summary>Transfers ownership only when the complete native write succeeds.</summary>
+    /// <param name="owner">Clipboard owner.</param>
+    /// <param name="format">Windows clipboard format.</param>
+    /// <param name="bytes">Exact allocation size.</param>
+    /// <param name="text">Optional text payload.</param>
+    /// <param name="files">Optional path payload.</param>
+    /// <returns>Whether ownership transferred.</returns>
+    private bool Write(nint owner, uint format, int bytes, ReadOnlySpan<char> text, ReadOnlySpan<string> files)
+    {
+        var memory = _native.GlobalAlloc(0x42, (nuint)bytes);
+        if (memory == 0)
+        {
+            return false;
+        }
+
+        try
+        {
+            var pointer = _native.GlobalLock(memory);
+            if (pointer == 0)
+            {
+                return false;
+            }
+
+            try
+            {
+                unsafe
+                {
+                    Fill(new((void*)pointer, bytes), text, files);
+                }
+            }
+            finally
+            {
+                _ = _native.GlobalUnlock(memory);
+            }
+
+            if (!_native.OpenClipboard(owner))
+            {
+                return false;
+            }
+
+            try
+            {
+                if (!_native.EmptyClipboard() || _native.SetClipboardData(format, memory) == 0)
+                {
+                    return false;
+                }
+
+                memory = 0;
+                return true;
+            }
+            finally
+            {
+                _ = _native.CloseClipboard();
+            }
+        }
+        finally
+        {
+            if (memory != 0)
+            {
+                _ = _native.GlobalFree(memory);
+            }
         }
     }
 

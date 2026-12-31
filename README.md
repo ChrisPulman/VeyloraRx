@@ -14,12 +14,12 @@ VeyloraRx puts a launcher, task switcher, dock and system controls on the Window
 ## Getting back to Windows
 
 - Select **Show Windows controls** in the top bar. During guarded takeover, **Ctrl+Shift+F11** also requests recovery from a separate process. Windows controls remain available until you choose **Resume VeyloraRx**.
-- Open **Windows shortcuts and settings** in the launcher, or run `VeyloraRxCtl access`. Search for Start, Run, Quick Settings, Task View, [accessibility](docs/Accessibility.png), or **Windows notification area**. The 146 actions include Explorer folders, Control Panel, Narrator, contrast themes, storage recommendations and [administration tools](docs/Windows-access.md#administration-and-diagnostics) such as Event Viewer and Device Manager. Windows-key actions reveal Explorer first. Volume and media keys leave the dock in place.
+- Open **Windows shortcuts and settings** in the launcher, or run `VeyloraRxCtl access`. Search for Start, Run, Task View, [accessibility](docs/Accessibility-actions.png) or **Windows notification area**. You can also type a shortcut such as `Win+Space` to preview its action. Try `Win+T` for the native taskbar, `Win+Ctrl+V` for sound output or `jump list` for pinned taskbar apps. The 245 actions include [advanced display, audio device, app privacy and update settings](docs/Windows-access.md#direct-settings-pages), Explorer folders, Control Panel, [Narrator, Magnifier, live captions and language switching](docs/Windows-access.md#accessibility-and-input), contrast themes, storage recommendations and [administration tools](docs/Windows-access.md#administration-and-diagnostics) such as Event Viewer and Device Manager. Windows-key actions reveal Explorer first. Volume and media keys leave the dock in place.
 - Use **Show Windows controls** for the original tray overflow, notification actions, jump lists and other Windows features. Windows decides which controls are available on this device.
 - Select **Quit** from the recovery window, or search for **Quit VeyloraRx**.
 - If VeyloraRx stops responding, use Task Manager’s **Run new task** to run `VeyloraRx.exe --restore` from its installation directory. If Explorer is absent, run `explorer.exe` from the Windows directory.
 
-VeyloraRx leaves the Windows sign-in shell unchanged. The separate guard must acknowledge a snapshot of visible Explorer taskbars and register the recovery shortcut before takeover. Before hiding each taskbar, VeyloraRx records the original state, process identity and pending change in a per-session journal. The guard monitors the host and checks UI responsiveness. The `--restore` command can signal the guard directly if the desktop window stops responding. A second `--safe` launch or `--restore` can interrupt startup before the first window appears. VeyloraRx attempts recovery before opening personal data. If replay fails or the health timer cannot start, takeover stays disabled. If Explorer is missing, recovery can start the Windows shell. Recovery is best effort. Killing both processes together or blocking Explorer can still require manual repair.
+VeyloraRx leaves the Windows sign-in shell unchanged. The separate guard must acknowledge a snapshot of visible Explorer taskbars and register the recovery shortcut before takeover. Before hiding each taskbar, VeyloraRx records the original state, process identity and pending change in a per-session journal. [Two checksummed records](docs/Recovery-qualification.md#damaged-journal-after-both-peers-exit) allow recovery from one damaged copy after both processes exit. The guard monitors the host and checks UI responsiveness. If an emergency restore leaves a taskbar hidden, the guard can [retry independently](docs/Recovery-qualification.md#emergency-recovery-without-ui-acknowledgement) even when the desktop accepts a message but never processes it. If the guard exits, a worker can restore taskbar visibility even when the UI is blocked. The `--restore` command can signal the guard directly if the desktop window stops responding. A second `--safe` launch or `--restore` can interrupt startup before the first window appears. VeyloraRx attempts recovery before opening personal data. If replay fails or the health timer cannot start, takeover stays disabled. If Explorer is missing, recovery can start the Windows shell. Recovery is best effort. Killing both processes together or blocking Explorer can still require manual repair.
 
 <p>
   <img src="docs/Launcher.png" width="49%" alt="VeyloraRx launcher with Windows controls selected">
@@ -42,7 +42,7 @@ Type `@` in the launcher to list open windows. On wider panels, the selected win
 
 When results extend beyond the panel, use the page arrows above the list, the mouse wheel or **Page Up** and **Page Down**.
 
-Select **Layout** at the top of the launcher. Window arrangements apply to the monitor where you opened the panel. **Undo last arrangement** restores positions from the most recent successful arrangement in this session.
+Select **Layout** at the top of the launcher. Window arrangements apply to the monitor where you opened the panel. **Undo last arrangement** restores positions from the most recent successful arrangement in this session. VeyloraRx skips windows whose process lifetime, thread or original placement it cannot verify. A window reported closed or recreated loses its Undo entry. Use **Win+Z** for Windows Snap.
 
 | Control | What changes |
 | --- | --- |
@@ -82,6 +82,7 @@ Press **Ctrl+Alt+Space** or click **VeyloraRx Search**. Type a query, use the ar
 | `; text` | Search opt-in clipboard history |
 | `+ Call Sam tomorrow 14:00` | Schedule an appointment |
 | `+ Team review tomorrow all-day weekly` | Add a recurring all-day task |
+| `+ Design review tomorrow 09:00 weekly tz:Eastern Standard Time` | Keep a meeting at 09:00 in its own time zone |
 | `+ Water plants daily` | Repeat a task when completed |
 | `timer 15 Break` | Start a countdown |
 
@@ -89,7 +90,21 @@ Press **Ctrl+Alt+Space** or click **VeyloraRx Search**. Type a query, use the ar
 
 Search keeps the last complete index available while updating folders. It watches the Start Menu, Desktop, Documents and Downloads folders and refreshes changed roots in the background. VeyloraRx reads packaged applications at startup and listens for changes in the Windows Apps folder. If an app is missing or a folder reconnects, choose **Refresh apps and files** to rebuild the list.
 
-**Performance and battery** shows up to 30 CPU and memory samples and the latest power status. Sampling pauses while no status surface is visible.
+Run `VeyloraRxCtl performance` to open **Performance and battery**. The panel shows up to 30 CPU and memory samples and the latest power status. Sampling pauses while no status surface is visible.
+
+### Calendar and appointment picker
+
+Open **Calendar** from the clock or run `VeyloraRxCtl calendar`. Select **Today** or enter a date such as `2028-02-29`. Use the arrow keys and Enter, or double-click, to move by day or month. Month changes use the last available day if the destination month is shorter. The date heading opens Windows date and time settings. **Show all plans** clears the date filter.
+
+The agenda lists appointments on their displayed dates, including completed appointments. It shows the current occurrence of a repeating series. Completing an occurrence advances the series. Timers and undated tasks remain in the full list.
+
+Type `+ Design review tomorrow 09:00 weekly` in Search, Plans or Calendar and select **Choose time zone**. Type part of an installed zone ID or a city shown in its Windows display name. Select a result to fill in the draft, then review it and choose **Add** to save. **Use local time** removes the zone suffix.
+
+### Appointment time zones
+
+Append `tz:` and a Windows time zone ID after the date, time and optional repeat interval. For example, `+ Release 2027-03-12 15:00 tz:UTC` uses UTC. Run `tzutil /l` to list the IDs available on this computer. The calendar heading shows the local date. Each zoned row shows its own date, time and zone. “Tomorrow” uses the selected zone’s calendar. Omit the suffix to use local time.
+
+If the clocks move forward and skip a time, VeyloraRx rejects a new appointment at that time. An existing series skips that occurrence and returns to its usual time on the next valid date. When the clocks move back and a time occurs twice, VeyloraRx uses the later instant. If Windows no longer recognizes a saved zone, the series stays pending until the zone is available again.
 
 If a plan change cannot be saved, VeyloraRx keeps the previous plan. An expired timer stays pending until the save succeeds. VeyloraRx reports the failure and retries after 30 seconds.
 
@@ -106,15 +121,21 @@ Preferences live in `%APPDATA%\VeyloraRx\settings.json`. Plans and shelf referen
 
 ## Browse and search files
 
-Run `VeyloraRxCtl files window` for a resizable **VeyloraRx File Explorer**. Press **Ctrl+N** to open another window at the same folder or **Ctrl+T** for a tab. Use **Ctrl+L** to enter a folder, **Ctrl+F** to search and the column headers to sort. Choose **Windows Explorer** for the full Windows shell menu and file operations.
+Run `VeyloraRxCtl files window` for a resizable **VeyloraRx File Explorer**. Press **Ctrl+N** to open another window at the same folder or **Ctrl+T** for a tab. Select folders and press **Ctrl+Enter** for separate tabs or **Shift+Enter** for a new window. Use **Ctrl+L** to enter a folder, **Ctrl+F** to search and the column headers to sort. Choose **ZIP** to [compress selected files and folders](docs/Files.md#zip-archives), or use **Actions → Compress to ZIP…** in compact Files. Choose **Windows Explorer** for the full Windows shell menu and file operations.
 
 ![VeyloraRx File Explorer showing application icons, tabs and selection details](docs/FileExplorer.png)
 
-For the [compact Files panel](docs/Files.png), choose **VeyloraRx File Explorer** in the launcher or run `VeyloraRxCtl files`. **Window** opens its current folder separately. You can copy a file in one window and paste it in another or in the compact panel.
+For the [compact Files panel](docs/Files.png), choose **VeyloraRx File Explorer** in the launcher or run `VeyloraRxCtl files`. **Window** opens its current folder separately. Both the panel and standalone windows support selecting multiple files and ordinary folders together. Choose **Invert** or press **Ctrl+I** with the list focused to swap selected and unselected rows in the current results. Use **Ctrl+C** or **Ctrl+X** with the list focused, then **Ctrl+V** in the destination folder.
 
 VeyloraRx lists available OneDrive accounts and synced libraries by their local folder names in **This PC** and the compact drive picker. Work Folders appears separately when available. Press **F5** after an account change to refresh all open views. [Status icons](docs/Files.md#onedrive-and-work-folders) show availability, pending transfers and provider errors in both views.
 
-For a wider search, type `/invoice` in the launcher or compact panel, search **This PC** in any Explorer window, or run `VeyloraRxCtl search /invoice`. The first file search starts a background scan of ready fixed, removable and mapped drives. All windows share one ReactiveDB cache, `Files.dbrx`. A background worker updates active searches as files change. A directory move removes the old results and queues the incoming tree for a background scan. The cache retains filenames and directory paths under `%LOCALAPPDATA%\VeyloraRx\Search`, including entries from disconnected drives.
+Try `ext:txt content:"project plan"` in a folder or at **This PC**. In the launcher, use `/ext:txt content:"project plan"`. [File search operators](docs/Files.md#search-metadata-and-text) also filter by name, path, size and modification time. Text is read on demand and stays out of the database.
+
+For a wider search, type `/invoice` in the launcher or compact panel, search **This PC** in any Explorer window, or run `VeyloraRxCtl search /invoice`. The first file search starts a background scan of ready fixed, removable and mapped drives. All windows share one active ReactiveDB cache, normally `Files.dbrx`. A background worker updates active searches as files change. A directory move removes the old results and queues the incoming tree for a background scan. The cache retains filenames and directory paths under `%LOCALAPPDATA%\VeyloraRx\Search`, including entries from disconnected drives.
+
+If ReactiveDB rejects the cache data, VeyloraRx preserves the original files and [rebuilds the index](docs/Files.md#recovery-and-reopen-costs) in `Files.recovered.dbrx`. A locked database or an unreadable replacement leaves search running in memory.
+
+Use **Settings → Save drive cache on disk** to switch to memory-only drive indexing. Existing cache files remain on disk. Type `>rebuild drive cache` in the launcher to rescan connected drives.
 
 See [Files and connected drives](docs/Files.md) for privacy, limits and recovery, and the [Native AOT measurements](docs/Native-AOT-evidence.md#drive-search-and-folder-views) for query and folder timings.
 
@@ -128,7 +149,19 @@ dotnet run tools/Verify.cs -- --publish-only
 dotnet run tools/Verify.cs -- --coverage-only
 ```
 
-The publish check writes separate `VeyloraRx.exe` and `VeyloraRxCtl.exe` outputs under `artifacts/publish` and rejects sidecar DLLs. The test check uses TUnit and Microsoft Testing Platform, writes Cobertura reports under `artifacts/coverage` and fails on incomplete coverage. The [verified Release run](docs/Verification.md) passed 845 tests with 100% line and branch coverage, including automatic properties.
+For co-development, point `VeyloraRxReactiveDBProject` at a trusted local `ReactiveDB.csproj`. You can set it in the environment for one build. To use a sibling checkout on this computer, create the following untracked `VeyloraRx.ReactiveDB.props.user` at the repository root. The environment setting takes precedence.
+
+```xml
+<Project>
+  <PropertyGroup>
+    <VeyloraRxReactiveDBProject>$(MSBuildThisFileDirectory)..\ReactiveDB\src\ReactiveDB\ReactiveDB.csproj</VeyloraRxReactiveDBProject>
+  </PropertyGroup>
+</Project>
+```
+
+With neither setting, MSBuild uses the pinned NuGet package. The [verification notes](docs/Verification.md) identify the tested source revision and an unresolved Defender detection for the packaged dependency.
+
+The publish check writes separate `VeyloraRx.exe` and `VeyloraRxCtl.exe` outputs under `artifacts/publish` and rejects sidecar DLLs. The test check uses TUnit and Microsoft Testing Platform, writes Cobertura reports under `artifacts/coverage` and fails on incomplete coverage. The [verified Release run](docs/Verification.md) passed 1,155 tests with 100% line and branch coverage of VeyloraRx production sources, including automatic properties. The raw reports also include the locally built ReactiveDB dependency.
 
 ### Portable ZIP
 
@@ -140,7 +173,7 @@ dotnet run tools/Package.cs -- "artifacts/publish/VeyloraRx/desktop-build-id" "a
 
 The command verifies the two native x64 executable headers, rejects DLLs and checks every archive entry against its input before replacing `artifacts/VeyloraRx-win-x64.zip`. It prints a SHA-256 digest for comparison. The preview is unsigned. Extract it into its own folder. Before switching versions, quit VeyloraRx and confirm that Windows controls are visible. Run the new copy with `--safe` first.
 
-The optional command client talks to a running VeyloraRx session over a local named pipe. Try `VeyloraRxCtl status --json`, `VeyloraRxCtl search calculator`, `VeyloraRxCtl access privacy`, `VeyloraRxCtl layouts`, `VeyloraRxCtl reveal`, `VeyloraRxCtl resume` or `VeyloraRxCtl help`. The search and run commands open the launcher for user selection.
+The optional command client talks to a running VeyloraRx session over a local named pipe. Try `VeyloraRxCtl status --json`, `VeyloraRxCtl search calculator`, `VeyloraRxCtl access privacy`, `VeyloraRxCtl layouts`, `VeyloraRxCtl reveal`, `VeyloraRxCtl resume` or `VeyloraRxCtl help`. The search and run commands open the launcher for user selection. Use `VeyloraRxCtl pins` to see pinned apps and `VeyloraRxCtl plans` to review plans without creating one.
 
 Use `VeyloraRxCtl access shell:` to browse 20 [Explorer destinations](docs/Windows-access.md#explorer-destinations) or `VeyloraRxCtl folder downloads` to open Downloads directly. `folder` accepts a registered ID only. A `handed_off` response means Windows accepted the request or VeyloraRx queued shutdown.
 

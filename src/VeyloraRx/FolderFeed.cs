@@ -54,6 +54,9 @@ internal sealed class FolderFeed
     /// <summary>Whether a query or filesystem change needs projection even if roots are unchanged.</summary>
     private bool _project;
 
+    /// <summary>Whether the current worker is obtaining metadata shared by all projections.</summary>
+    private bool _reading;
+
     /// <summary>Initializes a new instance of the <see cref="FolderFeed"/> class.</summary>
     /// <param name="publish">Delivery callback on the worker.</param>
     internal FolderFeed(Action<long, FolderView> publish) => _publish = publish;
@@ -134,7 +137,11 @@ internal sealed class FolderFeed
             _catalog = catalog;
             _hidden = hidden;
             _filter = filter;
-            _scan?.Cancel();
+            if (_dirty || !_reading)
+            {
+                _scan?.Cancel();
+            }
+
             _ = _wake.Writer.TryWrite(true);
             return ++_revision;
         }
@@ -175,8 +182,7 @@ internal sealed class FolderFeed
                         observed = request.Path;
                     }
 
-                    var view = ReadView(request, ref snapshot, places, scan.Token);
-                    _publish(request.Revision, view);
+                    PublishView(request, ref snapshot, places, scan.Token);
                 }
                 catch (OperationCanceledException) when (scan.IsCancellationRequested)
                 {
@@ -206,9 +212,19 @@ internal sealed class FolderFeed
     {
         lock (_gate)
         {
-            _dirty = true;
-            _project = true;
-            _ = _wake.Writer.TryWrite(true);
+            ScheduleReload();
+        }
+    }
+
+    /// <summary>Rejects reads queued before an operation completed while keeping the current filter and order.</summary>
+    /// <returns>The first revision allowed to publish after the transfer.</returns>
+    internal long RefreshAfterTransfer()
+    {
+        lock (_gate)
+        {
+            _scan?.Cancel();
+            ScheduleReload();
+            return ++_revision;
         }
     }
 
@@ -237,6 +253,14 @@ internal sealed class FolderFeed
         }
 
         return new(catalog.Status, rows) { Places = places };
+    }
+
+    /// <summary>Coalesces invalidations under the feed lock.</summary>
+    private void ScheduleReload()
+    {
+        _dirty = true;
+        _project = true;
+        _ = _wake.Writer.TryWrite(true);
     }
 
     /// <summary>Returns a watcher when supported by the volume.</summary>
@@ -275,8 +299,36 @@ internal sealed class FolderFeed
                 _dirty = false;
             }
 
+            _reading = snapshot is null && _path.Length != 0;
             return (_path, _order, _hidden, _filter, _revision, _reverse, _catalog);
         }
+    }
+
+    /// <summary>Filters connected drives and local sync roots.</summary>
+    /// <param name="filter">Current search text.</param>
+    /// <param name="places">Local sync roots.</param>
+    /// <returns>Visible locations.</returns>
+    private FolderView DriveList(string filter, Tile[] places)
+    {
+        var drives = Roots();
+        var rows = new List<Tile>(drives.Length + places.Length);
+        foreach (var location in places)
+        {
+            if (location.Title.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            {
+                rows.Add(location);
+            }
+        }
+
+        foreach (var drive in drives)
+        {
+            if (drive.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            {
+                rows.Add(new(drive, "browse", drive));
+            }
+        }
+
+        return new("Connected drives   ·   Enter a folder path", [.. rows]) { Places = places };
     }
 
     /// <summary>Filters a warm snapshot or reads the requested directory.</summary>
@@ -284,8 +336,7 @@ internal sealed class FolderFeed
     /// <param name="snapshot">Worker-local metadata.</param>
     /// <param name="places">Local sync roots for this view.</param>
     /// <param name="token">Cancellation.</param>
-    /// <returns>New view.</returns>
-    private FolderView ReadView(
+    private void PublishView(
         (string Path, FolderOrder Order, bool Hidden, string Filter, long Revision, bool Reverse, DriveCatalog? Catalog) request,
         ref FolderSnapshot? snapshot,
         Tile[] places,
@@ -293,34 +344,25 @@ internal sealed class FolderFeed
     {
         if (request.Path.Length == 0)
         {
-            if (request.Catalog is { } catalog)
-            {
-                return Indexed(catalog, request.Filter, places, token);
-            }
-
-            var drives = Roots();
-            var rows = new List<Tile>(drives.Length + places.Length);
-            foreach (var location in places)
-            {
-                if (location.Title.Contains(request.Filter, StringComparison.OrdinalIgnoreCase))
-                {
-                    rows.Add(location);
-                }
-            }
-
-            foreach (var drive in drives)
-            {
-                if (drive.Contains(request.Filter, StringComparison.OrdinalIgnoreCase))
-                {
-                    rows.Add(new(drive, "browse", drive));
-                }
-            }
-
-            return new("Connected drives   ·   Enter a folder path", [.. rows]) { Places = places };
+            var view = request.Catalog is { } catalog ? Indexed(catalog, request.Filter, places, token) : DriveList(request.Filter, places);
+            _publish(request.Revision, view);
+            return;
         }
 
-        snapshot ??= Read(request.Path, request.Order, request.Hidden, FolderSnapshot.DefaultLimit, token);
+        if (snapshot is null)
+        {
+            snapshot = Read(request.Path, request.Order, request.Hidden, FolderSnapshot.DefaultLimit, token);
+            lock (_gate)
+            {
+                _reading = false;
+                if (request.Revision != _revision)
+                {
+                    return;
+                }
+            }
+        }
+
         snapshot = snapshot.Reorder(request.Order, request.Reverse, token);
-        return new(snapshot, request.Filter, token) { Places = places };
+        _publish(request.Revision, new(snapshot, request.Filter, token) { Places = places });
     }
 }

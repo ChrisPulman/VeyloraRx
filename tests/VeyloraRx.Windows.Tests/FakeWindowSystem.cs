@@ -18,7 +18,7 @@ internal sealed class FakeWindowSystem : IWindowSystem
     public bool Result { get; set; } = true;
 
     /// <summary>Gets or sets the task snapshot.</summary>
-    public IReadOnlyList<WindowItem> Items { get; set; } = [new(1, ProcessId, "Editor", "editor", "editor.exe", false, false)];
+    public IReadOnlyList<WindowItem> Items { get; set; } = [new(1, ProcessId, "Editor", "editor", "editor.exe", false, false) { ProcessStartTime = 1, ThreadId = 1 }];
 
     /// <summary>Gets the activation count.</summary>
     public int Activations { get; private set; }

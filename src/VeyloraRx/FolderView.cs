@@ -18,10 +18,13 @@ internal sealed class FolderView
     private readonly FolderSnapshot? _snapshot;
 
     /// <summary>Optional positions of filtered entries.</summary>
-    private readonly int[]? _matches;
+    private readonly FolderMatches _matches;
+
+    /// <summary>Confirmed rename to follow when reconciling the next snapshot.</summary>
+    private (string? From, string? To) _rename;
 
     /// <summary>Direct-mapped cache for the current viewport.</summary>
-    private readonly (int Key, Tile Row)[] _recent = new (int Key, Tile Row)[Capacity];
+    private (int Key, Tile Row)[]? _recent;
 
     /// <summary>Allocated only when detailed columns are visible.</summary>
     private (int Key, (string Date, string Kind, string Size) Data)[]? _columns;
@@ -33,8 +36,10 @@ internal sealed class FolderView
     internal FolderView(FolderSnapshot snapshot, string filter, CancellationToken token)
     {
         _snapshot = snapshot;
-        _matches = filter.Length == 0 ? null : snapshot.Filter(filter, token);
-        Count = _matches?.Length ?? snapshot.Count;
+        _matches = FileQuery.Parse(filter) is { } query
+            ? snapshot.Match(query.Name, item => query.Matches(Path.Join(snapshot.Directory, item.Name), item, static () => false, token), token)
+            : snapshot.Match(filter, token);
+        Count = _matches.Count;
         Directory = snapshot.Directory;
         Cue = snapshot.Truncated ? $"Partial list   ·   {Directory}" : Directory;
     }
@@ -109,7 +114,8 @@ internal sealed class FolderView
             return Items[index];
         }
 
-        var sourceIndex = _matches?[index] ?? index;
+        var sourceIndex = _matches[index];
+        _recent ??= new (int, Tile)[Math.Min(Count, Capacity)];
         ref var slot = ref _recent[index % Capacity];
         var key = compact ? ~index : index + 1;
         if (slot.Key != key)
@@ -129,12 +135,116 @@ internal sealed class FolderView
         return row with { Sync = Badges.Get(index, row.Target, attributes), Remote = (attributes & SyncState.Remote) != 0 };
     }
 
+    /// <summary>Resolves a visible folder row without formatting columns or requesting provider state.</summary>
+    /// <param name="index">List index, or minus one for the background.</param>
+    /// <returns>The hovered child directory or the current folder for other rows.</returns>
+    internal string DropDirectory(int index)
+    {
+        if (_snapshot is null || (uint)index >= (uint)Count)
+        {
+            return Directory;
+        }
+
+        var item = _snapshot[_matches[index]];
+        return item.IsDirectory ? Path.Join(Directory, item.Name) : Directory;
+    }
+
+    /// <summary>Collects matching visible indexes directly from sorted metadata without formatting rows.</summary>
+    /// <param name="index">Single selected row.</param>
+    /// <param name="rows">Scratch storage sized for the visible projection.</param>
+    /// <returns>Number of matching folders or files with the same final extension.</returns>
+    internal int MatchingType(int index, Span<int> rows)
+    {
+        if (_snapshot is null || (uint)index >= (uint)Count)
+        {
+            return 0;
+        }
+
+        var source = _snapshot[_matches[index]];
+        var extension = Path.GetExtension(source.Name.AsSpan());
+        var count = 0;
+        for (var i = 0; i < Count; i++)
+        {
+            var item = _snapshot[_matches[i]];
+            if (item.IsDirectory != source.IsDirectory
+                || (!source.IsDirectory && !extension.Equals(Path.GetExtension(item.Name.AsSpan()), StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            rows[count] = i;
+            count++;
+        }
+
+        return count;
+    }
+
+    /// <summary>Resolves a bounded group of folders without opening files or enumerating target directories.</summary>
+    /// <param name="indexes">Indexes from a single list selection.</param>
+    /// <param name="read">Count actually reported by the control.</param>
+    /// <param name="foldersOnly">Require directories for navigation, or accept files for path copying.</param>
+    /// <returns>All folder paths in list order, or no paths if any row is unsuitable.</returns>
+    internal string[] FolderPaths(ReadOnlySpan<int> indexes, int read, bool foldersOnly = true)
+    {
+        if (read != indexes.Length)
+        {
+            return [];
+        }
+
+        var paths = new string[indexes.Length];
+        for (var i = 0; i < indexes.Length; i++)
+        {
+            var index = indexes[i];
+            if ((uint)index >= (uint)Count)
+            {
+                return [];
+            }
+
+            var row = Row(index, true);
+            if ((foldersOnly && row.Verb != "browse") || !Desktop.CanShowProperties(row))
+            {
+                return [];
+            }
+
+            paths[i] = row.Target;
+        }
+
+        return paths;
+    }
+
+    /// <summary>Captures transfer targets without formatting columns or scheduling sync badge reads.</summary>
+    /// <param name="indexes">Selected visible rows.</param>
+    /// <param name="includeLocations">Allow drive and search result rows for text copying only.</param>
+    /// <returns>All paths or an empty batch when any row is unsupported.</returns>
+    internal string[] TransferPaths(ReadOnlySpan<int> indexes, bool includeLocations = false)
+    {
+        if (_snapshot is null)
+        {
+            return includeLocations ? FolderPaths(indexes, indexes.Length, false) : [];
+        }
+
+        var paths = new string[indexes.Length];
+        for (var i = 0; i < indexes.Length; i++)
+        {
+            var index = indexes[i];
+            if ((uint)index >= (uint)Count)
+            {
+                return [];
+            }
+
+            var item = _snapshot[_matches[index]];
+            paths[i] = Path.Join(Directory, item.Name);
+        }
+
+        return paths;
+    }
+
     /// <summary>Projects a visible row to separate Explorer columns.</summary>
     /// <param name="index">Index in the filtered view.</param>
     /// <returns>Date, kind and size for painting.</returns>
     internal (string Date, string Kind, string Size) Columns(int index)
     {
-        _columns ??= new (int, (string, string, string))[Capacity];
+        _columns ??= new (int, (string, string, string))[Math.Min(Count, Capacity)];
         ref var hit = ref _columns[index % Capacity];
         if (hit.Key != index + 1)
         {
@@ -142,6 +252,53 @@ internal sealed class FolderView
         }
 
         return hit.Data;
+    }
+
+    /// <summary>Records a completed rename only for the affected folder.</summary>
+    /// <param name="source">Original full path.</param>
+    /// <param name="name">Confirmed destination leaf name.</param>
+    internal void FollowRename(string source, string? name)
+    {
+        if (name is not null && Path.GetDirectoryName(source) == Directory)
+        {
+            _rename = (Path.GetFileName(source), name);
+        }
+    }
+
+    /// <summary>Tests whether the same directory was republished without resetting selection.</summary>
+    /// <param name="previous">Previously displayed rows.</param>
+    /// <param name="pending">Whether a new navigation or filter requires fresh selection.</param>
+    /// <returns>Whether to reconcile native selection instead of initializing the list.</returns>
+    internal bool IsRefreshOf(FolderView previous, bool pending) =>
+        !pending && _snapshot is not null && Directory == previous.Directory && previous.Count != 0;
+
+    /// <summary>Remaps sorted selected indexes in place using exact names and file or directory kind.</summary>
+    /// <param name="previous">Previous snapshot of this folder.</param>
+    /// <param name="rows">Selected indexes in the previous view.</param>
+    /// <param name="read">Number of indexes returned by the native list.</param>
+    /// <param name="keys">Reusable scratch space for shifted batches.</param>
+    /// <returns>Number of surviving indexes in current display order.</returns>
+    internal int Remap(FolderView previous, Span<int> rows, int read, HashSet<(string Name, bool Folder)> keys)
+    {
+        if (read != rows.Length || (!rows.IsEmpty && rows[^1] >= previous.Count))
+        {
+            return 0;
+        }
+
+        if (TryReverse(previous, rows))
+        {
+            return rows.Length;
+        }
+
+        foreach (var row in rows)
+        {
+            if ((uint)row >= (uint)Count || Key(row) != previous.SelectionKey(row))
+            {
+                return rows.Length == 1 ? FindSingle(previous.SelectionKey(row), rows) : FindBatch(previous, rows, keys);
+            }
+        }
+
+        return rows.Length;
     }
 
     /// <summary>Builds details only for a visible two-line row.</summary>
@@ -171,6 +328,79 @@ internal sealed class FolderView
             : string.Create(CultureInfo.InvariantCulture, $"{(double)size / Mega:0.#} MiB");
     }
 
+    /// <summary>Maps a complete projection through its cached opposite order.</summary>
+    /// <param name="previous">Original projection.</param>
+    /// <param name="rows">Selected indexes in display order.</param>
+    /// <returns>Whether both projections use all entries of the same reversed snapshot.</returns>
+    private bool TryReverse(FolderView previous, Span<int> rows) =>
+        Count == _snapshot!.Count && previous.Count == previous._snapshot!.Count && _snapshot.TryReverseSelection(previous._snapshot, rows);
+
+    /// <summary>Resolves a selected name after a successful local rename.</summary>
+    /// <param name="index">Previous visible index.</param>
+    /// <returns>Name and entry kind expected in the replacement list.</returns>
+    private (string Name, bool Folder) SelectionKey(int index)
+    {
+        var key = Key(index);
+        return key.Name == _rename.From ? (_rename.To!, key.Folder) : key;
+    }
+
+    /// <summary>Reads identity without creating paths or formatted rows.</summary>
+    /// <param name="index">Visible row.</param>
+    /// <returns>Exact name and entry kind.</returns>
+    private (string Name, bool Folder) Key(int index)
+    {
+        var item = _snapshot![_matches[index]];
+        return (item.Name, item.IsDirectory);
+    }
+
+    /// <summary>Finds a moved single selection without a hash table.</summary>
+    /// <param name="key">Previously selected name and kind.</param>
+    /// <param name="rows">Selection storage.</param>
+    /// <returns>One for a surviving entry or zero.</returns>
+    private int FindSingle((string Name, bool Folder) key, Span<int> rows)
+    {
+        for (var index = 0; index < Count; index++)
+        {
+            if (Key(index) != key)
+            {
+                continue;
+            }
+
+            rows[0] = index;
+            return 1;
+        }
+
+        return 0;
+    }
+
+    /// <summary>Resolves a shifted selection in one pass over the current metadata.</summary>
+    /// <param name="previous">Original folder view.</param>
+    /// <param name="rows">Selected indexes to replace.</param>
+    /// <param name="keys">Scratch set shared across synchronous updates.</param>
+    /// <returns>Number of surviving rows.</returns>
+    private int FindBatch(FolderView previous, Span<int> rows, HashSet<(string Name, bool Folder)> keys)
+    {
+        foreach (var row in rows)
+        {
+            _ = keys.Add(previous.SelectionKey(row));
+        }
+
+        var written = 0;
+        for (var index = 0; index < Count && written < rows.Length; index++)
+        {
+            if (!keys.Remove(Key(index)))
+            {
+                continue;
+            }
+
+            rows[written] = index;
+            written++;
+        }
+
+        keys.Clear();
+        return written;
+    }
+
     /// <summary>Formats metadata once when a row becomes visible.</summary>
     /// <param name="index">Virtual row.</param>
     /// <returns>Formatted cells.</returns>
@@ -182,7 +412,7 @@ internal sealed class FolderView
             return (string.Empty, tile.Verb == "file" ? "File" : "Location", string.Empty);
         }
 
-        var item = _snapshot[_matches?[index] ?? index];
+        var item = _snapshot[_matches[index]];
         var date = new DateTime(item.ModifiedTicks, DateTimeKind.Utc).ToLocalTime().ToString("g", CultureInfo.CurrentCulture);
         var extension = Path.GetExtension(item.Name);
         var kind = extension.Length == 0 ? "File" : extension[1..];

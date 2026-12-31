@@ -14,6 +14,64 @@ public sealed partial class FolderFeedTests
     /// <summary>Maximum time for background operations.</summary>
     private const int TimeoutSeconds = 10;
 
+    /// <summary>Checks that filtering preserves the reversed file and directory groups for every view action.</summary>
+    /// <returns>Projection assertions.</returns>
+    [Test]
+    public async Task ReverseFilteredRows()
+    {
+        const string FirstHit = "a-hit";
+        const int FileIndex = 2;
+        const int LastIndex = 3;
+        using var folder = new TestFolder();
+        foreach (var name in new[] { FirstHit, "b-miss", "c-hit", "d-miss" })
+        {
+            _ = Directory.CreateDirectory(Path.Join(folder.Path, name));
+            await File.WriteAllTextAsync(Path.Join(folder.Path, $"{name}.txt"), name);
+        }
+
+        var token = CancellationToken.None;
+        var snapshot = FolderSnapshot.Read(folder.Path, FolderOrder.Name, token);
+        var reversed = snapshot.Reorder(FolderOrder.Name, true, token);
+        var view = new FolderView(reversed, "HIT", token);
+        var top = Path.Join(folder.Path, "c-hit");
+        await Assert.That(view.DropDirectory(0)).IsEqualTo(top);
+        await Assert.That(view.Row(1).Title).IsEqualTo(FirstHit);
+        await Assert.That(view.Row(FileIndex, true).Target).IsEqualTo($"{top}.txt");
+        await Assert.That(view.Row(LastIndex).Title).IsEqualTo("a-hit.txt");
+        await Assert.That(view.Columns(FileIndex).Size).IsEqualTo("5 B");
+        await Assert.That(view.TransferPaths([0, FileIndex])[1]).IsEqualTo($"{top}.txt");
+        await Assert.That(view.FolderPaths([0], 1)[0]).IsEqualTo(top);
+        await Assert.That(snapshot[0].Name).IsEqualTo(FirstHit);
+    }
+
+    /// <summary>Checks extensionless files, mixed case, dotted folders and invalid source rows.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task MatchVisibleType()
+    {
+        const int Pair = 2;
+        const int ThirdFile = 4;
+        using var folder = new TestFolder();
+        _ = Directory.CreateDirectory(Path.Join(folder.Path, "dir.txt"));
+        _ = Directory.CreateDirectory(Path.Join(folder.Path, "other"));
+        foreach (var name in new[] { "a.log.txt", "b", "c.TXT", "d" })
+        {
+            await File.WriteAllTextAsync(Path.Join(folder.Path, name), name);
+        }
+
+        var token = CancellationToken.None;
+        var view = new FolderView(FolderSnapshot.Read(folder.Path, FolderOrder.Name, token), string.Empty, token);
+        var rows = new int[view.Count];
+        await Assert.That(new FolderView("Locations").MatchingType(0, rows)).IsZero();
+        await Assert.That(view.MatchingType(-1, rows)).IsZero();
+        await Assert.That(view.MatchingType(0, rows)).IsEqualTo(Pair);
+        await Assert.That(rows[1]).IsEqualTo(1);
+        await Assert.That(view.MatchingType(Pair, rows)).IsEqualTo(Pair);
+        await Assert.That(rows[1]).IsEqualTo(ThirdFile);
+        await Assert.That(view.MatchingType(view.Count - 1, rows)).IsEqualTo(Pair);
+        await Assert.That(rows[0]).IsEqualTo(ThirdFile - 1);
+    }
+
     /// <summary>Checks filtered rows, details, cache collisions and truncated snapshots.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
@@ -123,6 +181,52 @@ public sealed partial class FolderFeedTests
         }
         finally
         {
+            feed.Stop();
+            await worker.WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds));
+        }
+    }
+
+    /// <summary>Filtering and sorting during a cold read use the same directory enumeration.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task ColdReadServesLatestFilter()
+    {
+        using var folder = new TestFolder();
+        await File.WriteAllTextAsync(Path.Join(folder.Path, "first.txt"), "abc");
+        await File.WriteAllTextAsync(Path.Join(folder.Path, "last.txt"), "a");
+        await File.WriteAllTextAsync(Path.Join(folder.Path, "other.bin"), "data");
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        var results = Channel.CreateUnbounded<(long Revision, FolderView View)>();
+        var reads = 0;
+        var feed = new FolderFeed((revision, view) => results.Writer.TryWrite((revision, view)))
+        {
+            Watch = static (_, _) => new TestWatch(static () => { }),
+            Read = (path, order, hidden, limit, token) =>
+            {
+                _ = Interlocked.Increment(ref reads);
+                _ = started.TrySetResult();
+                _ = resume.Wait(TimeSpan.FromSeconds(TimeoutSeconds), token);
+                return FolderSnapshot.Read(path, order, hidden, limit, token);
+            },
+        };
+        var worker = Task.Run(() => feed.RunAsync(CancellationToken.None));
+        try
+        {
+            _ = feed.Request(folder.Path, FolderOrder.Name, false, string.Empty, true);
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds));
+            _ = feed.Request(folder.Path, FolderOrder.Name, false, "first", false);
+            var revision = feed.Request(folder.Path, FolderOrder.Size, false, ".TXT", false, true);
+            resume.Set();
+            var latest = await Next(results);
+            await Assert.That(latest.Revision).IsEqualTo(revision);
+            await Assert.That(latest.View.Row(0).Title).IsEqualTo("last.txt");
+            await Assert.That(latest.View.Row(1).Title).IsEqualTo("first.txt");
+            await Assert.That(reads).IsEqualTo(1);
+        }
+        finally
+        {
+            resume.Set();
             feed.Stop();
             await worker.WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds));
         }

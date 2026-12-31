@@ -2,7 +2,6 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using VeyloraRx.Core;
@@ -15,42 +14,14 @@ namespace VeyloraRx;
 /// <summary>Serializes worker results and local command requests on the STA.</summary>
 internal sealed partial class Desktop
 {
-    /// <summary>Defines the batch size.</summary>
-    private const int BatchSize = 16;
-
     /// <summary>Defines the error status.</summary>
     private const string ErrorStatus = "error";
 
     /// <summary>Indicates that Explorer or the shutdown callback owns completion.</summary>
     private const string HandedOff = "handed_off";
 
-    /// <summary>Command topics map directly to their supported shell pages.</summary>
-    private static readonly Dictionary<string, ShellPage> CommandPages = new(StringComparer.Ordinal)
-    {
-        ["search"] = ShellPage.Search,
-        ["apps"] = ShellPage.Search,
-        ["run"] = ShellPage.Search,
-        ["switch"] = ShellPage.Windows,
-        ["windows"] = ShellPage.Windows,
-        ["settings"] = ShellPage.Settings,
-        ["controls"] = ShellPage.Controls,
-        ["power"] = ShellPage.Power,
-        ["notifications"] = ShellPage.Notifications,
-        ["timer"] = ShellPage.Plans,
-        ["todo"] = ShellPage.Plans,
-        ["event"] = ShellPage.Plans,
-        ["dock"] = ShellPage.Pins,
-        ["layouts"] = ShellPage.Layouts,
-        ["clipboard"] = ShellPage.Clipboard,
-        ["shelf"] = ShellPage.Shelf,
-        ["calendar"] = ShellPage.Calendar,
-        ["help-panel"] = ShellPage.Help,
-        ["access"] = ShellPage.Access,
-        ["files"] = ShellPage.Files,
-    };
-
-    /// <summary>Tracks the pending.</summary>
-    private readonly ConcurrentQueue<Action> _pending = new();
+    /// <summary>Posts bounded batches of work to the panel.</summary>
+    private readonly WorkerInbox _inbox = new(static target => PostMessage(target, DrainMessage, 0, 0) != 0);
 
     /// <summary>Coalesces filesystem changes without creating one task per event.</summary>
     private readonly Channel<bool> _indexChanges = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest });
@@ -58,6 +29,9 @@ internal sealed partial class Desktop
     /// <summary>Retains only the latest unprocessed query while a scan is in progress.</summary>
     private readonly Channel<(string Query, bool Files, long Generation)> _queries = Channel.CreateBounded<(string Query, bool Files, long Generation)>(
         new BoundedChannelOptions(1) { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest });
+
+    /// <summary>Invalidates pending Resume commands when the desktop yields to a newer recovery request.</summary>
+    private long _revealGeneration;
 
     /// <summary>Current UI request and the last completed top results.</summary>
     private (string Query, bool Files) _requested = (string.Empty, false);
@@ -82,9 +56,6 @@ internal sealed partial class Desktop
 
     /// <summary>Retains one package refresh across a burst of shell messages.</summary>
     private int _packagesChanged;
-
-    /// <summary>Stable launcher HWND captured on the owner thread before workers start.</summary>
-    private nint _workerTarget;
 
     /// <summary>Cached owner-thread command adapter.</summary>
     private Func<string, string[], string?>? _executeRequest;
@@ -152,7 +123,7 @@ internal sealed partial class Desktop
     /// <summary>Starts local indexing and command handling off the UI thread.</summary>
     internal void StartWorkers()
     {
-        Volatile.Write(ref _workerTarget, Panel);
+        _inbox.Attach(Panel);
         var token = _lifetime.Token;
         _model.Rank = Rank;
         IndexWorker = Task.Run(() => BuildIndex(token), token);
@@ -179,6 +150,29 @@ internal sealed partial class Desktop
         {
             Enqueue(() => _model.AddAlert("Search could not index your folders."));
         }
+    }
+
+    /// <summary>Maps supported client topics to shell pages.</summary>
+    /// <param name="topic">The parsed command.</param>
+    /// <param name="command">The original wire name for a filtered request.</param>
+    /// <param name="filter">Optional initial query.</param>
+    /// <returns>The page name, the accepted filter command or null for an unsupported route.</returns>
+    internal string? OpenTopic(CommandTopic topic, string command, string? filter = null)
+    {
+        var page = PanelFor(topic);
+        if (page == ShellPage.Closed)
+        {
+            return null;
+        }
+
+        Open(page);
+        if (filter is null)
+        {
+            return page.ToString();
+        }
+
+        SetText(filter);
+        return command;
     }
 
     /// <summary>Completes the ranking stream when the host stops accepting input.</summary>
@@ -264,7 +258,7 @@ internal sealed partial class Desktop
     {
         if (response.Status == HandedOff && response.Result is "quit" or "stop")
         {
-            Enqueue(static () => PostQuitMessage(0));
+            Enqueue(QuitDesktop);
         }
     }
 
@@ -300,18 +294,12 @@ internal sealed partial class Desktop
             return;
         }
 
-        _pending.Enqueue(action);
-        _ = PostMessage(Volatile.Read(ref _workerTarget), DrainMessage, 0, 0);
+        _inbox.Enqueue(action);
     }
 
     /// <summary>Executes a bounded batch of queued work.</summary>
-    internal void Drain()
-    {
-        for (var count = 0; count < BatchSize && _pending.TryDequeue(out var action); count++)
-        {
-            action();
-        }
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void Drain() => _inbox.Drain();
 
     /// <summary>Marshals a cancellable pipe request to the shell thread.</summary>
     /// <param name="request">The request.</param>
@@ -319,15 +307,56 @@ internal sealed partial class Desktop
     /// <returns>The resulting receive async value.</returns>
     internal async ValueTask<IpcResponse> ReceiveAsync(IpcRequest request, CancellationToken token)
     {
+        var generation = Volatile.Read(ref _revealGeneration);
         var completion = new TaskCompletionSource<IpcResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
         Enqueue(() =>
         {
             if (!token.IsCancellationRequested)
             {
-                _ = completion.TrySetResult(ProcessRequest(request));
+                var stale = request.Command == "resume" && ResumeSuperseded(generation);
+                _ = completion.TrySetResult(stale
+                    ? new(request.RequestId, ErrorStatus, Error: new("superseded", "Windows controls were revealed again. Request Resume again to continue."))
+                    : ProcessRequest(request));
             }
         });
         return await completion.Task.WaitAsync(token).ConfigureAwait(false);
+    }
+
+    /// <summary>Resolves panel aliases after command validation.</summary>
+    /// <param name="topic">The parsed topic.</param>
+    /// <returns>The destination, or Closed for a non-panel command.</returns>
+    private static ShellPage PanelFor(CommandTopic topic) => topic switch
+    {
+        CommandTopic.Search or CommandTopic.Apps or CommandTopic.Run => ShellPage.Search,
+        CommandTopic.Switch or CommandTopic.Windows => ShellPage.Windows,
+        CommandTopic.Settings => ShellPage.Settings,
+        CommandTopic.Controls => ShellPage.Controls,
+        CommandTopic.Power => ShellPage.Power,
+        CommandTopic.Notifications => ShellPage.Notifications,
+        CommandTopic.Timer or CommandTopic.Todo or CommandTopic.Event or CommandTopic.Plans => ShellPage.Plans,
+        CommandTopic.Dock or CommandTopic.Pins => ShellPage.Pins,
+        CommandTopic.Layouts => ShellPage.Layouts,
+        CommandTopic.Clipboard => ShellPage.Clipboard,
+        CommandTopic.Shelf => ShellPage.Shelf,
+        CommandTopic.Calendar => ShellPage.Calendar,
+        CommandTopic.HelpPanel => ShellPage.Help,
+        CommandTopic.Access => ShellPage.Access,
+        CommandTopic.Files => ShellPage.Files,
+        CommandTopic.Performance => ShellPage.Performance,
+        _ => ShellPage.Closed,
+    };
+
+    /// <summary>Acknowledges an external Reveal before a queued Resume can reset desktop ownership.</summary>
+    /// <param name="generation">The last Reveal when the command arrived.</param>
+    /// <returns>Whether the user must request a fresh Resume.</returns>
+    private bool ResumeSuperseded(long generation)
+    {
+        if (RevealPending)
+        {
+            Reveal();
+        }
+
+        return generation != _revealGeneration;
     }
 
     /// <summary>Creates a monitor and transfers ownership after successful initial discovery.</summary>
@@ -407,129 +436,117 @@ internal sealed partial class Desktop
 
         if (args.Length > 0)
         {
-            return WithArguments(topic, string.Join(' ', args));
+            return WithArguments(parsed, topic, args);
         }
 
-        switch (topic)
+        switch (parsed)
         {
-            case "status" or "diagnose":
+            case CommandTopic.Status or CommandTopic.Diagnose:
             {
                 var currentMode = _recovery.IsActive ? "takeover" : "alongside";
                 return _revealed ? "revealed" : currentMode;
             }
 
-            case "reveal" or "restore":
+            case CommandTopic.Reveal or CommandTopic.Restore:
             {
                 Reveal();
                 break;
             }
 
-            case "resume":
+            case CommandTopic.Resume:
             {
                 ResumeRevealed();
                 break;
             }
 
-            case "quit" or "stop":
+            case CommandTopic.Quit or CommandTopic.Stop:
             {
                 return topic;
             }
 
-            case "layout":
+            case CommandTopic.Layout:
             {
                 return _model.Settings.Layout;
             }
 
-            case "displays":
+            case CommandTopic.Displays:
             {
                 return _model.Settings.Displays;
             }
 
-            case "theme":
+            case CommandTopic.Theme:
             {
                 return _model.Settings.Theme;
             }
 
-            case "keys":
+            case CommandTopic.Keys:
             {
                 return "Ctrl+Alt+Space    Search    Ctrl+Shift+F11    Show Windows controls during takeover";
             }
 
             default:
             {
-                return OpenTopic(topic);
+                return OpenTopic(parsed, topic);
             }
         }
 
         return topic;
     }
 
-    /// <summary>Maps supported client topics to shell pages.</summary>
-    /// <param name="topic">The topic.</param>
-    /// <returns>The resulting open topic value.</returns>
-    private string? OpenTopic(string topic)
+    /// <summary>Executes supported commands with bounded text input.</summary>
+    /// <param name="parsed">The validated command.</param>
+    /// <param name="topic">The wire topic.</param>
+    /// <param name="args">The validated arguments.</param>
+    /// <returns>The command result, or null for a rejected operation.</returns>
+    private string? WithArguments(CommandTopic parsed, string topic, string[] args)
     {
-        var page = CommandPages[topic];
-        Open(page);
-        return page.ToString();
+        var value = args.Length == 1 ? args[0] : string.Join(' ', args);
+        if (parsed == CommandTopic.Folder)
+        {
+            return OpenFolder(value);
+        }
+
+        if (parsed == CommandTopic.Files)
+        {
+            _ = OpenExplorer(string.Empty);
+            State.Close();
+        }
+        else if (parsed is CommandTopic.Displays or CommandTopic.Layout or CommandTopic.Theme)
+        {
+            Preference(new(string.Empty, parsed == CommandTopic.Displays ? "screens" : topic, value));
+        }
+        else
+        {
+            return WithText(parsed, topic, value);
+        }
+
+        return topic;
     }
 
-    /// <summary>Executes supported commands with bounded text input.</summary>
-    /// <param name="topic">The topic.</param>
-    /// <param name="value">The value.</param>
-    /// <returns>The resulting with arguments value.</returns>
-    private string? WithArguments(string topic, string value)
+    /// <summary>Processes free text after the client and server validate its length and characters.</summary>
+    /// <param name="parsed">The parsed command.</param>
+    /// <param name="topic">The wire topic.</param>
+    /// <param name="value">The joined text.</param>
+    /// <returns>The accepted topic or null on failure.</returns>
+    private string? WithText(CommandTopic parsed, string topic, string value)
     {
-        switch (topic)
+        if (parsed is CommandTopic.Timer or CommandTopic.Todo or CommandTopic.Event)
         {
-            case "files":
+            if (!_model.Plans.Execute(parsed == CommandTopic.Timer ? $"timer {value}" : $"+ {value}"))
             {
-                _ = OpenExplorer(string.Empty);
-                State.Close();
-                break;
+                return null;
             }
 
-            case "folder":
-            {
-                return OpenFolder(value);
-            }
-
-            case "search" or "run" or "access":
-            {
-                Open(topic == "access" ? ShellPage.Access : ShellPage.Search);
-                SetText(value);
-                break;
-            }
-
-            case "displays":
-            {
-                Preference(new(string.Empty, "screens", value));
-                break;
-            }
-
-            case "layout" or "theme":
-            {
-                Preference(new(string.Empty, topic, value));
-                break;
-            }
-
-            case "timer" or "todo" or "event":
-            {
-                if (!_model.Plans.Execute(topic == "timer" ? $"timer {value}" : $"+ {value}"))
-                {
-                    return null;
-                }
-
-                Refresh();
-                break;
-            }
-
-            case "notify":
-            {
-                _model.AddAlert(value);
-                Refresh();
-                break;
-            }
+            Refresh();
+        }
+        else if (parsed == CommandTopic.Notify)
+        {
+            _model.AddAlert(value);
+            Refresh();
+        }
+        else
+        {
+            return OpenTopic(parsed, topic, value);
         }
 
         return topic;

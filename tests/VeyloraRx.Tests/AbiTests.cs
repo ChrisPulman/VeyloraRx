@@ -49,6 +49,19 @@ public sealed class AbiTests
         await Assert.That(BinaryPrimitives.ReadUInt64LittleEndian(bytes.AsSpan(Data))).IsEqualTo(ulong.MaxValue);
     }
 
+    /// <summary>Checks the optional file class pointer lies between the path and dialog flags.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task ApplicationPickerStructure()
+    {
+        const int PickerSize = 24;
+        const int ClassOffset = 8;
+        var info = new ShellLaunch.OpenAsInfo { ClassName = ClassOffset };
+        var bytes = MemoryMarshal.AsBytes(new[] { info }.AsSpan()).ToArray();
+        await Assert.That(bytes.Length).IsEqualTo(PickerSize);
+        await Assert.That(BinaryPrimitives.ReadInt64LittleEndian(bytes.AsSpan(ClassOffset))).IsEqualTo((long)ClassOffset);
+    }
+
     /// <summary>Verifies pointer placement for default verbs, parameters and working directory.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]

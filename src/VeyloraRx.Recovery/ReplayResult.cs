@@ -15,4 +15,7 @@ internal enum ReplayResult
 
     /// <summary>There are no outstanding taskbar mutations.</summary>
     Complete = 2,
+
+    /// <summary>A retired primary still needs a visible Windows replacement.</summary>
+    AwaitingPrimary = 3,
 }

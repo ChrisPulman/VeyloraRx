@@ -67,7 +67,7 @@ public partial class PrivateDesktopTests
         {
             var visible = ExerciseVisibility(window);
             var identity = ExerciseSessions(window);
-            var messages = ExerciseQueue();
+            var messages = ExerciseReveal(window, Message);
             using var scenario = new GuardScenario();
             using var release = EventWaitHandle.OpenExisting($"Local\\VeyloraRx.Release.{scenario.Token}");
             _ = release.Set();
@@ -78,7 +78,7 @@ public partial class PrivateDesktopTests
                 HotKeyModifiers = 0,
                 Journal = scenario.Journal,
                 JournalPlatform = scenario.Platform,
-                Native = new() { ShellWindow = static () => 1 },
+                Native = new() { ShellWindow = static () => 1, PrimaryVisible = static () => true },
             };
             var conflictOwned = RecoveryNative.RegisterHotKey(0, 1, 0, F24);
             var conflict = RecoveryGuard.Run(Environment.ProcessId, window, Message, scenario.Token, options);
@@ -92,6 +92,21 @@ public partial class PrivateDesktopTests
             _ = RecoveryNative.UnregisterHotKey(0, 1);
             _ = NativeMethods.DestroyWindow(window);
         }
+    }
+
+    /// <summary>Verifies that the guard posts one reveal to its still-owned window on an independent request.</summary>
+    /// <param name="window">Private desktop window.</param>
+    /// <param name="message">Registered reveal message.</param>
+    /// <returns>Whether the exact notification arrived once with independent retry still enabled.</returns>
+    private static bool ExerciseReveal(nint window, uint message)
+    {
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        using var release = new ManualResetEvent(false);
+        using var request = new ManualResetEvent(true);
+        var queue = ExerciseQueue();
+        var retry = RecoveryGuard.Observe(process.SafeHandle, release, (process.Id, window, message), new(), request);
+        return queue && retry && RecoveryNative.PeekMessage(out var posted, window, message, message, 1)
+            && posted.Id == message && !RecoveryNative.PeekMessage(out _, window, message, message, 1);
     }
 
     /// <summary>Checks success and failure marshalling using only a test-owned private-desktop HWND.</summary>
@@ -145,9 +160,22 @@ public partial class PrivateDesktopTests
         const uint Ordinary = 0x8002;
         _ = RecoveryNative.PeekMessage(out _, 0, 0, 0, 0);
         var thread = NativeMethods.GetCurrentThreadId();
-        var ordinary = NativeMethods.PostThreadMessage(thread, Ordinary, 0, 0);
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        using var release = new ManualResetEvent(false);
+        using var request = new ManualResetEvent(false);
+        const int Flood = 64;
+        for (var index = 0; index < Flood; index++)
+        {
+            if (!NativeMethods.PostThreadMessage(thread, Ordinary, 0, 0))
+            {
+                return false;
+            }
+        }
+
+        var wake = RecoveryNative.WaitForSignal(process.SafeHandle, release, request, 0);
         var emergency = NativeMethods.PostThreadMessage(thread, RecoveryConstants.HotKeyMessage, 0, 0);
-        return ordinary && emergency && RecoveryGuard.EmergencyRequested() && !RecoveryGuard.EmergencyRequested();
+        return wake == RecoveryConstants.GuardHandles && emergency && !RecoveryGuard.EmergencyRequested()
+            && !RecoveryGuard.EmergencyRequested() && RecoveryGuard.EmergencyRequested() && !RecoveryGuard.EmergencyRequested();
     }
 
     /// <summary>Owns the Windows APIs used solely to create and close undisplayed test surfaces.</summary>

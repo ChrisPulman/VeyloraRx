@@ -179,8 +179,15 @@ internal sealed unsafe class ApplicationIconApi : IApplicationIconApi
             _ = NativeMethods.SHGetFileInfoW(name, 0x80U, info, (uint)(sizeof(nint) + FileInfoBytes), flags);
         }
 
-        return *(nint*)info;
+        return FileOrFallback(*(nint*)info, pixels);
     }
+
+    /// <summary>Uses Windows' generic document resource when the shell cannot supply a type image.</summary>
+    /// <param name="icon">Owned association icon, or zero if unavailable.</param>
+    /// <param name="pixels">Requested size.</param>
+    /// <returns>The association icon or the owned generic document icon.</returns>
+    internal static nint FileOrFallback(nint icon, int pixels) =>
+        icon != 0 ? icon : Extract(SystemFile("shell32.dll"), 0, pixels);
 
     /// <summary>Identifies supported resource containers.</summary>
     /// <param name="path">The local file.</param>

@@ -13,9 +13,14 @@ public sealed class CommandTopicTests
     public async Task ParsesTopics()
     {
         var topics = CommandTopics.Topics.Split(' ');
+        var known = Enum.GetValues<CommandTopic>();
+        await Assert.That(topics.Length).IsEqualTo(known.Length - 1);
+        var index = 1;
         foreach (var name in topics)
         {
             await Assert.That(CommandTopics.TryParse(name, out var topic)).IsTrue();
+            await Assert.That(topic).IsEqualTo(known[index]);
+            index++;
             await Assert.That(CommandTopics.Validate(topic, [])).IsEqualTo(topic is not (CommandTopic.Notify or CommandTopic.Folder));
         }
 
@@ -46,6 +51,7 @@ public sealed class CommandTopicTests
     {
         foreach (var topic in new[]
         {
+            CommandTopic.Performance, CommandTopic.Plans, CommandTopic.Pins,
             CommandTopic.Status, CommandTopic.Stop, CommandTopic.Settings, CommandTopic.Windows, CommandTopic.Layouts,
             CommandTopic.Files, CommandTopic.Clipboard, CommandTopic.Shelf, CommandTopic.Calendar, CommandTopic.HelpPanel, CommandTopic.Switch, CommandTopic.Power,
         })

@@ -71,6 +71,50 @@ public sealed class ExplorerTabsTests
         await Assert.That(tabs.Path).IsEqualTo("3");
     }
 
+    /// <summary>Restores the open position and both sides of a history without duplicating it.</summary>
+    /// <returns>History assertions.</returns>
+    [Test]
+    public async Task ClosedTabRestoresItsCursor()
+    {
+        var tabs = new ExplorerTabs();
+        tabs.Visit(FirstPath);
+        tabs.Visit(SecondPath);
+        _ = tabs.Back();
+        _ = tabs.Add();
+        _ = tabs.Select(0);
+        _ = tabs.Close();
+        await Assert.That(tabs.Reopen()).IsTrue();
+        await Assert.That(tabs.Selected).IsEqualTo(0);
+        await Assert.That(tabs.Path).IsEqualTo(FirstPath);
+        await Assert.That(tabs.CanBack).IsTrue();
+        await Assert.That(tabs.Forward()).IsTrue();
+        await Assert.That(tabs.Path).IsEqualTo(SecondPath);
+        await Assert.That(tabs.Reopen()).IsFalse();
+    }
+
+    /// <summary>Bounds closed histories and keeps the most recent ones when the strip fills.</summary>
+    /// <returns>Capacity assertions.</returns>
+    [Test]
+    public async Task ClosedTabStackIsBounded()
+    {
+        var tabs = new ExplorerTabs();
+        for (var index = 0; index <= ExplorerTabs.TabLimit; index++)
+        {
+            _ = tabs.Add();
+            tabs.Visit(index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            _ = tabs.Close();
+        }
+
+        for (var index = ExplorerTabs.TabLimit; index > 1; index--)
+        {
+            await Assert.That(tabs.Reopen()).IsTrue();
+            await Assert.That(tabs.Path).IsEqualTo(index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        await Assert.That(tabs.Reopen()).IsFalse();
+        await Assert.That(tabs.Count).IsEqualTo(ExplorerTabs.TabLimit);
+    }
+
     /// <summary>Checks tab bounds, selection, closure and independent history.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
@@ -103,6 +147,7 @@ public sealed class ExplorerTabsTests
 
         await Assert.That(tabs.Count).IsEqualTo(Limit);
         await Assert.That(tabs.Add()).IsFalse();
+        await Assert.That(tabs.Reopen()).IsFalse();
         await Assert.That(tabs.Selected).IsEqualTo(Limit - 1);
         await Assert.That(tabs.Close()).IsTrue();
         await Assert.That(tabs.Selected).IsEqualTo(tabs.Count - 1);

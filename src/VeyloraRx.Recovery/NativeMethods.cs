@@ -3,12 +3,16 @@
 // See the LICENSE file in the project root for full license information.
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.Marshalling;
 using Microsoft.Win32.SafeHandles;
 namespace VeyloraRx.Recovery;
 
 /// <summary>Approved recovery bindings.</summary>
 internal static partial class NativeMethods
 {
+    /// <summary>Names the primary Explorer taskbar class.</summary>
+    private const string PrimaryTaskbarClass = "Shell_TrayWnd";
+
     /// <summary>Names the allowlisted secondary Explorer taskbar class.</summary>
     private const string SecondaryTaskbarClass = "Shell_SecondaryTrayWnd";
 
@@ -60,7 +64,7 @@ internal static partial class NativeMethods
     internal static nint[] FindTaskbars(bool visibleOnly, Func<nint, nint, string, string?, nint> find, Func<nint, bool> verify, Func<nint, bool> visible)
     {
         var windows = new List<nint>();
-        Add("Shell_TrayWnd");
+        Add(PrimaryTaskbarClass);
         Add(SecondaryTaskbarClass);
         return [.. windows];
 
@@ -75,6 +79,36 @@ internal static partial class NativeMethods
                 }
             }
         }
+    }
+
+    /// <summary>Checks only primary candidates without allocating a discovery list or changing visibility.</summary>
+    /// <returns>Whether Explorer owns a visible primary taskbar.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool HasVisiblePrimary() => HasVisiblePrimary(FindWindows, VerifyTaskbar, ReadVisibility);
+
+    /// <summary>Bounds discovery even when the window list changes during enumeration.</summary>
+    /// <param name="find">Window class lookup.</param>
+    /// <param name="verify">Current Explorer owner check.</param>
+    /// <param name="visible">Read-only visibility query.</param>
+    /// <returns>Whether a visible verified primary exists.</returns>
+    internal static bool HasVisiblePrimary(Func<nint, nint, string, string?, nint> find, Func<nint, bool> verify, Func<nint, bool> visible)
+    {
+        nint candidate = 0;
+        for (var count = 0; count < RecoveryConstants.MaximumTaskbars; count++)
+        {
+            candidate = find(0, candidate, PrimaryTaskbarClass, null);
+            if (candidate == 0)
+            {
+                return false;
+            }
+
+            if (visible(candidate) && verify(candidate))
+            {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /// <summary>GetShellWindow recovery operation.</summary>
@@ -179,8 +213,38 @@ internal static partial class NativeMethods
     [LibraryImport("kernel32.dll", SetLastError = true)]
     internal static partial SafeProcessHandle OpenProcess(uint access, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint process);
 
-    [LibraryImport("kernel32.dll", SetLastError = true)]
-    internal static partial uint WaitForSingleObject(SafeProcessHandle handle, uint milliseconds);
+    /// <summary>Waits on the three guard-owned handles and the private hotkey queue without polling.</summary>
+    /// <param name="owner">Exact host process handle.</param>
+    /// <param name="release">Host revocation event.</param>
+    /// <param name="request">Independent repair request.</param>
+    /// <param name="milliseconds">Remaining time before the next responsiveness probe.</param>
+    /// <returns>The signalled index, queue wake, timeout or wait error.</returns>
+    internal static unsafe uint WaitForSignal(SafeProcessHandle owner, EventWaitHandle release, EventWaitHandle request, uint milliseconds)
+    {
+        const uint PostedAndHotKey = 0x0008 | 0x0080;
+        const uint InputAvailable = 0x0004;
+
+        SafeHandleMarshaller<SafeProcessHandle>.ManagedToUnmanagedIn process = default;
+        SafeHandleMarshaller<SafeWaitHandle>.ManagedToUnmanagedIn revoked = default;
+        SafeHandleMarshaller<SafeWaitHandle>.ManagedToUnmanagedIn repair = default;
+        try
+        {
+            process.FromManaged(owner);
+            revoked.FromManaged(release.SafeWaitHandle);
+            repair.FromManaged(request.SafeWaitHandle);
+            nint* handles = stackalloc nint[] { process.ToUnmanaged(), revoked.ToUnmanaged(), repair.ToUnmanaged() };
+            return MsgWaitForMultipleObjectsEx(RecoveryConstants.GuardHandles, handles, milliseconds, PostedAndHotKey, InputAvailable);
+        }
+        finally
+        {
+            repair.Free();
+            revoked.Free();
+            process.Free();
+        }
+    }
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    internal static unsafe partial uint MsgWaitForMultipleObjectsEx(uint count, nint* handles, uint milliseconds, uint mask, uint flags);
 
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
@@ -243,7 +307,7 @@ internal static partial class NativeMethods
         char* buffer = stackalloc char[RecoveryConstants.ClassNameCharacters];
         var length = classQuery(window, buffer, RecoveryConstants.ClassNameCharacters);
         var name = new ReadOnlySpan<char>(buffer, length);
-        return name.SequenceEqual("Shell_TrayWnd") || name.SequenceEqual(SecondaryTaskbarClass);
+        return name.SequenceEqual(PrimaryTaskbarClass) || name.SequenceEqual(SecondaryTaskbarClass);
     }
 
     /// <summary>Distinguishes the allowlisted secondary taskbar class.</summary>

@@ -19,6 +19,9 @@ internal sealed class FakeClipboardNative : IClipboardNative, IDisposable
     /// <summary>All memory allocations owned by this simulation.</summary>
     private readonly List<nint> _allocations = [];
 
+    /// <summary>Gets the optional movable memory allocator used for shell interoperability.</summary>
+    internal WindowsClipboardNative? Heap { get; init; }
+
     /// <summary>Gets or sets the selected failure mode.</summary>
     internal string Failure { get; set; } = string.Empty;
 
@@ -43,6 +46,9 @@ internal sealed class FakeClipboardNative : IClipboardNative, IDisposable
     /// <summary>Gets the number of free attempts.</summary>
     internal int Frees { get; private set; }
 
+    /// <summary>Gets the last attempted write format.</summary>
+    internal uint LastFormat { get; private set; }
+
     /// <inheritdoc/>
     public bool OpenClipboard(nint owner) => Failure != "open";
 
@@ -61,7 +67,12 @@ internal sealed class FakeClipboardNative : IClipboardNative, IDisposable
     public nint GetClipboardData(uint format) => Data;
 
     /// <inheritdoc/>
-    public nint SetClipboardData(uint format, nint memory) => Failure == "set" ? 0 : memory;
+    public nint SetClipboardData(uint format, nint memory)
+    {
+        LastFormat = format;
+        Data = memory;
+        return Failure == "set" ? 0 : memory;
+    }
 
     /// <inheritdoc/>
     public uint RegisterClipboardFormat(string name)
@@ -85,7 +96,8 @@ internal sealed class FakeClipboardNative : IClipboardNative, IDisposable
             return 0;
         }
 
-        var memory = Marshal.AllocHGlobal((nint)size);
+        var memory = Heap?.GlobalAlloc(flags, size) ?? Marshal.AllocHGlobal((nint)size);
+        Size = size;
         _allocations.Add(memory);
         return memory;
     }
@@ -98,13 +110,13 @@ internal sealed class FakeClipboardNative : IClipboardNative, IDisposable
     }
 
     /// <inheritdoc/>
-    public nint GlobalLock(nint memory) => Failure == "lock" ? 0 : memory;
+    public nint GlobalLock(nint memory) => Failure == "lock" ? 0 : Heap?.GlobalLock(memory) ?? memory;
 
     /// <inheritdoc/>
     public bool GlobalUnlock(nint memory)
     {
         Unlocks++;
-        return true;
+        return Heap?.GlobalUnlock(memory) ?? true;
     }
 
     /// <inheritdoc/>
@@ -116,7 +128,14 @@ internal sealed class FakeClipboardNative : IClipboardNative, IDisposable
     {
         foreach (var memory in _allocations)
         {
-            Marshal.FreeHGlobal(memory);
+            if (Heap is null)
+            {
+                Marshal.FreeHGlobal(memory);
+            }
+            else
+            {
+                _ = Heap.GlobalFree(memory);
+            }
         }
 
         _allocations.Clear();

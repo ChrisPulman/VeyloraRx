@@ -222,6 +222,7 @@ internal sealed partial class Desktop : IDisposable
             _recovery.Restore();
         }
 
+        _inbox.Attach(0);
         StopObservers();
         foreach (var subscription in _subscriptions)
         {
@@ -252,6 +253,11 @@ internal sealed partial class Desktop : IDisposable
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal static int PumpStatus(int result, nuint word) => result < 0 ? 1 : (int)word;
 
+    /// <summary>Retires stale placements before Windows can reuse a task identity in a later refresh.</summary>
+    /// <param name="window">Window reported by the session hook.</param>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal void ForgetPlacement(nint window) => _arrangements?.ForgetWindow(window);
+
     /// <summary>Initializes the session windows before registering any system listeners.</summary>
     /// <param name="safe">Whether to keep Explorer controls visible for this session.</param>
     /// <param name="observe">Start listening before taking the first task snapshot.</param>
@@ -264,7 +270,7 @@ internal sealed partial class Desktop : IDisposable
         Bind();
         if (observe)
         {
-            _events = new(Bar, WindowChange);
+            _events = new(Bar, WindowChange) { LifetimeChanged = ForgetPlacement };
             if (IndexOptions.InstalledApplications is not null)
             {
                 _packages = new(Bar, PackagesMessage);
@@ -294,7 +300,7 @@ internal sealed partial class Desktop : IDisposable
         _ = AddClipboardFormatListener(Bar);
         DragAcceptFiles(Panel, 1);
         StartWorkers();
-        if (RevealPending)
+        if (_revealed || RevealPending)
         {
             Reveal();
         }
@@ -304,7 +310,7 @@ internal sealed partial class Desktop : IDisposable
         }
         else
         {
-            TakeOver();
+            _ = TakeOver();
         }
 
         return Pump();
@@ -318,6 +324,7 @@ internal sealed partial class Desktop : IDisposable
         NativeMessage message;
         while ((result = GetMessage(out message, 0, 0, 0)) > 0)
         {
+            _inbox.RetryPost();
             if (RouteKey(in message, out var passThrough) || (!passThrough && _model.State.IsOpen && IsDialogMessage(Panel, ref message) != 0))
             {
                 continue;
@@ -368,29 +375,49 @@ internal sealed partial class Desktop : IDisposable
     }
 
     /// <summary>Acquires appbar space once the recovery guard is armed.</summary>
-    private void TakeOver()
+    /// <returns>Whether the requested session mode is ready.</returns>
+    private bool TakeOver()
     {
         if (!_model.Settings.Takeover || _safe)
         {
-            return;
+            return !RevealPending;
         }
 
         var started = _recovery.Begin(Bar, RevealMessage, RevealRequest);
         if (RevealPending)
         {
             Reveal();
-            return;
+            return false;
         }
 
         if (!started)
         {
             ShowBars();
             _model.AddAlert("Windows controls remain available. Recovery was not ready.");
-            return;
+            return false;
+        }
+
+        if (!CanReserveEdges())
+        {
+            return false;
         }
 
         Arrange();
-        ReserveEdges();
+        return ReserveEdges();
+    }
+
+    /// <summary>Returns native access whenever a reservation no longer has healthy ownership.</summary>
+    /// <param name="verifyExplorer">Revalidate all taskbars at layout boundaries.</param>
+    /// <returns>Whether another appbar operation may proceed.</returns>
+    private bool CanReserveEdges(bool verifyExplorer = false)
+    {
+        if (_revealed || RevealPending || !(verifyExplorer ? _recovery.CheckHealth() : _recovery.HasGuardLease))
+        {
+            Reveal();
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>Shows the bar and dock without stealing foreground activation.</summary>
@@ -398,8 +425,28 @@ internal sealed partial class Desktop : IDisposable
     {
         foreach (var strip in _strips)
         {
+            if (!CanShowBars())
+            {
+                return;
+            }
+
             strip.Show(strip.Fullscreen ? Hide : ShowWithoutActivation);
         }
+
+        _ = CanShowBars();
+    }
+
+    /// <summary>Checks native access requests around window visibility changes.</summary>
+    /// <returns>Whether shell surfaces may remain visible.</returns>
+    private bool CanShowBars()
+    {
+        if (_revealed || RevealPending || (_recovery.IsActive && !_recovery.HasGuardLease))
+        {
+            Reveal();
+            return false;
+        }
+
+        return true;
     }
 
     /// <summary>Releases both negotiated work area reservations.</summary>
@@ -414,8 +461,13 @@ internal sealed partial class Desktop : IDisposable
     /// <summary>Releases shell ownership until explicit resume.</summary>
     private void Reveal()
     {
-        _ = RevealRequest?.Set();
+        _ = Interlocked.Increment(ref _revealGeneration);
         _revealed = true;
+        CancelFileMenu();
+
+        // The owner now holds the latch. A later independent signal must remain
+        // distinguishable from this one, even if its window message is delayed.
+        _ = RevealRequest?.Reset();
         State.Close();
         ReleaseEdges();
         foreach (var strip in _strips)
@@ -428,17 +480,27 @@ internal sealed partial class Desktop : IDisposable
             _recovery.Reveal();
         }
 
-        _ = ShowWindow(ResumeWindow, ShowNormal);
+        _ = ShowWindow(ResumeWindow, ShowWithoutActivation);
     }
 
     /// <summary>Checks the takeover prerequisites again after revealing Windows.</summary>
     private void Resume()
     {
-        _ = RevealRequest?.Reset();
+        if (RevealPending)
+        {
+            Reveal();
+            return;
+        }
+
         _revealed = false;
+        if (!TakeOver())
+        {
+            Reveal();
+            return;
+        }
+
         _ = ShowWindow(ResumeWindow, Hide);
         ShowBars();
-        TakeOver();
     }
 
     /// <summary>Checks recovery health and advances visible time-dependent state.</summary>
@@ -459,7 +521,7 @@ internal sealed partial class Desktop : IDisposable
 
         CollapseIdleDocks();
         RefreshStatus();
-        if (State.Page is ShellPage.Plans or ShellPage.Calendar or ShellPage.Performance)
+        if (State.Page == ShellPage.Performance || (State.Page is ShellPage.Plans or ShellPage.Calendar && !State.Query.AsSpan().TrimStart().StartsWith("+", StringComparison.Ordinal)))
         {
             Refresh();
         }
@@ -502,7 +564,7 @@ internal sealed partial class Desktop : IDisposable
                 }
                 else
                 {
-                    PostQuitMessage(0);
+                    QuitDesktop();
                 }
 
                 return 0;
@@ -553,6 +615,12 @@ internal sealed partial class Desktop : IDisposable
     {
         switch (message)
         {
+            case FileContextMessage when (nint)word == ListWindow:
+            {
+                CompactContext(data);
+                break;
+            }
+
             case RevealMessage:
             {
                 Reveal();
@@ -586,6 +654,12 @@ internal sealed partial class Desktop : IDisposable
             case WindowChange:
             {
                 RefreshTasks();
+                break;
+            }
+
+            case Windows.TransferMeter.Changed:
+            {
+                UpdateProgress();
                 break;
             }
 

@@ -28,20 +28,35 @@ internal sealed class GuardScenario : IDisposable
         Journal = new(Path);
         Operations = new()
         {
-            ValidateOwner = (_, _) => ValidOwner,
+            ValidateOwner = (_, _) => ValidOwner && (Registrations == 0 || WindowSurvives),
+            MatchesParent = (handle, owner) =>
+            {
+                ParentChecks++;
+                return RealOwner.HasValue ? NativeMethods.MatchesParent(handle, owner) : ParentChecks != RejectCheck;
+            },
             OpenProcess = (access, inherit, process) => InvalidHandle ? new SafeProcessHandle(0, false) : NativeMethods.OpenProcess(access, inherit, process),
-            Owner = _ => SameExecutable ? new(1, 1, 0) : null,
-            RegisterHotKey = (_, _, _, _) => HotkeyAvailable,
+            Owner = _ => SameExecutable ? RealOwner ?? new(1, 1, 0) : null,
+            RegisterHotKey = (_, _, _, _) =>
+            {
+                Registrations++;
+                return HotkeyAvailable;
+            },
             UnregisterHotKey = (_, _) =>
             {
                 Unregistrations++;
                 return true;
             },
             Taskbars = Snapshot,
-            WaitForProcess = (_, _) =>
+            WaitForSignal = (owner, release, request, timeout) =>
             {
+                OnWait?.Invoke();
                 Polls++;
-                return Polls >= ExitPoll ? 0U : RecoveryConstants.WaitTimeout;
+                if (Polls >= ExitPoll)
+                {
+                    return ExitSignal;
+                }
+
+                return Emergency ? RecoveryConstants.GuardHandles : NativeMethods.WaitForSignal(owner, release, request, timeout);
             },
             Responds = _ => Responsive,
             EmergencyRequested = () => Emergency,
@@ -55,12 +70,13 @@ internal sealed class GuardScenario : IDisposable
             JournalPlatform = Platform,
             Native = new()
             {
+                PrimaryVisible = () => PrimaryVisible(),
                 ShellWindow = () => ExplorerAvailable ? 1 : 0,
                 ExplorerRunning = static () => true,
-                StartProcess = static _ => null,
-                Delay = static _ => { },
+                StartProcess = _ => StartExplorer(),
+                Delay = _ => Delays++,
                 RestoreTaskbars = RestoreFallback,
-                Capture = handle => LostHandle ? throw new ArgumentException("Window closed.") : new(handle, new(1, 1, 0), false),
+                Capture = handle => LostHandle ? throw new ArgumentException("Window closed.") : new(handle, new(1, 1, Platform.SessionId), SecondaryOnly),
             },
         };
     }
@@ -98,11 +114,26 @@ internal sealed class GuardScenario : IDisposable
     /// <summary>Gets or sets the fake parent-death turn.</summary>
     public int ExitPoll { get; set; } = 1;
 
+    /// <summary>Gets or sets the wait outcome injected at the chosen turn.</summary>
+    public uint ExitSignal { get; set; }
+
     /// <summary>Gets or sets bounded UI responsiveness.</summary>
     public bool Responsive { get; set; } = true;
 
     /// <summary>Gets or sets independent emergency input delivery.</summary>
     public bool Emergency { get; set; }
+
+    /// <summary>Gets or sets whether discovery saw only secondary taskbars.</summary>
+    public bool SecondaryOnly { get; set; }
+
+    /// <summary>Gets or sets the simulated primary availability check.</summary>
+    public Func<bool> PrimaryVisible { get; set; } = static () => true;
+
+    /// <summary>Gets or sets the simulated shell start.</summary>
+    public Action LaunchExplorer { get; set; } = static () => { };
+
+    /// <summary>Gets the number of simulated waits.</summary>
+    public int Delays { get; private set; }
 
     /// <summary>Gets or sets the native desktop postcondition.</summary>
     public bool ExplorerAvailable { get; set; } = true;
@@ -134,6 +165,24 @@ internal sealed class GuardScenario : IDisposable
     /// <summary>Gets whether the real revocation event was signalled.</summary>
     public bool Released => _release.WaitOne(0);
 
+    /// <summary>Gets or sets a simulated owner action after the guard becomes ready.</summary>
+    internal Action? OnWait { get; set; }
+
+    /// <summary>Gets or sets a real child process lifetime for native exit tests.</summary>
+    internal RecoveryOwner? RealOwner { get; set; }
+
+    /// <summary>Gets or sets the handshake check at which the process identity changes.</summary>
+    internal int RejectCheck { get; set; }
+
+    /// <summary>Gets or sets whether the window still belongs to the owner at readiness.</summary>
+    internal bool WindowSurvives { get; set; } = true;
+
+    /// <summary>Gets attempted shortcut registrations.</summary>
+    internal int Registrations { get; private set; }
+
+    /// <summary>Gets or sets the number of handle identity checks.</summary>
+    private int ParentChecks { get; set; }
+
     /// <summary>Disposes only test-owned kernel handles and journal files.</summary>
     public void Dispose()
     {
@@ -144,12 +193,25 @@ internal sealed class GuardScenario : IDisposable
         File.Delete($"{Path}.pending");
     }
 
+    /// <summary>Opens the test host's view of the guard snapshot.</summary>
+    /// <param name="owner">Exact host lifetime.</param>
+    /// <returns>A disposable view of the private mapping.</returns>
+    internal GuardSnapshot OpenSnapshot(RecoveryOwner owner) => new(_snapshot, owner);
+
     /// <summary>Removes a test-owned handshake object before the guard discovers it.</summary>
     /// <param name="mode">The snapshot, ready event or release event to remove.</param>
     internal void RemoveHandshake(int mode)
     {
         IDisposable[] handles = [_snapshot, _ready, _release];
         handles[mode].Dispose();
+    }
+
+    /// <summary>Runs the simulated launch without starting a Windows process.</summary>
+    /// <returns>No process handle.</returns>
+    private System.Diagnostics.Process? StartExplorer()
+    {
+        LaunchExplorer();
+        return null;
     }
 
     /// <summary>Creates fake borrowed handles; none identify actual desktop surfaces.</summary>
