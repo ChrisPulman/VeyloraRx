@@ -166,6 +166,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [ ] F09–F13: add direct supported device providers only where observed state, availability, cancellation and failures can be reported correctly. Preserve current Windows Settings/media handoffs.
 - [ ] F14–F15: implement consent-based notification mirroring and island prioritization; preserve original notification actions, lock redaction and independent privacy indicators.
 - [ ] F16: qualify text clipboard privacy flags and lock behaviour. Design image support, encryption, retention and safe paste as distinct features before enabling persistent history.
+- [x] F17. Commit accepted shelf drop references as one flushed snapshot, preserve the previous view on failed replacement and reuse a single encoding buffer. Verify Unicode storage compatibility and retry after a locked destination.
 - [ ] F17: qualify file reference lifetime and native snipping; implement OLE virtual drops, annotations and picker only with bounded data and cleanup.
 - [x] F18. Select and persist [Windows time zones](../README.md#appointment-time-zones) per appointment, resolve relative dates in the selected zone and handle skipped and repeated times.
 - [x] F18. Add a [searchable time-zone picker and day agenda](../README.md#calendar-and-appointment-picker) with keyboard and mouse navigation, month boundaries, explicit completion state and Windows date settings.
