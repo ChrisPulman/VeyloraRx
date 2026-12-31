@@ -91,6 +91,61 @@ public sealed class SessionPrivacyTests
         await Assert.That(native.Unregisters).IsEqualTo(1);
     }
 
+    /// <summary>Lock and unlock or a manual clear can occur while a producer renders text.</summary>
+    /// <param name="transition">Whether to simulate a full session transition.</param>
+    /// <returns>Assertions on stale and fresh reads.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Capture_PrivacyBoundaryDuringRead_DiscardsStaleText(bool transition)
+    {
+        Action? onRead = null;
+        var history = new ClipboardHistory(Capacity, _ =>
+        {
+            onRead?.Invoke();
+            return Blocked;
+        });
+        using var subscription = new ClipboardSessionNotifications(Window, history, new FakeSessionNative());
+        onRead = () =>
+        {
+            if (transition)
+            {
+                subscription.HandleSessionChange(Lock);
+                subscription.HandleSessionChange(Unlock);
+            }
+            else
+            {
+                history.Clear();
+            }
+        };
+        await Assert.That(history.Capture(0)).IsFalse();
+        await Assert.That(history.Items).IsEmpty();
+        onRead = null;
+        await Assert.That(history.Capture(0)).IsTrue();
+    }
+
+    /// <summary>Unlock requires a fresh positive query that survives newer notifications.</summary>
+    /// <returns>Assertions on stale unlock, nested lock and final unlock.</returns>
+    [Test]
+    public async Task Unlock_StaleOrInterrupted_RemainsClosed()
+    {
+        var history = new ClipboardHistory(Capacity, static _ => Blocked);
+        var native = new FakeSessionNative();
+        using var subscription = new ClipboardSessionNotifications(Window, history, native);
+        await Assert.That(history.Capture(0)).IsTrue();
+        native.Unlocked = false;
+        subscription.HandleSessionChange(Unlock);
+        await Assert.That(history.Items).IsEmpty();
+        await Assert.That(history.IsSessionAvailable).IsFalse();
+        native.Unlocked = true;
+        native.OnQuery = () => subscription.HandleSessionChange(Lock);
+        subscription.HandleSessionChange(Unlock);
+        await Assert.That(history.Capture(0)).IsFalse();
+        native.OnQuery = null;
+        subscription.HandleSessionChange(Unlock);
+        await Assert.That(history.Capture(0)).IsTrue();
+    }
+
     /// <summary>Checks unavailable registrations never permit retention.</summary>
     /// <returns>The asynchronous assertion task.</returns>
     [Test]
@@ -207,6 +262,9 @@ public sealed class SessionPrivacyTests
         /// <summary>Gets or sets a value indicating whether the session starts unlocked.</summary>
         internal bool Unlocked { get; set; } = true;
 
+        /// <summary>Gets or sets a simulated session change during a query.</summary>
+        internal Action? OnQuery { get; set; }
+
         /// <summary>Gets the registration count.</summary>
         internal int Registers { get; private set; }
 
@@ -215,7 +273,11 @@ public sealed class SessionPrivacyTests
 
         /// <inheritdoc/>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool IsSessionUnlocked() => Unlocked;
+        public bool IsSessionUnlocked()
+        {
+            OnQuery?.Invoke();
+            return Unlocked;
+        }
 
         /// <inheritdoc/>
         public bool Register(nint window)

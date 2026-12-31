@@ -103,6 +103,8 @@ public sealed class ClipboardTests
     [Test]
     [Arguments("", true, false, 1, 8, false)]
     [Arguments("register", false, false, 1, 8, false)]
+    [Arguments("history registration", false, false, 1, 8, false)]
+    [Arguments("viewer registration", false, false, 1, 8, false)]
     [Arguments("", false, true, 0, 8, false)]
     [Arguments("", false, true, 1, 2, false)]
     [Arguments("lock", false, true, 1, 4, false)]
@@ -118,6 +120,112 @@ public sealed class ClipboardTests
         native.Size = (nuint)size;
         var text = new ClipboardAccessor(native).Read(0, true);
         await Assert.That(text is not null).IsEqualTo(allowed);
+    }
+
+    /// <summary>Viewer opt-out and file selections exclude accompanying text even after rendering.</summary>
+    /// <param name="files">Whether to advertise a shell selection instead of viewer exclusion.</param>
+    /// <param name="delayed">Whether the extra format arrives during rendering.</param>
+    /// <returns>Read and ownership assertions.</returns>
+    [Test]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    [Arguments(true, true)]
+    public async Task Read_MixedFormats_SkipsHistory(bool files, bool delayed)
+    {
+        var renders = 0;
+        Action? onRender = null;
+        using var native = new FakeClipboardNative { Render = () => onRender?.Invoke() };
+        native.SetText("mixed");
+        native.Files = !delayed && files;
+        native.IgnoreViewer = !delayed && !files;
+        onRender = () =>
+        {
+            renders++;
+            native.Files = files;
+            native.IgnoreViewer = !files;
+        };
+        var accessor = new ClipboardAccessor(native);
+        await Assert.That(accessor.Read(0, true)).IsNull();
+        await Assert.That(renders).IsEqualTo(delayed ? 1 : 0);
+        await Assert.That(native.Unlocks).IsEqualTo(0);
+        await Assert.That(accessor.ReadText(0)).IsEqualTo("mixed");
+    }
+
+    /// <summary>A producer may declare exclusion while rendering delayed Unicode content.</summary>
+    /// <returns>Assertions on monitoring and direct reads.</returns>
+    [Test]
+    public async Task Read_ExclusionDuringRendering_RejectsHistoryOnly()
+    {
+        Action? render = null;
+        using var native = new FakeClipboardNative { Render = () => render?.Invoke() };
+        native.SetText("delayed");
+        render = () => native.Excluded = true;
+        var accessor = new ClipboardAccessor(native);
+        await Assert.That(accessor.Read(0, true)).IsNull();
+        await Assert.That(native.Unlocks).IsEqualTo(0);
+        await Assert.That(accessor.ReadText(0)).IsEqualTo("delayed");
+    }
+
+    /// <summary>Reads a separate permission DWORD supplied alongside delayed text.</summary>
+    /// <param name="permission">Producer consent value.</param>
+    /// <param name="allowed">Expected privacy decision.</param>
+    /// <returns>Assertions on retained text and native lock balance.</returns>
+    [Test]
+    [Arguments(0, false)]
+    [Arguments(1, true)]
+    [Arguments(-1, false)]
+    public async Task Capture_DelayedPermission_RequiresExplicitConsent(int permission, bool allowed)
+    {
+        const int PermissionAndText = 2;
+        const string Content = "private synthetic sample";
+        Action? render = null;
+        using var native = new FakeClipboardNative { Render = () => render?.Invoke() };
+        native.SetText(Content);
+        render = () => native.RenderPermission(permission);
+        ClipboardText.Context.Value = new(native);
+        try
+        {
+            var history = new ClipboardHistory();
+            history.SetSessionMonitoring(true);
+            await Assert.That(history.Capture(0)).IsEqualTo(allowed);
+            await Assert.That(history.Items.Count).IsEqualTo(allowed ? 1 : 0);
+            await Assert.That(native.Unlocks).IsEqualTo(allowed ? PermissionAndText : 1);
+            await Assert.That(native.Closes).IsEqualTo(1);
+            if (allowed)
+            {
+                await Assert.That(history.Items[0].Text).IsEqualTo(Content);
+            }
+        }
+        finally
+        {
+            ClipboardText.Context.Value = null;
+        }
+    }
+
+    /// <summary>Checks allocation-free history misses and duplicate rejection with a cached reader.</summary>
+    /// <returns>Allocation and retention assertions.</returns>
+    [Test]
+    public async Task History_RepeatedMisses_NoManagedAllocation()
+    {
+        const int Iterations = 1024;
+        var history = new ClipboardHistory(Capacity, static _ => "synthetic");
+        history.SetSessionMonitoring(true);
+        await Assert.That(history.Capture(0)).IsTrue();
+        await Assert.That(Misses(history)).IsTrue();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var valid = true;
+        for (var index = 0; index < Iterations; index++)
+        {
+            valid &= Misses(history);
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        await Assert.That(valid).IsTrue();
+        await Assert.That(allocated).IsEqualTo(0L);
+
+        static bool Misses(ClipboardHistory history) =>
+            !history.Capture(0) && !history.Pin(Guid.Empty, true) && !history.Remove(Guid.Empty) && history.Search("absent").Count == 0;
     }
 
     /// <summary>Checks eviction, pins, detached search, removal, and explicit clearing.</summary>
