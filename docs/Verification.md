@@ -267,6 +267,14 @@ The checks below predate the name change. Command names and paths have been upda
 - Recovery tests used temporary journals, real named events, mapped snapshots, process handles, private windows and a separate test hotkey. They exercised guard loss, startup failure, direct reveal requests, acknowledgement, identity rejection, replay, transient restore failure and callback failure. The simulated Explorer adapter controlled visibility without changing the signed-in user's shell.
 - Warmed allocation checks measured zero managed bytes across 1,024 stable status updates and a separate 1,024 iterations of Windows catalogue projection, history insertion and chart generation on the test thread. Warm icon lookup and dock grouping each measured zero managed bytes over another 1,024 iterations. These tests measure the calling thread and exclude native resources and background discovery. The [Native AOT search probe](Native-AOT-evidence.md#published-search-probe) measures ranking separately.
 
+### Dock monitor routing
+
+A dock refresh reads the monitor of each task once and uses those results across displays. Up to 128 handles fit in a stack buffer. Larger snapshots borrow a buffer from the shared pool for the duration of the refresh. The shell keeps one dock projection and defers nested updates until the current pass finishes. With one dock, all tasks appear there and no monitor lookup is needed for projection.
+
+Private desktop TUnit tests counted calls to an injected monitor resolver for 1, 128, 129 and 1,024 tasks. Two docks required exactly one lookup per task. A nested notification produced one additional complete pass. Removing the secondary display reduced projection lookups to zero. A separate test moved a fullscreen popup from the primary display to a negative-origin secondary display and then reported unknown ownership. Only the owning header yielded, and both headers returned when ownership became unknown.
+
+These counts cover dock projection. Workspace tracking can separately query the foreground monitor. Physical monitor and graphics driver timing remain unmeasured.
+
 ## Remaining qualification
 
 Real Explorer takeover, destructive crash injection on an interactive desktop, a frozen desktop, simultaneous host and guard loss with real taskbars, physical display hot-plugging, mixed-DPI hardware and live virtual desktop switching remain unqualified. Follow the [recovery scenarios](Recovery-qualification.md) and [Windows access matrix](Windows-access.md) in a disposable environment. The [feature backlog](Backlog.md) records remaining design work.

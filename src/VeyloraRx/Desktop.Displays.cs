@@ -2,6 +2,7 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers;
 using VeyloraRx.Core;
 using VeyloraRx.Layout;
 using VeyloraRx.Windows;
@@ -35,6 +36,12 @@ internal sealed partial class Desktop
 
     /// <summary>Defines the surface top.</summary>
     private const int SurfaceTop = -1;
+
+    /// <summary>Protects the reusable projection while native button updates dispatch messages.</summary>
+    private bool _updatingDocks;
+
+    /// <summary>Requests one fresh pass after a nested dock update.</summary>
+    private bool _docksPending;
 
     /// <summary>Gets the metrics.</summary>
     private ViewMetrics Metrics => ViewMetrics.Resolve(_model.Settings.Layout);
@@ -348,7 +355,7 @@ internal sealed partial class Desktop
         ArrangeDock(strip, bounds.Right - bounds.Left, bounds.Bottom - bounds.Top);
         if (previous != strip.Slots)
         {
-            FillDock(strip);
+            UpdateDock(strip);
         }
     }
 
@@ -399,32 +406,86 @@ internal sealed partial class Desktop
         }
     }
 
-    /// <summary>Reuses available task buttons for the latest window snapshot.</summary>
-    private void UpdateDock()
+    /// <summary>Coalesces nested updates without overwriting the active dock projection.</summary>
+    /// <param name="changed">One resized strip, or all displays for a new snapshot.</param>
+    private void UpdateDock(DisplayStrip? changed = null)
     {
-        foreach (var strip in _strips)
+        if (_updatingDocks)
         {
-            FillDock(strip);
+            _docksPending = true;
+            return;
+        }
+
+        _updatingDocks = true;
+        try
+        {
+            do
+            {
+                _docksPending = false;
+                RouteDocks(changed);
+                changed = null;
+            }
+            while (_docksPending);
+        }
+        finally
+        {
+            _updatingDocks = false;
+        }
+    }
+
+    /// <summary>Reads each window's monitor once before updating any native controls.</summary>
+    /// <param name="changed">The resized dock or null for a complete refresh.</param>
+    private void RouteDocks(DisplayStrip? changed)
+    {
+        const int StackLimit = 128;
+        var windows = _model.Windows;
+        var count = _strips.Count > 1 ? windows.Count : 0;
+        nint[]? rented = null;
+        Span<nint> monitors = count <= StackLimit ? stackalloc nint[count] : (rented = ArrayPool<nint>.Shared.Rent(count)).AsSpan(0, count);
+        try
+        {
+            for (var index = 0; index < count; index++)
+            {
+                monitors[index] = MonitorForWindow((nint)windows[index].Handle);
+            }
+
+            if (changed is not null)
+            {
+                FillDock(changed, windows, monitors);
+                return;
+            }
+
+            foreach (var strip in _strips)
+            {
+                FillDock(strip, windows, monitors);
+            }
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                ArrayPool<nint>.Shared.Return(rented);
+            }
         }
     }
 
     /// <summary>Fits the current visible tasks into one display dock.</summary>
     /// <param name="strip">The strip.</param>
-    private void FillDock(DisplayStrip strip)
+    /// <param name="windows">The task snapshot paired with the monitor handles.</param>
+    /// <param name="monitors">One owner per window, empty for a single shared dock.</param>
+    private void FillDock(DisplayStrip strip, IReadOnlyList<WindowItem> windows, ReadOnlySpan<nint> monitors)
     {
         var populated = DockStyle.Populated(strip.Tasks);
         _projection.Start(strip.Slots, _model.Settings.Pins, _icons);
-        var local = _strips.Count > 1;
         var fullscreen = false;
-        var windows = _model.Windows;
         for (var index = 0; index < windows.Count; index++)
         {
-            var task = windows[index];
-            if (local && MonitorForWindow((nint)task.Handle) != strip.Monitor.Handle)
+            if (!monitors.IsEmpty && monitors[index] != strip.Monitor.Handle)
             {
                 continue;
             }
 
+            var task = windows[index];
             if (task.IsActive)
             {
                 fullscreen = CoversMonitor(task, strip.Monitor.Bounds);
