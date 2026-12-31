@@ -5,12 +5,12 @@ Release verification, 31 December 2026, .NET SDK 11.0.100, win-x64.
 | Check | Result |
 | --- | --- |
 | Build | 33 VeyloraRx projects plus local ReactiveDB, zero warnings and zero errors |
-| Native AOT desktop | VeyloraRx.exe · 16,404,480 bytes · zero additional DLLs |
+| Native AOT desktop | VeyloraRx.exe · 16,429,568 bytes · zero additional DLLs |
 | Native AOT client | VeyloraRxCtl.exe · 2,200,576 bytes · zero additional DLLs |
-| TUnit | 1,439 passed in 16 test projects, zero failed, zero skipped |
-| VeyloraRx line coverage | 13,233 of 13,233 · 100% |
-| VeyloraRx branch coverage | 8,307 of 8,307 · 100% |
-| Compiler and source audit | 277 production source files · passed |
+| TUnit | 1,447 passed in 16 test projects, zero failed, zero skipped |
+| VeyloraRx line coverage | 13,346 of 13,346 · 100% |
+| VeyloraRx branch coverage | 8,359 of 8,359 · 100% |
+| Compiler and source audit | 280 production source files · passed |
 | [Native AOT recovery probe](Recovery-qualification.md#stalled-journal-writer-and-replacement-takeover) | 37 simulated faults passed twice, including [shell loss after replay](Recovery-qualification.md#transient-explorer-startup-failures), [release during unfinished recovery](Recovery-qualification.md#release-during-unfinished-recovery), [delayed taskbar visibility after guard loss](Recovery-qualification.md#delayed-taskbar-visibility-after-guard-loss), [failed waits and emergency recovery with rejected or queued notifications](Recovery-qualification.md#emergency-recovery-without-ui-acknowledgement), [delayed replay after UI stall or window loss](Recovery-qualification.md#recovery-without-a-responsive-host), [delayed taskbar recovery after owner exit](Recovery-qualification.md#delayed-taskbar-recovery-after-owner-exit), [revocation during a hide](Recovery-qualification.md#reveal-during-takeover), a stale guard during a replacement takeover, a transient Explorer launch failure, loss of either journal record after both peers exit, early shell exit and cold taskbar retry |
 | Safe-mode desktop on earlier build | File Properties via keyboard and toolbar, Reveal, Resume and clean shutdown |
 
@@ -93,7 +93,7 @@ The coverage command builds Release, runs the TUnit executables on Microsoft Tes
 
 The first selection verification run (`1b828c33ce59444c932e32da47209d56`) timed out after ten seconds waiting for Windows to assign a virtual desktop ID in `OpensDocumentedManager`. The probe passed in isolation and in the complete rerun without changing the timeout or assertions. The cause of the delay remains unconfirmed.
 
-For run `37c7aa28cb924336ada391256631bf76`, the table counts unique source lines under VeyloraRx’s `src` and takes the highest covered branch count per line across all 16 Cobertura files. The raw reports retain the local ReactiveDB dependency. Mtpunittestmcp reported 18.85% lines (15,349/81,431) and 14.80% branches (9,089/61,432) across the combined reports using its own aggregation. The VeyloraRx suite does not exercise all of ReactiveDB. No coverage exclusions were added.
+For run `4c86d7144f264396a9f232215b3427c6`, the table counts unique source lines under VeyloraRx’s `src` and takes the highest covered branch count per line across all 16 Cobertura files. The raw reports retain the local ReactiveDB dependency. Mtpunittestmcp reported 18.96% lines (15,462/81,544) and 14.87% branches (9,141/61,484) across the combined reports using its own aggregation. The VeyloraRx suite does not exercise all of ReactiveDB. No coverage exclusions were added.
 
 ### ReactiveDB integration
 
