@@ -1,0 +1,394 @@
+// Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
+// Chris Pulman and contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+using System.Runtime.InteropServices;
+
+namespace VeyloraRx.Search;
+
+/// <summary>A bounded packed page of filenames with shared directory prefixes.</summary>
+/// <remarks>The backing buffer belongs to the page and must not be modified after creation or loading.</remarks>
+[System.Diagnostics.DebuggerDisplay("Count = {Count}, Bytes = {_data.Length}")]
+public sealed class DrivePage
+{
+    /// <summary>Format identifier.</summary>
+    private const int Magic = 0x31505244;
+
+    /// <summary>Supported packed format version.</summary>
+    private const int Version = 1;
+
+    /// <summary>Three packed header integers.</summary>
+    private const int HeaderSize = 12;
+
+    /// <summary>Four packed entry integers.</summary>
+    private const int EntrySize = 16;
+
+    /// <summary>Number of integer fields per record.</summary>
+    private const int EntryFields = 4;
+
+    /// <summary>Number of integer fields in the header.</summary>
+    private const int HeaderFields = 3;
+
+    /// <summary>Filename offset field within an entry.</summary>
+    private const int NameOffsetField = 2;
+
+    /// <summary>Filename length field within an entry.</summary>
+    private const int NameLengthField = 3;
+
+    /// <summary>Maximum entries per page.</summary>
+    private const int MaximumCount = 4_096;
+
+    /// <summary>Maximum packed buffer size.</summary>
+    private const int MaximumBytes = 16 * 1024 * 1024;
+
+    /// <summary>Maximum Windows path characters.</summary>
+    private const int MaximumPathLength = 32_767;
+
+    /// <summary>Filter pages large enough to amortize one four-KiB bitmap.</summary>
+    private const int FilterThreshold = 256;
+
+    /// <summary>Five low bits of each letter produce a case-insensitive ASCII signature.</summary>
+    private const int LetterBits = 5;
+
+    /// <summary>Letter mask.</summary>
+    private const int LetterMask = (1 << LetterBits) - 1;
+
+    /// <summary>Signature length.</summary>
+    private const int Fragment = 3;
+
+    /// <summary>The first two characters select a word. The third selects a bit.</summary>
+    private const int WordCount = 1 << (LetterBits * 2);
+
+    /// <summary>Characters forbidden in a filename.</summary>
+    private static readonly char[] InvalidNameCharacters = Path.GetInvalidFileNameChars();
+
+    /// <summary>Owned packed storage.</summary>
+    private readonly byte[] _data;
+
+    /// <summary>Optional negative filter. A hit always requires full comparison.</summary>
+    private readonly uint[]? _filter;
+
+    /// <summary>Validated entry count.</summary>
+    private readonly int _count;
+
+    /// <summary>Initializes a new instance of the <see cref="DrivePage"/> class.</summary>
+    /// <param name="data">Owned buffer.</param>
+    /// <param name="count">Entry count.</param>
+    private DrivePage(byte[] data, int count)
+    {
+        _data = data;
+        _count = count;
+        if (count >= FilterThreshold)
+        {
+            _filter = BuildFilter();
+        }
+    }
+
+    /// <summary>Gets the versioned backing buffer without copying it.</summary>
+    public byte[] Data => _data;
+
+    /// <summary>Gets the number of filenames in the page.</summary>
+    public int Count => _count;
+
+    /// <summary>Packs at most 4096 fully qualified file paths in their supplied order.</summary>
+    /// <param name="paths">Paths in folder enumeration order.</param>
+    /// <returns>A page retaining only its packed buffer.</returns>
+    /// <exception cref="ArgumentException">A path is not fully qualified or is too long.</exception>
+    public static DrivePage Create(IReadOnlyList<string> paths)
+    {
+        ArgumentNullException.ThrowIfNull(paths);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(paths.Count, MaximumCount);
+        var normalized = new string[paths.Count];
+        var directories = new Dictionary<string, int>(StringComparer.Ordinal).GetAlternateLookup<ReadOnlySpan<char>>();
+        var size = HeaderSize + (EntrySize * paths.Count);
+        for (var i = 0; i < paths.Count; i++)
+        {
+            var path = paths[i];
+            if (!Path.IsPathFullyQualified(path) || path.Length > MaximumPathLength)
+            {
+                throw new ArgumentException("A fully qualified bounded file path is required.", nameof(paths));
+            }
+
+            path = Path.GetFullPath(path);
+            var name = Path.GetFileName(path.AsSpan());
+            ValidateName(name);
+            var directory = path.AsSpan(0, path.Length - name.Length);
+            normalized[i] = path;
+            if (directories.TryAdd(directory, 0))
+            {
+                size += directory.Length * sizeof(char);
+            }
+
+            size += name.Length * sizeof(char);
+        }
+
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(size, MaximumBytes);
+        var data = new byte[size];
+        var integers = MemoryMarshal.Cast<byte, int>(data.AsSpan(0, HeaderSize + (EntrySize * paths.Count)));
+        integers[0] = Magic;
+        integers[1] = Version;
+        integers[2] = paths.Count;
+        var offset = HeaderSize + (EntrySize * paths.Count);
+        for (var i = 0; i < normalized.Length; i++)
+        {
+            var path = normalized[i];
+            var name = Path.GetFileName(path.AsSpan());
+            var directory = path.AsSpan(0, path.Length - name.Length);
+            var directoryOffset = directories[directory];
+            if (directoryOffset == 0)
+            {
+                directoryOffset = offset;
+                directories[directory] = offset;
+                directory.CopyTo(MemoryMarshal.Cast<byte, char>(data.AsSpan(offset, directory.Length * sizeof(char))));
+                offset += directory.Length * sizeof(char);
+            }
+
+            var record = HeaderFields + (i * EntryFields);
+            integers[record] = directoryOffset;
+            integers[record + 1] = directory.Length;
+            integers[record + NameOffsetField] = offset;
+            integers[record + NameLengthField] = name.Length;
+            name.CopyTo(MemoryMarshal.Cast<byte, char>(data.AsSpan(offset, name.Length * sizeof(char))));
+            offset += name.Length * sizeof(char);
+        }
+
+        return new(data, paths.Count);
+    }
+
+    /// <summary>Validates a bounded cache buffer and its containment within a root before retaining it.</summary>
+    /// <param name="data">Packed data whose ownership transfers to this page.</param>
+    /// <param name="root">The fully qualified volume or directory root.</param>
+    /// <returns>A page using the supplied buffer without copying.</returns>
+    /// <exception cref="InvalidDataException">The page format or a stored path is invalid.</exception>
+    /// <exception cref="ArgumentException">The root is not fully qualified.</exception>
+    public static DrivePage Load(byte[] data, string root)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+        ArgumentNullException.ThrowIfNull(root);
+        if (!Path.IsPathFullyQualified(root))
+        {
+            throw new ArgumentException("A fully qualified root is required.", nameof(root));
+        }
+
+        var rootPath = Path.GetFullPath(root);
+        rootPath = Path.EndsInDirectorySeparator(rootPath) ? rootPath : rootPath + Path.DirectorySeparatorChar;
+
+        var count = ValidateHeader(data);
+        var contentStart = HeaderSize + (EntrySize * count);
+        if (contentStart > data.Length)
+        {
+            throw new InvalidDataException("The packed page records are truncated.");
+        }
+
+        var records = MemoryMarshal.Cast<byte, int>(data.AsSpan(HeaderSize, EntrySize * count));
+        var directories = new HashSet<long>();
+        for (var i = 0; i < count; i++)
+        {
+            var record = records.Slice(i * EntryFields, EntryFields);
+            var directory = ((long)record[0] << 32) | (uint)record[1];
+            ValidateEntry(data, record, contentStart, rootPath, directories.Add(directory));
+        }
+
+        return new(data, count);
+    }
+
+    /// <summary>Appends filename substring matches using ordinal case-insensitive comparison.</summary>
+    /// <param name="query">Literal filename text, including spaces and punctuation.</param>
+    /// <param name="matches">Destination containing any earlier results.</param>
+    /// <param name="limit">Maximum total result count, including earlier results.</param>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public void Search(string query, List<string> matches, int limit) => Search(query, matches, limit, null, null);
+
+    /// <summary>Counts only eligible paths towards the result limit, including within a single packed page.</summary>
+    /// <param name="query">Literal filename text.</param>
+    /// <param name="matches">Reusable output buffer.</param>
+    /// <param name="limit">Maximum total results.</param>
+    /// <param name="seen">Optional ordinal path set shared with earlier results. Accepted paths are added to it.</param>
+    /// <param name="updates">Optional file and subtree changes since indexing.</param>
+    public void Search(string query, List<string> matches, int limit, HashSet<string>? seen, DriveUpdates? updates)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(matches);
+        if (!MayContain(query))
+        {
+            return;
+        }
+
+        var records = MemoryMarshal.Cast<byte, int>(_data.AsSpan(HeaderSize, EntrySize * _count));
+        for (var i = 0; i < _count && matches.Count < limit; i++)
+        {
+            var record = records.Slice(i * EntryFields, EntryFields);
+            var name = MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[2], record[3] * sizeof(char)));
+            if (!name.Contains(query.AsSpan(), StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var directory = MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[0], record[1] * sizeof(char)));
+            Collect(directory, name, matches, seen, updates);
+        }
+    }
+
+    /// <summary>Rejects stale and duplicate paths before allocating a result string.</summary>
+    /// <param name="directory">Packed directory including its final separator.</param>
+    /// <param name="name">Packed filename.</param>
+    /// <param name="matches">Accepted paths.</param>
+    /// <param name="seen">Ordinal paths already returned.</param>
+    /// <param name="updates">Live changes to exclude.</param>
+    private static void Collect(ReadOnlySpan<char> directory, ReadOnlySpan<char> name, List<string> matches, HashSet<string>? seen, DriveUpdates? updates)
+    {
+        const int StackLimit = 512;
+        if (seen is null && updates is null)
+        {
+            matches.Add(string.Concat(directory, name));
+            return;
+        }
+
+        var length = directory.Length + name.Length;
+        char[]? rented = null;
+        Span<char> path = length <= StackLimit ? stackalloc char[length] : (rented = System.Buffers.ArrayPool<char>.Shared.Rent(length)).AsSpan(0, length);
+        try
+        {
+            directory.CopyTo(path);
+            name.CopyTo(path[directory.Length..]);
+            if (updates?.Contains(path) == true || seen?.GetAlternateLookup<ReadOnlySpan<char>>().Contains(path) == true)
+            {
+                return;
+            }
+
+            var target = new string(path);
+            _ = seen?.Add(target);
+            matches.Add(target);
+        }
+        finally
+        {
+            if (rented is not null)
+            {
+                System.Buffers.ArrayPool<char>.Shared.Return(rented);
+            }
+        }
+    }
+
+    /// <summary>Checks the packed header and returns its bounded count.</summary>
+    /// <param name="data">Packed buffer.</param>
+    /// <returns>The validated entry count.</returns>
+    /// <exception cref="InvalidDataException">The header or buffer length is invalid.</exception>
+    private static int ValidateHeader(byte[] data)
+    {
+        if (data.Length < HeaderSize || data.Length > MaximumBytes || (data.Length & 1) != 0)
+        {
+            throw new InvalidDataException("The packed page length is invalid.");
+        }
+
+        var header = MemoryMarshal.Cast<byte, int>(data.AsSpan(0, HeaderSize));
+        var count = header[2];
+        if (header[0] != Magic || header[1] != Version || (uint)count > MaximumCount)
+        {
+            throw new InvalidDataException("The packed page header is invalid.");
+        }
+
+        return count;
+    }
+
+    /// <summary>Validates the offsets and contained path in one entry.</summary>
+    /// <param name="data">Packed buffer.</param>
+    /// <param name="record">Entry fields.</param>
+    /// <param name="contentStart">First string byte.</param>
+    /// <param name="rootPath">Canonical root prefix.</param>
+    /// <param name="checkDirectory">Whether this entry references different directory bytes.</param>
+    /// <exception cref="InvalidDataException">An entry is malformed or escapes the root.</exception>
+    private static void ValidateEntry(byte[] data, ReadOnlySpan<int> record, int contentStart, string rootPath, bool checkDirectory)
+    {
+        ValidateRange(record[0], record[1], contentStart, data.Length);
+        ValidateRange(record[2], record[3], contentStart, data.Length);
+        if ((long)record[1] + record[3] > MaximumPathLength)
+        {
+            throw new InvalidDataException("The packed path is too long.");
+        }
+
+        if (checkDirectory)
+        {
+            var directory = new string(MemoryMarshal.Cast<byte, char>(data.AsSpan(record[0], record[1] * sizeof(char))));
+            if (!directory.StartsWith(rootPath, StringComparison.OrdinalIgnoreCase)
+                || directory[^1] != Path.DirectorySeparatorChar
+                || directory.Contains('\0')
+                || !Path.GetFullPath(directory).Equals(directory, StringComparison.Ordinal))
+            {
+                throw new InvalidDataException("The packed directory is outside the root or is not canonical.");
+            }
+        }
+
+        ValidateName(MemoryMarshal.Cast<byte, char>(data.AsSpan(record[2], record[3] * sizeof(char))));
+    }
+
+    /// <summary>Checks a packed string slice without overflowing.</summary>
+    /// <param name="offset">Byte offset.</param>
+    /// <param name="length">Character count.</param>
+    /// <param name="minimum">First permissible byte offset.</param>
+    /// <param name="dataLength">Buffer size.</param>
+    /// <exception cref="InvalidDataException">The string range is invalid.</exception>
+    private static void ValidateRange(int offset, int length, int minimum, int dataLength)
+    {
+        if (offset < minimum || (offset & 1) != 0 || length <= 0 || length > MaximumPathLength || (long)offset + ((long)length * sizeof(char)) > dataLength)
+        {
+            throw new InvalidDataException("The packed string range is invalid.");
+        }
+    }
+
+    /// <summary>Checks that text is a literal filename.</summary>
+    /// <param name="name">Filename characters.</param>
+    /// <exception cref="InvalidDataException">The name is empty, a dot segment, or contains forbidden characters.</exception>
+    private static void ValidateName(ReadOnlySpan<char> name)
+    {
+        if (name.IsEmpty || name.SequenceEqual(".") || name.SequenceEqual("..") || name.IndexOfAny(InvalidNameCharacters) >= 0)
+        {
+            throw new InvalidDataException("The packed filename is invalid.");
+        }
+    }
+
+    /// <summary>Prepares an in-memory filter from validated names, independent of the cache format.</summary>
+    /// <returns>Bits for character triples found on this page.</returns>
+    private uint[] BuildFilter()
+    {
+        var filter = new uint[WordCount];
+        var records = MemoryMarshal.Cast<byte, int>(_data.AsSpan(HeaderSize, EntrySize * _count));
+        for (var i = 0; i < _count; i++)
+        {
+            var record = records.Slice(i * EntryFields, EntryFields);
+            var name = MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[NameOffsetField], record[NameLengthField] * sizeof(char)));
+            var word = 0;
+            foreach (var letter in name)
+            {
+                var code = char.ToUpperInvariant(letter) & LetterMask;
+                filter[word] |= 1U << code;
+                word = ((word << LetterBits) | code) & (WordCount - 1);
+            }
+        }
+
+        return filter;
+    }
+
+    /// <summary>Rejects only definite misses. Short and Unicode queries take the exact path.</summary>
+    /// <param name="query">Literal search text.</param>
+    /// <returns>Whether to scan the records.</returns>
+    private bool MayContain(string query)
+    {
+        if (_filter is null || query.Length < Fragment || !System.Text.Ascii.IsValid(query))
+        {
+            return true;
+        }
+
+        var word = ((query[0] & LetterMask) << LetterBits) | (query[1] & LetterMask);
+        foreach (var letter in query.AsSpan(Fragment - 1))
+        {
+            var code = letter & LetterMask;
+            if ((_filter[word] & (1U << code)) == 0)
+            {
+                return false;
+            }
+
+            word = ((word << LetterBits) | code) & (WordCount - 1);
+        }
+
+        return true;
+    }
+}

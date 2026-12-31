@@ -1,0 +1,269 @@
+// Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
+// Chris Pulman and contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+
+using System.Diagnostics;
+using VeyloraRx.Windows;
+
+namespace VeyloraRx;
+
+/// <summary>Owns a UI-thread icon cache. Only the worker calls into other processes or the shell.</summary>
+[DebuggerDisplay("Cached icons = {_entries.Count}")]
+internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
+{
+    /// <summary>Upper bound for retained icons and queued requests combined.</summary>
+    private const int Limit = 128;
+
+    /// <summary>Refreshes icons for updated files and windows on a subsequent draw.</summary>
+    private const int Lifetime = 120_000;
+
+    /// <summary>Backs off after a missing or inaccessible icon.</summary>
+    private const int Retry = 15_000;
+
+    /// <summary>Serializes publication with UI eviction, never discovery.</summary>
+    private readonly Lock _gate = new();
+
+    /// <summary>Retains the most recently drawn entries first.</summary>
+    private readonly LinkedList<Entry> _recent = [];
+
+    /// <summary>Indexes pending and completed requests by source lifetime and pixel size.</summary>
+    private readonly Dictionary<Identity, LinkedListNode<Entry>> _entries = [];
+
+    /// <summary>Loads owned copies on the worker.</summary>
+    private readonly Func<WindowItem?, string, int, ApplicationIcon?> _load;
+
+    /// <summary>Posts a coalesced notification without waiting for the UI.</summary>
+    private readonly Action _ready;
+
+    /// <summary>Limits concurrency to one shell lookup at a time.</summary>
+    private bool _running;
+
+    /// <summary>Signals that a shortcut can now join the correct dock group.</summary>
+    private int _groupsChanged;
+
+    /// <summary>Stops new work during window teardown.</summary>
+    private bool _disposed;
+
+    /// <summary>Initializes a new instance of the <see cref="ApplicationIcons"/> class.</summary>
+    /// <param name="load">The icon lookup boundary.</param>
+    /// <param name="ready">The nonblocking notification target.</param>
+    internal ApplicationIcons(Func<WindowItem?, string, int, ApplicationIcon?> load, Action ready)
+    {
+        _load = load;
+        _ready = ready;
+    }
+
+    /// <inheritdoc/>
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+            ClearEntries();
+        }
+    }
+
+    /// <inheritdoc/>
+    void IThreadPoolWorkItem.Execute()
+    {
+        while (Take() is { } work)
+        {
+            var entry = work.Value;
+            ApplicationIcon? icon = null;
+            string? executable = null;
+            try
+            {
+                if (entry.Key.Pixels == 0)
+                {
+                    executable = ResolveShortcut(entry.Key.Path);
+                }
+                else
+                {
+                    icon = _load(entry.Window, entry.Key.Path, entry.Key.Pixels);
+                }
+            }
+            catch (Exception error)
+            {
+                Trace.TraceWarning("Application icon lookup failed ({0})", error.HResult);
+            }
+
+            lock (_gate)
+            {
+                if (work.List is null)
+                {
+                    icon?.Dispose();
+                    continue;
+                }
+
+                entry.Window = null;
+                entry.Icon = icon;
+                entry.Executable = executable;
+                if (!string.IsNullOrEmpty(executable))
+                {
+                    Volatile.Write(ref _groupsChanged, 1);
+                }
+
+                var found = icon is not null || !string.IsNullOrEmpty(executable);
+                entry.Expires = Environment.TickCount64 + (found ? Lifetime : Retry);
+                if (found)
+                {
+                    _ready();
+                }
+            }
+        }
+    }
+
+    /// <summary>Reads only shortcuts on fixed local storage without traversing links.</summary>
+    /// <param name="path">The pin supplied by the user.</param>
+    /// <returns>Empty when no unambiguous local executable is available.</returns>
+    internal static string ResolveShortcut(string path) => ApplicationIconApi.IsLocalPath(path) ? ShortcutIcon.ExecutableTarget(path) : string.Empty;
+
+    /// <summary>Returns a borrowed handle for this paint only. A miss schedules discovery.</summary>
+    /// <param name="window">The owning window when available.</param>
+    /// <param name="path">The application, shortcut or file target.</param>
+    /// <param name="pixels">The physical icon size.</param>
+    /// <param name="now">The current monotonic clock reading.</param>
+    /// <returns>A cached handle or null for the fallback symbol.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal ApplicationIcon? Get(WindowItem? window, string path, int pixels, long now) => Find(window, path, pixels, now)?.Icon;
+
+    /// <summary>Consumes a batch of resolved dock pins.</summary>
+    /// <returns>Whether the dock needs to regroup.</returns>
+    internal bool ConsumeGroupChanges() => Interlocked.Exchange(ref _groupsChanged, 0) != 0;
+
+    /// <summary>Uses a size-independent metadata entry for each pinned shortcut.</summary>
+    /// <param name="path">The original shortcut.</param>
+    /// <returns>A cached identity, or null until resolved.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal string? Executable(string path) => Find(null, path, 0, Environment.TickCount64)?.Executable;
+
+    /// <summary>Releases session-specific data and detaches any in-flight lookup.</summary>
+    internal void Clear()
+    {
+        lock (_gate)
+        {
+            ClearEntries();
+        }
+    }
+
+    /// <summary>Finds a cached lookup or queues it on the bounded discovery worker.</summary>
+    /// <param name="window">The window identity for a live task.</param>
+    /// <param name="path">The application or shortcut path.</param>
+    /// <param name="pixels">The icon size, or zero for a shortcut target.</param>
+    /// <param name="now">The monotonic clock.</param>
+    /// <returns>A cached entry, or null on a miss.</returns>
+    private Entry? Find(WindowItem? window, string path, int pixels, long now)
+    {
+        var key = window is null
+            ? new Identity(path, pixels, 0, 0, 0, 0)
+            : new Identity(path, pixels, window.Handle, window.ProcessId, window.ProcessStartTime, window.ThreadId);
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return null;
+            }
+
+            if (_entries.TryGetValue(key, out var node))
+            {
+                if (node.Value.Expires > now)
+                {
+                    _recent.Remove(node);
+                    _recent.AddFirst(node);
+                    return node.Value;
+                }
+
+                Remove(node);
+            }
+
+            if (_entries.Count == Limit)
+            {
+                Remove(_recent.Last!);
+            }
+
+            _entries.Add(key, _recent.AddFirst(new Entry(key, window)));
+            if (!_running)
+            {
+                _running = ThreadPool.UnsafeQueueUserWorkItem(this, false);
+            }
+
+            return null;
+        }
+    }
+
+    /// <summary>Chooses recent visible work first. Evicted requests disappear before dispatch.</summary>
+    /// <returns>The next lookup, or null when idle.</returns>
+    private LinkedListNode<Entry>? Take()
+    {
+        lock (_gate)
+        {
+            for (var node = _recent.First; node is not null; node = node.Next)
+            {
+                if (!node.Value.Pending)
+                {
+                    continue;
+                }
+
+                node.Value.Pending = false;
+                return node;
+            }
+
+            _running = false;
+            return null;
+        }
+    }
+
+    /// <summary>Removes an expired or displaced image on its owning thread.</summary>
+    /// <param name="node">The entry to retire.</param>
+    private void Remove(LinkedListNode<Entry> node)
+    {
+        _ = _entries.Remove(node.Value.Key);
+        _recent.Remove(node);
+        node.Value.Icon?.Dispose();
+    }
+
+    /// <summary>Clears completed images and the bounded work list under the gate.</summary>
+    private void ClearEntries()
+    {
+        foreach (var entry in _recent)
+        {
+            entry.Icon?.Dispose();
+        }
+
+        _recent.Clear();
+        _entries.Clear();
+    }
+
+    /// <summary>Distinguishes recycled window handles without depending on mutable titles.</summary>
+    /// <param name="Path">The file identity.</param>
+    /// <param name="Pixels">Requested device pixels.</param>
+    /// <param name="Handle">The owner window.</param>
+    /// <param name="Process">The owner process.</param>
+    /// <param name="Started">The process lifetime stamp.</param>
+    /// <param name="Thread">The window thread.</param>
+    private readonly record struct Identity(string Path, int Pixels, long Handle, uint Process, long Started, uint Thread);
+
+    /// <summary>Holds one pending request or one completed result, including a cached failure.</summary>
+    /// <param name="key">The cache identity.</param>
+    /// <param name="window">A snapshot needed only during loading.</param>
+    private sealed class Entry(Identity key, WindowItem? window)
+    {
+        /// <summary>Gets the request identity.</summary>
+        internal Identity Key { get; } = key;
+
+        /// <summary>Gets or sets the source for discovery.</summary>
+        internal WindowItem? Window { get; set; } = window;
+
+        /// <summary>Gets or sets a value indicating whether discovery has yet to start.</summary>
+        internal bool Pending { get; set; } = true;
+
+        /// <summary>Gets or sets the monotonic expiration date.</summary>
+        internal long Expires { get; set; } = long.MaxValue;
+
+        /// <summary>Gets or sets the shortcut identity for grouping, never for launching.</summary>
+        internal string? Executable { get; set; }
+
+        /// <summary>Gets or sets the owned result.</summary>
+        internal ApplicationIcon? Icon { get; set; }
+    }
+}

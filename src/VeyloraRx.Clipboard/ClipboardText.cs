@@ -1,0 +1,39 @@
+// Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
+// Chris Pulman and contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+
+using System.Runtime.CompilerServices;
+
+namespace VeyloraRx.Clipboard;
+
+/// <summary>Provides synchronous Unicode clipboard access on the host message thread.</summary>
+public static class ClipboardText
+{
+    /// <summary>An optional asynchronous execution-context accessor for isolated native bindings.</summary>
+    internal static readonly AsyncLocal<ClipboardAccessor?> Context = new();
+
+    /// <summary>The Windows accessor.</summary>
+    private static readonly ClipboardAccessor Accessor = new(new WindowsClipboardNative());
+
+    /// <summary>Gets the accessor for the current execution context.</summary>
+    private static ClipboardAccessor Current => Context.Value ?? Accessor;
+
+    /// <summary>Writes Unicode text to an owned clipboard.</summary>
+    /// <param name="owner">A valid owner window.</param>
+    /// <param name="text">Text without embedded nulls.</param>
+    /// <returns>Whether Windows accepted the text.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool WriteText(nint owner, string text) => Current.WriteText(owner, text);
+
+    /// <summary>Reads bounded Unicode text.</summary>
+    /// <param name="owner">The reader window, or zero.</param>
+    /// <returns>Text, or null when unavailable.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static string? ReadText(nint owner) => Current.ReadText(owner);
+
+    /// <summary>Reads text while respecting producer history privacy.</summary>
+    /// <param name="owner">The reader window.</param>
+    /// <returns>Approved text, or null.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static string? ReadForHistory(nint owner) => Current.Read(owner, true);
+}

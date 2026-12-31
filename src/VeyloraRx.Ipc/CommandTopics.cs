@@ -1,0 +1,135 @@
+// Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
+// Chris Pulman and contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+
+using System.Collections.Frozen;
+
+namespace VeyloraRx.Ipc;
+
+/// <summary>Parses and validates the shared command vocabulary before dispatch.</summary>
+public static class CommandTopics
+{
+    /// <summary>Maximum joined command text length.</summary>
+    private const int MaximumInputLength = 1024;
+
+    /// <summary>Limits folder IDs to lower-case letters and hyphens.</summary>
+    private static readonly System.Buffers.SearchValues<char> FolderCharacters = System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyz-");
+
+    /// <summary>Builds ordinal typed lookup once for both processes.</summary>
+    private static readonly FrozenDictionary<string, CommandTopic> TopicsByName = new Dictionary<string, CommandTopic>(StringComparer.Ordinal)
+    {
+        ["status"] = CommandTopic.Status,
+        ["stop"] = CommandTopic.Stop,
+        ["settings"] = CommandTopic.Settings,
+        ["theme"] = CommandTopic.Theme,
+        ["dock"] = CommandTopic.Dock,
+        ["controls"] = CommandTopic.Controls,
+        ["keys"] = CommandTopic.Keys,
+        ["run"] = CommandTopic.Run,
+        ["search"] = CommandTopic.Search,
+        ["notify"] = CommandTopic.Notify,
+        ["notifications"] = CommandTopic.Notifications,
+        ["timer"] = CommandTopic.Timer,
+        ["todo"] = CommandTopic.Todo,
+        ["event"] = CommandTopic.Event,
+        ["switch"] = CommandTopic.Switch,
+        ["windows"] = CommandTopic.Windows,
+        ["apps"] = CommandTopic.Apps,
+        ["power"] = CommandTopic.Power,
+        ["reveal"] = CommandTopic.Reveal,
+        ["resume"] = CommandTopic.Resume,
+        ["restore"] = CommandTopic.Restore,
+        ["diagnose"] = CommandTopic.Diagnose,
+        ["quit"] = CommandTopic.Quit,
+        ["layout"] = CommandTopic.Layout,
+        ["displays"] = CommandTopic.Displays,
+        ["layouts"] = CommandTopic.Layouts,
+        ["clipboard"] = CommandTopic.Clipboard,
+        ["shelf"] = CommandTopic.Shelf,
+        ["calendar"] = CommandTopic.Calendar,
+        ["help-panel"] = CommandTopic.HelpPanel,
+        ["access"] = CommandTopic.Access,
+        ["folder"] = CommandTopic.Folder,
+        ["files"] = CommandTopic.Files,
+    }.ToFrozenDictionary(StringComparer.Ordinal);
+
+    /// <summary>Gets supported wire topic names for command help.</summary>
+    public static string Topics => "status stop settings theme dock controls keys run search notify notifications timer todo event "
+        + "switch windows apps power reveal resume restore diagnose quit layout displays layouts clipboard shelf calendar help-panel access folder files";
+
+    /// <summary>Parses an exact ordinal wire topic without allocating.</summary>
+    /// <param name="command">The wire topic.</param>
+    /// <param name="topic">The typed topic, or unknown.</param>
+    /// <returns>Whether the topic is supported.</returns>
+    public static bool TryParse(string? command, out CommandTopic topic)
+    {
+        topic = TopicsByName.GetValueOrDefault(command ?? string.Empty);
+        return topic != CommandTopic.Unknown;
+    }
+
+    /// <summary>Rejects unsupported argument combinations before any command has effects.</summary>
+    /// <param name="topic">The parsed topic.</param>
+    /// <param name="arguments">The original arguments.</param>
+    /// <returns>Whether arguments fit the command contract.</returns>
+    public static bool Validate(CommandTopic topic, ReadOnlySpan<string> arguments)
+    {
+        if (topic is <= CommandTopic.Unknown or > CommandTopic.Files)
+        {
+            return false;
+        }
+
+        return arguments.IsEmpty ? topic is not (CommandTopic.Notify or CommandTopic.Folder) : ValidateArguments(topic, arguments);
+    }
+
+    /// <summary>Checks arguments for a known topic with a nonempty argument list.</summary>
+    /// <param name="topic">The parsed topic.</param>
+    /// <param name="arguments">The original arguments.</param>
+    /// <returns>Whether the arguments match.</returns>
+    private static bool ValidateArguments(CommandTopic topic, ReadOnlySpan<string> arguments) => topic switch
+    {
+        CommandTopic.Files => arguments is ["window"],
+        CommandTopic.Folder => IsFolderIdentifier(arguments),
+        CommandTopic.Theme or CommandTopic.Layout or CommandTopic.Displays => IsPreference(arguments),
+        CommandTopic.Search or CommandTopic.Run or CommandTopic.Access or CommandTopic.Timer or CommandTopic.Todo or CommandTopic.Event or CommandTopic.Notify => IsText(arguments),
+        _ => false,
+    };
+
+    /// <summary>Checks the identifier syntax before the host checks the registered folder catalogue.</summary>
+    /// <param name="arguments">The original arguments.</param>
+    /// <returns>Whether one short lower-case identifier was supplied.</returns>
+    private static bool IsFolderIdentifier(ReadOnlySpan<string> arguments)
+    {
+        const int MaximumLength = 32;
+        return arguments is [{ Length: > 0 and <= MaximumLength } id]
+            && !id.AsSpan().ContainsAnyExcept(FolderCharacters);
+    }
+
+    /// <summary>Checks one bounded preference without interpreting its value.</summary>
+    /// <param name="arguments">The original arguments.</param>
+    /// <returns>Whether one value was supplied.</returns>
+    private static bool IsPreference(ReadOnlySpan<string> arguments) =>
+        arguments.Length == 1 && !string.IsNullOrWhiteSpace(arguments[0]) && arguments[0].Length <= MaximumInputLength;
+
+    /// <summary>Checks the aggregate text before allocating a joined string.</summary>
+    /// <param name="arguments">The original arguments.</param>
+    /// <returns>Whether the joined text fits the shell input.</returns>
+    private static bool IsText(ReadOnlySpan<string> arguments)
+    {
+        var length = arguments.Length - 1;
+        foreach (var argument in arguments)
+        {
+            if (argument is null)
+            {
+                return false;
+            }
+
+            length += argument.Length;
+            if (length > MaximumInputLength || argument.AsSpan().ContainsAny('\0', '\r', '\n'))
+            {
+                return false;
+            }
+        }
+
+        return length > 0;
+    }
+}

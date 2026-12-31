@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net11.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <PublishAot>true</PublishAot>
+    <ApplicationIcon>../../branding/icon-light.ico</ApplicationIcon>
+    <ApplicationManifest>VeyloraRx.manifest</ApplicationManifest>
+    <Product>VeyloraRx</Product>
+    <Description>VeyloraRx desktop shell</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="ReactiveUI.Primitives" />
+    <ProjectReference Include="../VeyloraRx.Calculation/VeyloraRx.Calculation.csproj" />
+    <ProjectReference Include="../VeyloraRx.Clipboard/VeyloraRx.Clipboard.csproj" />
+    <ProjectReference Include="../VeyloraRx.Controls/VeyloraRx.Controls.csproj" />
+    <ProjectReference Include="../VeyloraRx.Core/VeyloraRx.Core.csproj" />
+    <ProjectReference Include="../VeyloraRx.Events/VeyloraRx.Events.csproj" />
+    <ProjectReference Include="../VeyloraRx.Ipc/VeyloraRx.Ipc.csproj" />
+    <ProjectReference Include="../VeyloraRx.Layout/VeyloraRx.Layout.csproj" />
+    <ProjectReference Include="../VeyloraRx.Metrics/VeyloraRx.Metrics.csproj" />
+    <ProjectReference Include="../VeyloraRx.Plans/VeyloraRx.Plans.csproj" />
+    <ProjectReference Include="../VeyloraRx.Recovery/VeyloraRx.Recovery.csproj" />
+    <ProjectReference Include="../VeyloraRx.Search/VeyloraRx.Search.csproj" />
+    <ProjectReference Include="../VeyloraRx.Settings/VeyloraRx.Settings.csproj" />
+    <ProjectReference Include="../VeyloraRx.Shelf/VeyloraRx.Shelf.csproj" />
+    <ProjectReference Include="../VeyloraRx.Windows/VeyloraRx.Windows.csproj" />
+  </ItemGroup>
+</Project>

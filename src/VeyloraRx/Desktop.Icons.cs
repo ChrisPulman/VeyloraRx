@@ -1,0 +1,105 @@
+// Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
+// Chris Pulman and contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+
+using VeyloraRx.Windows;
+using static VeyloraRx.NativeMethods;
+
+namespace VeyloraRx;
+
+/// <summary>Resolves icons only for visible targets, with native dimensions per monitor.</summary>
+internal sealed partial class Desktop
+{
+    /// <summary>Signals that one or more visible icons are available.</summary>
+    internal const uint IconsMessage = 0x8007;
+
+    /// <summary>The small symbol size in logical pixels.</summary>
+    private const int SmallPixels = 24;
+
+    /// <summary>The large preview size in logical pixels.</summary>
+    private const int PreviewPixels = 48;
+
+    /// <summary>Uses the installed shell's own application image.</summary>
+    private static readonly string ExplorerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+
+    /// <summary>Uses the system Task Manager image for the native handoff.</summary>
+    private static readonly string ManagerPath = Path.Combine(Environment.SystemDirectory, "Taskmgr.exe");
+
+    /// <summary>Coalesces a burst of worker completions into one redraw.</summary>
+    private int _iconsPosted;
+
+    /// <summary>Only allow known system executables and rows representing file targets.</summary>
+    /// <param name="row">The selected command.</param>
+    /// <returns>The local icon source, if applicable.</returns>
+    internal static string? IconPath(in Tile row) => row.Remote ? null : row.Verb switch
+    {
+        LaunchVerb or ShelfVerb or "file" or "browse" => row.Target,
+        "explorer" => ExplorerPath,
+        "control" or ShellModel.NativeVerb => row.Target switch
+        {
+            "task-manager" => ManagerPath,
+            "screenshot" => $"{PackageCatalog.Prefix}Microsoft.ScreenSketch_8wekyb3d8bbwe!App",
+            "gamebar" => $"{PackageCatalog.Prefix}Microsoft.XboxGamingOverlay_8wekyb3d8bbwe!App",
+            "security" => $"{PackageCatalog.Prefix}Microsoft.SecHealthUI_8wekyb3d8bbwe!SecHealthUI",
+            _ => WindowsShortcuts.Folders.ContainsKey(row.Target) ? row.Target : WindowsShortcuts.Tools.GetValueOrDefault(row.Target),
+        },
+        _ => null,
+    };
+
+    /// <summary>Schedules a nonblocking notification on the window thread.</summary>
+    private void IconsReady()
+    {
+        if (Interlocked.Exchange(ref _iconsPosted, 1) == 0)
+        {
+            _ = PostMessage(Panel, IconsMessage, 0, 0);
+        }
+    }
+
+    /// <summary>Invalidates the visible list, preview and populated dock buttons.</summary>
+    private void RepaintIcons()
+    {
+        Volatile.Write(ref _iconsPosted, 0);
+        foreach (var window in _explorers.Values)
+        {
+            window.Repaint();
+        }
+
+        if (_icons.ConsumeGroupChanges())
+        {
+            UpdateDock();
+        }
+
+        if (State.IsOpen)
+        {
+            _ = InvalidateRect(Panel, 0, 0);
+            _ = InvalidateRect(ListWindow, 0, 0);
+        }
+
+        foreach (var strip in _strips)
+        {
+            for (var i = 0; i < strip.Slots && strip.Tasks[i] != default; i++)
+            {
+                _ = InvalidateRect(strip.Buttons[i], 0, 0);
+            }
+        }
+    }
+
+    /// <summary>Restricts file lookups to actionable rows with a well-defined target.</summary>
+    /// <param name="row">The visible result.</param>
+    /// <param name="logicalSize">The preferred logical size.</param>
+    /// <returns>A borrowed icon for one draw operation.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private ApplicationIcon? RowIcon(in Tile row, int logicalSize) =>
+        TargetIcon(row.Window, IconPath(row), Px(logicalSize));
+
+    /// <summary>Uses the owning process identity for running windows and paths for saved items.</summary>
+    /// <param name="window">The running window, when available.</param>
+    /// <param name="path">The file or shortcut for a dormant item.</param>
+    /// <param name="pixels">The physical size.</param>
+    /// <returns>An owned cache entry's handle or null when a fallback should be drawn.</returns>
+    private ApplicationIcon? TargetIcon(WindowItem? window, string? path, int pixels)
+    {
+        var source = window?.ExecutablePath ?? path;
+        return source is null ? null : _icons.Get(window, source, pixels, Environment.TickCount64);
+    }
+}

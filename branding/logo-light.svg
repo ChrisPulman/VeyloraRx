@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="82" viewBox="0 0 360 82" role="img" aria-labelledby="title desc">
+<title id="title">VeyloraRx</title><desc id="desc">VeyloraRx with a folded V initial</desc>
+<defs><linearGradient id="left" x1="0" x2="0.8" y1="0" y2="1"><stop offset="0.000" stop-color="#A884FF"/><stop offset="0.500" stop-color="#7650F6"/><stop offset="1.000" stop-color="#482CD2"/></linearGradient><linearGradient id="fold" x1="0" x2="0.4" y1="0" y2="1"><stop offset="0.000" stop-color="#3215AF"/><stop offset="1.000" stop-color="#6441F8"/></linearGradient><linearGradient id="face" x1="0.7" x2="0.3" y1="0" y2="1"><stop offset="0.000" stop-color="#13DBC2"/><stop offset="0.500" stop-color="#149CEF"/><stop offset="1.000" stop-color="#3043E9"/></linearGradient><linearGradient id="pane" x1="0" x2="0.4" y1="0" y2="1"><stop offset="0.000" stop-color="#20E8C4"/><stop offset="1.000" stop-color="#00ACC5"/></linearGradient></defs>
+<g transform="translate(0 5) scale(1.01)"><path fill="url(#left)" d="M3 10 Q2 8 4.6 8 H17 Q21.5 8 23.4 12 L35.8 38 25 53Z"/>
+<path fill="url(#fold)" d="M21.8 46.5 31.8 29.6 40 45 37 53 Q35.6 56 32.5 56 H29.5 Q26.7 56 25 53Z"/>
+<path fill="url(#face)" d="M21.8 46.5 34 20.6 Q35.6 17 39.7 17 H56.3 L39.2 52.6 Q37.5 56 33.5 56 H29.5 Q26.5 56 25 53 Z"/>
+<path fill="url(#pane)" d="M38 12.7 40.6 7.2 Q42.1 4 45.8 4 H60 Q62.6 4 61.3 6.6 L58.4 12.7Z"/>
+<path fill="#FFFFFF" fill-opacity=".26" d="M21.8 46.5 34 20.6 Q35.6 17 39.7 17 H56.3 L39.7 18.4 Q36.3 18.8 35.3 21.5Z"/></g><g transform="translate(12.5 6)"><path fill-rule="evenodd" transform="translate(45 0)" fill="#141837" d="M36 39H10C11 45 14.5 48 20.5 48Q27 48 32 44L35 51Q29 56 19.8 56C7.6 56 0 48.5 0 37C0 25.5 7.6 17.6 18.8 17.6C30 17.6 37.6 25.6 36 39ZM10 32.5H26.7C26.2 28 23.4 25.1 18.6 25.1C14.1 25.1 11.1 27.6 10 32.5Z"/>
+<path fill-rule="evenodd" transform="translate(82 0)" fill="#141837" d="M0 18.5H10.8L20.4 43 29.2 18.5H39.7L24 58.5C20 68.5 15 71 4 69L5.7 60.8Q13.2 62 15.1 55.3Z"/>
+<path fill-rule="evenodd" transform="translate(126 0)" fill="#141837" d="M0 4H9.7V55H0Z"/>
+<path fill-rule="evenodd" transform="translate(141 0)" fill="#141837" d="M0 37C0 25.5 8.2 17.6 19.6 17.6S39.2 25.5 39.2 37S31 56 19.6 56S0 48.5 0 37ZM10 37C10 43.2 13.7 47.4 19.6 47.4S29.3 43.2 29.3 37S25.6 26.1 19.6 26.1S10 30.8 10 37Z"/>
+<path fill-rule="evenodd" transform="translate(186 0)" fill="#141837" d="M0 18.5H9.1V24.6Q13.6 16.2 24 18V27.6Q10 25.5 10 39V55H0Z"/>
+<path fill-rule="evenodd" transform="translate(212 0)" fill="#141837" d="M37.6 18.5V55H28V50.6C25.7 54 21 56 16.8 56C7 56 0 48.2 0 37C0 25.8 7 17.6 16.8 17.6C21 17.6 25.7 19.4 28 22.9V18.5ZM10 37C10 43 13.5 47.4 19 47.4S28.4 43 28.4 37S24.5 26.1 19 26.1S10 30.7 10 37Z"/>
+<path fill-rule="evenodd" transform="translate(258 0)" fill="#5346D4" d="M0 6H21C32 6 39 12 39 22Q39 33 29 37L41 55H29L18.5 39H10.4V55H0ZM10.4 15V30H20C25 30 28.4 27.5 28.4 22.5S25 15 20 15Z"/>
+<path fill-rule="evenodd" transform="translate(302 0)" fill="#5346D4" d="M0 18.5H11.4L19.5 30.3 27.6 18.5H39L25.2 36.3 39.6 55H28L19.4 42.6 10.8 55H-.4L13.5 36.4Z"/></g>
+</svg>

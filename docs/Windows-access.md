@@ -1,0 +1,143 @@
+# Windows access and recovery
+
+**Status:** This is a target access and recovery qualification matrix. Its F/W/P/R/G entries describe required routes, not passed tests. The current shell has native HWNDs and GDI owner drawing, local tools and native Windows handoffs; full mirroring and direct device providers remain goals. Default launch requests guarded takeover. Use `--safe` for coexistence, Ctrl+Shift+F11 to reveal Windows, and `VeyloraRx.exe --restore` for emergency recovery independent of the main UI.
+
+[Design specification](../DESIGN.md) · [Feature inventory](Feature-inventory.md) · [Remaining work](Backlog.md)
+
+**Release invariant.** On each supported Windows 11 build, every feature the signed-in user can access on the stock desktop must remain reachable from VeyloraRx. Windows policy, privileges, optional components, hardware, account and edition still apply. A link to Settings does not substitute for a specific tray action, original notification reply, jump list or desktop switcher. Those require access to the real control.
+
+## Current launch routes
+
+Select **Windows shortcuts and settings** in the launcher or open it with `VeyloraRxCtl access`. The optional argument filters titles, IDs and target names. A filter never executes a control. Select a row to invoke it.
+
+| Try this filter | Windows destination |
+| --- | --- |
+| `shell:` | [Explorer destinations](#explorer-destinations) and Control Panel |
+| `start`, `run`, `search` | Start menu, Run dialog or Windows Search |
+| `quick-settings`, `notification-center`, `tray-focus` | Quick Settings, notifications or the original notification area |
+| `task-view`, `snap-layouts`, `task-manager` | Desktop and window management |
+| `native-clipboard`, `emoji`, `dictation` | Native clipboard, emoji and voice entry |
+| `cast`, `projection`, `accessibility` | Casting, projection and accessibility |
+| `recovery`, `security`, `privacy` | Windows recovery, Security and privacy controls |
+| `easeofaccess-narrator`, `easeofaccess-keyboard`, `easeofaccess-highcontrast` | Narrator, keyboard accessibility or contrast themes |
+| `disksandvolumes`, `storagepolicies`, `storagerecommendations` | Disks and volumes, Storage Sense or cleanup recommendations |
+| `deviceencryption`, `findmydevice`, `sync` | Device encryption, Find my device or backup preferences |
+| `privacy-voiceactivation`, `privacy-broadfilesystemaccess` | Voice activation or file system privacy |
+| `windowsupdate-history`, `windowsupdate-options` | Update history or advanced update options |
+
+The catalogue includes 146 actions. VeyloraRx uses application icons where available and [Segoe Fluent Icons](https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font) for the remaining commands. The [accessibility results](Accessibility.png) show the distinct symbols for this group.
+
+Windows resolves the [documented Settings destinations](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings) according to operating system version, policy and device capabilities. Shortcuts beginning with the Windows key release VeyloraRx takeover first. Start and tray behaviour remains subject to the OS and its policies. Volume and media keys leave takeover unchanged. A held modifier prevents a synthetic chord. **Show Windows controls** remains the fallback for direct interaction, including tray overflow and original notification actions. These routes still require the matrix checks below.
+
+## Administration and diagnostics
+
+Run `VeyloraRxCtl access native:` to find all eleven tools. Use the list arrows to page from [management consoles](Administration.png) to [diagnostic utilities](Diagnostics.png). Select a result and choose **Open**. Windows owns any consent prompt and the tool itself.
+
+| Look for | Catalogue IDs |
+| --- | --- |
+| Devices, services and scheduled tasks | `device-manager`, `services`, `task-scheduler` |
+| Computer and disk management | `computer-management`, `disk-management` |
+| Event logs and certificate stores | `event-viewer`, `user-certificates`, `computer-certificates` |
+| System information and diagnostics | `system-information`, `resource-monitor`, `directx-diagnostics` |
+
+VeyloraRx resolves eight registered consoles through the system copy of `mmc.exe` and three utilities through `msinfo32.exe`, `resmon.exe` and `dxdiag.exe`. The launcher uses fixed system-directory paths. Search text never supplies executable arguments. The icon worker reads installed Windows resources and executable icons. A missing icon falls back to a Fluent symbol. The `folder` command accepts only Explorer destinations.
+
+## Explorer destinations
+
+Open the [VeyloraRx browser](Files.md) with `VeyloraRxCtl files`. Use **Actions → Open in Windows File Explorer** for the current folder, shell extensions, Recycle Bin operations, security properties, bulk transfers and cross-volume moves. **Windows File Explorer** remains a separate launcher command. The file browser keeps its copy or move selection within the session and leaves the Windows clipboard alone.
+
+Use `VeyloraRxCtl access shell:` to filter the panel. Select a row to open it. For a direct handoff use `VeyloraRxCtl folder downloads --json`. The client accepts a single lower-case ID and VeyloraRx checks it against this fixed list. Arbitrary paths, URI input and unrelated controls are rejected.
+
+| Folder ID | Windows destination |
+| --- | --- |
+| `this-pc` | This PC |
+| `downloads` | Downloads |
+| `documents` | Documents |
+| `pictures` | Pictures |
+| `videos` | Videos |
+| `music` | Music |
+| `desktop` | Desktop |
+| `recycle-bin` | Recycle Bin |
+| `network-folder` | Network |
+| `control-panel` | Control Panel |
+| `apps-folder` | All applications |
+| `windows-tools` | Windows Tools |
+| `network-connections` | Network connections |
+| `printers-folder` | Printers |
+| `fonts-folder` | Fonts |
+| `libraries` | Libraries |
+| `profile` | User profile |
+| `recent-items` | Recent items |
+| `send-to` | Send to destinations |
+| `startup-folder` | Startup folder |
+
+[![Explorer destinations in the Windows access panel](Folders.png)](Folders.png)
+
+Windows resolves the [known folders](https://learn.microsoft.com/en-us/windows/win32/shell/knownfolderid). VeyloraRx requests shell icons on the existing background worker and falls back to a Windows symbol. A `handed_off` reply records acceptance by the shell. Policy and folder availability can still affect the result.
+
+The [read-only probe](../tools/ProbeFolders.cs) resolved all 20 names through `SHParseDisplayName` on Windows build 26300 x64. It does not open an Explorer window or enumerate contents. In a separate interactive safe-mode check, `VeyloraRxCtl folder control-panel --json` returned `handed_off` and Explorer opened **All Control Panel Items**. Run it on each target configuration and record actual opening separately.
+
+```text
+dotnet publish tools/ProbeFolders.cs -c Release -r win-x64 -o artifacts/folders-probe
+artifacts\folders-probe\ProbeFolders.exe
+```
+
+## The interaction contract
+
+VeyloraRx requests **Takeover** by default with Explorer running; `--safe` leaves Windows controls visible. The dock, bar, search and supported replacements must appear before ownership is acquired. Feature ownership is conditional on readiness. **Show Windows controls** must be a labelled action on the bar, in the Start context menu, in Settings, in command search and in the quick-link menu. The guard owns the dedicated `Ctrl+Shift+F11` recovery shortcut; schema version 1 fixes this chord and does not permit rebinding. Check registration before takeover and yield ownership on conflict. Configurable recovery chords are future work and must preserve reachability before a new binding can be accepted.
+
+Reveal is a **latched mode**. Release every captured Windows key and gesture, relinquish occupied edges, withdraw VeyloraRx overlays and expose Explorer taskbars, native tray, Start, Snap, Task View, OSD and banners. Restore the user’s original auto-hide preference. When it is on, expose the edge and explain where to point or use `Win+T`. Do not steal focus, wait for a timeout or retake control after a menu closes. Offer a small, movable, non-topmost **Resume VeyloraRx** window in the normal task list with keyboard and screen reader support. The recovery chord, a new launch and `VeyloraRxCtl resume` can also resume. Recheck prerequisites every time. Quit leaves Windows in its original state.
+
+A search result tagged **Windows** opens an approved native destination or invokes Reveal with the native action and its real shortcut displayed. For a UI without a reliable activation contract, reveal the desktop and put focus on an accessible instruction such as “Press Win+N to open Windows notifications”. Do not synthesize security sequences. When a deep link fails or opens an unexpected page, offer the Settings home, the appropriate control panel and Reveal. Distinguish “opened Windows” from “setting changed”.
+
+## Access matrix
+
+**F** means VeyloraRx performs the task. **W** opens a Windows application, verb or page. **R** reveals the original surface. **P** passes the original shortcut or interaction through unchanged. **G** means optional integration, gated on runtime support and a successful compatibility test. The last column defines an observable release check. The [Microsoft shortcut list](https://support.microsoft.com/en-us/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec) is the starting point for each build’s keyboard checks.
+
+| Windows capability | VeyloraRx entry and route | Required check |
+|---|---|---|
+| Start, All Apps, recommendations, account menu, Search, Run | **F** launcher and app catalogue. **R** Windows Start, native Search and Run entries. Keep `Ctrl+Esc` for Start and `Win+R` for native Run by default. | A native-only Start item, a Store app and a Run command work. Restore Windows Search even when the VeyloraRx index fails. |
+| Taskbar, pinned programs, jump lists, progress, thumbnail toolbars, taskbar settings | **F** dock, active windows and pins. **R** Windows taskbar. **W** `ms-settings:taskbar`. | Use a native recent item and a taskbar-only app action. Pin order, alignment and auto-hide match the original on return. |
+| Tray, overflow, flyouts, app context menus and background utilities | **R** Windows tray button in the status cluster. **G** optional mirror. Windows remains authoritative. | Access a previously running VPN client, a newly started utility and an overflow icon. Their real menus and double-click actions work. |
+| Desktop, wallpaper, icons, context menus, Recycle Bin, file operations, network shares and cloud placeholders | **P** Explorer desktop. **W** File Explorer, This PC, known folders, properties and system verbs. **F** shelf and show desktop. | Right-click the desktop, open a UNC location, use a shell extension and restore a recycled file without losing Explorer ownership. |
+| App switching, Alt+Tab, Alt+Esc, desktop peek and minimize | **F/G** switcher, overview and show desktop. **P** unowned chords. **R** native switching, including tab groups where enabled. | Reverse, cancel and commit with only keys. Cross-integrity or inaccessible windows still appear through Windows. |
+| Virtual desktops, names, reordering, moving apps, all-desktop pins | **F** current-desktop window list, New virtual desktop, Previous desktop, Next desktop and Task View. **P** native desktop chords. **R** Task View, `Win+Tab`. | Create, rename, switch and close a second desktop, including moving an app. No reliance on a private desktop list. |
+| Snap layouts, groups, assist, maximize hover, display transfer | **F** select a window and press `Ctrl+S` or choose **Snap** for ten zones. Use **Layout → Undo last arrangement** to restore it. **P** pass through unsupported drag/arrow cases and `Win+Shift+Arrow`. **R** native Snap. | Restore native suggestions and groups, test portrait, negative coordinates, maximized windows and display change while dragging. |
+| Quick Settings, radios, VPN, cast, projection, nearby sharing, tethering | **F/G** Control Centre. **W** network, Bluetooth and display pages. **R** native `Win+A`. **P** `Win+K` and `Win+P`. | See OS-managed VPN and genuine airplane mode. Policy denial and absent hardware have the same effect as stock Windows. |
+| Audio, application mixer, spatial sound, communication devices, microphone, media and volume OSD | **F** levels and sessions. **G** transport and custom OSD. **W** Sound and volume mixer. **R** native output selector. | Switch the default endpoint through Windows, disconnect it and verify the VeyloraRx view follows. One OSD per action. |
+| Notifications, inline actions, focus, DND, calendar | **F** local centre and calendar. **G** Windows mirror with consent. **R** original `Win+N`. **W** notification settings. | Reply to a real actionable notification through Windows. Permission revocation leaves the native history and banners accessible. |
+| Clock, language, IME, emoji, dictation, touch keyboard, handwriting | **F** calendar and layout display. **W** Date & time, Language & region. **P** `Win+Space`, `Win+.` and `Win+H`. **R** native indicators. | Compose with an IME, change layouts, select an emoji and verify local time, calendar and date formats. |
+| Clipboard, sync, snipping, recording, OCR, printing | **F/G** optional local history, annotation, text recognition and picker. **P** Snipping Tool, Print Screen and app printing. **R** Windows clipboard. **W** Printers & scanners. | With VeyloraRx history disabled, Windows history and sync settings remain reachable. Native capture and printing work independently of VeyloraRx. |
+| Widgets, gaming, virtual assistants, Store, installed vendor tools | **P** `Win+W`, `Win+G` and unassigned system or vendor shortcuts. **W** installed app activation. **R** OEM and edition-specific shell controls. | Exercise installed features on a stock comparison account. Missing components are labelled accurately. |
+| Accessibility, Narrator, Magnifier, contrast, colour filters, captions, Sticky Keys and on-screen keyboard | **W** Accessibility in Control Centre. **P** `Win+U`, `Win+Ctrl+Enter`, `Win+Plus`, `Win+Ctrl+L` and assistive key sequences. **R** native desktop. | A screen reader and keyboard alone can reach Reveal, navigate Start and return. No capture of assistive input during rebinding. |
+| Accounts, lock, switch user, sign-out, sleep, hibernate, power and security | **F/W** account and power section with confirmation. **P** `Win+L`, `Ctrl+Alt+Del`, secure desktop, UAC and emergency paths. | Cancel a UAC prompt, lock and unlock, switch sessions and resume. No VeyloraRx overlay on a secure desktop. |
+| Administration, Terminal, Task Manager, management consoles and system tools | **F/W** quick links include standard and elevated Terminal, Event Viewer, Device Manager, disk and computer management, Mobility Center, network connections, Power Options and Task Manager. **P** `Ctrl+Shift+Esc`. **R** Windows Win+X. | Task Manager works if the VeyloraRx UI hangs. Administrative tools preserve system policy and UAC. |
+| Settings, Control Panel, update, recovery, apps, privacy, security, storage, devices and optional features | **W** searchable links, Settings home, Control Panel and Windows Security. **P** `Win+I`. **R** native search for future or unlisted features. | Every configured destination opens the intended page or reports a native route. Test one restricted page and one unknown URI per release. |
+| Removable media, battery, power plans, brightness, HDR, docking and external displays | **F/G** safe eject, battery and supported sliders. **W/R** display, energy, HDR and Windows removal UI. | Busy media is never declared removable. A nonresponsive monitor cannot block navigation or Reveal. |
+| Touch, pen, precision touchpad, multiple monitors, fullscreen, Remote Desktop | **F** pointer navigation and per-display surfaces. **G** gestures. **P/R** Windows gesture configuration, remote session keys and fullscreen controls. | No duplicate swipe, trapped pointer or inaccessible monitor edge. Verify detach, reconnect, different DPIs and a remote session. |
+
+## Boundaries for Windows integration
+
+- **Appbars and taskbar visibility.** [Appbar registration](https://learn.microsoft.com/en-us/windows/win32/shell/application-desktop-toolbars) negotiates space with Explorer. It does not guarantee control of Explorer’s own windows. Keep taskbar discovery and visibility in a separate adapter. Confirm window class, process identity, logon session, monitor and expected bounds before a reversible operation. Do not repeatedly hide unknown windows. A failed ownership check returns the surface to Windows.
+- **Tray.** [Shell_NotifyIcon](https://learn.microsoft.com/en-us/windows/win32/shell/notification-area) describes an application managing its own icons. The proposed baseline uses Explorer for other apps’ icons. Private tray traffic and registry discovery are not a supported enumeration interface. No proxy window or intercepted application messages are required for the baseline. An optional mirror must pass the entire tray row and retain Reveal even if it appears complete.
+- **Desktops and previews.** [IVirtualDesktopManager](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nn-shobjidl_core-ivirtualdesktopmanager) supports desktop membership and specific window operations. Do not infer a supported create, enumerate, rename or switch API. Use [DWM thumbnails](https://learn.microsoft.com/en-us/windows/win32/dwm/thumbnail-ovw) while visible and fall back to icons when unavailable. Respect [foreground activation restrictions](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow).
+- **Keys.** [RegisterHotKey](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey) reserves Windows-logo combinations for the OS. Use it for available non-reserved shortcuts. A guarded [low-level keyboard callback](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelkeyboardproc) is a compatibility option for explicit takeover chords on the interactive desktop only. No injection into applications, event recording or logging of typed text. If disabled, late or unable to enqueue, yield the chord. Start, search and every panel have clickable controls regardless of shortcut availability.
+- **Identity and consent.** Microsoft documents a [listener capability and consent](https://learn.microsoft.com/en-us/windows/apps/develop/notifications/app-notifications/notification-listener) and [package identity for Windows OCR](https://learn.microsoft.com/en-us/uwp/api/windows.media.ocr?view=winrt-26100). The portable profile must work without either. Offer a signed identity-bearing distribution of the same AOT binaries only after activation, permissions and startup are qualified. Qualify packaged and portable capabilities independently. Keep native notifications active when coverage is incomplete.
+- **System destinations.** Check [Settings URI availability](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings-app) by build, edition and hardware. Review the destinations in `src/VeyloraRx.Controls/SystemControls.cs` individually. Use [ShellExecuteExW](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shellexecuteexw) with validated targets and verbs. Separate user-selected files and approved system links from untrusted text.
+
+## Ownership, failure and recovery protocol
+
+Session-local windows and registrations belong to one interactive session. Some preferences can affect more than one session for the same user. Hold a separate per-user lease before changing a shared preference. If another session owns that lease, leave the preference unchanged and yield the affected feature. Never replay a stale journal over a live owner. Recovery may unregister only VeyloraRx-owned appbars and must rediscover Explorer after a restart.
+
+1. **Start safely.** Acquire one owner per interactive user/session. Recover any stale transaction for this session before accepting a new one. Verify Explorer is present and responsive. Start the guard from the same signed executable in guard mode. It owns the recovery chord and holds the actual process handle. Wait for its ready acknowledgement, an accessible first VeyloraRx frame and a successful command round trip.
+2. **Prepare.** Write a versioned per-session journal in the user’s local application data. Record owner identity and creation time, transition generation, exact original values including absence, expected VeyloraRx values, intended operation, completion flag and observed outcome. Use an allowlist of reversible operations. Flush intent before mutation and verify after. Never execute a command or arbitrary registry path from this file.
+3. **Take over.** Negotiate appbars, expose replacements, then switch ownership one surface at a time. Register the recovery action independently of the UI queue. Only consume an input after its handler is ready. On failure undo affected operations in reverse order. A missing guard, inaccessible Reveal, broken focus path or uncertain taskbar state aborts takeover entirely.
+4. **Give back.** Stop consuming input first. Cancel panel focus and pointer capture, withdraw previews and overlays, unregister the appbars, restore visibility and only those persistent values still matching VeyloraRx’s changes. Verify the native desktop, report discrepancies and retain unresolved journal entries. Never overwrite a newer user preference. Repeat calls must be harmless.
+5. **Handle a hang.** A guard request to reveal first asks the UI to yield. If the UI misses a bounded acknowledgement, the guard revokes the current generation and restores native surfaces independently. If VeyloraRx windows or hooks still block access, it may end only its verified, unresponsive VeyloraRx instance and replay recovery. Preserve the journal until postconditions pass. A stale UI may never reacquire ownership without a new handshake.
+6. **Handle failure or replacement.** On guard loss the UI releases takeover. On UI exit the guard restores any outstanding transaction even after an apparent clean exit. On Explorer restart, invalidate handles and registrations and return to native access until rediscovery. If both processes die, recovery runs at the next launch or via `VeyloraRx.exe --restore` from Task Manager’s **Run new task**. Store a recovery shortcut outside the VeyloraRx UI. Never depend on an always-running service, elevated privileges or changing Winlogon.
+
+## Release evidence
+
+Compare a normal Windows session with Takeover, Reveal, Resume, per-feature failure and final exit on the same build and account. Save build, edition, architecture, monitor topology, device capabilities, route used and observed result per row. Record an unavailable baseline separately from a failed VeyloraRx route. Verify keyboard, pointer and assistive access. Test Explorer restart, guard loss, process termination, failed settings write, competing appbar, disconnected monitor, remote session, logoff and a cold start with an interrupted journal.
+
+A missing route for any working Windows feature blocks takeover qualification on that configuration. Retain a usable Windows desktop there and report the exact degraded capability. A green matrix documents the tested scope only. New Windows builds require a repeated comparison.

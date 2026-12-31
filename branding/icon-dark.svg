@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64" role="img" aria-labelledby="title desc">
+<title id="title">VeyloraRx</title><desc id="desc">Folded V and floating window pane</desc>
+<defs><linearGradient id="left" x1="0" x2="0.8" y1="0" y2="1"><stop offset="0.000" stop-color="#C89CFF"/><stop offset="0.500" stop-color="#8B6CFF"/><stop offset="1.000" stop-color="#604FF0"/></linearGradient><linearGradient id="fold" x1="0" x2="0.4" y1="0" y2="1"><stop offset="0.000" stop-color="#4B27C6"/><stop offset="1.000" stop-color="#8170FF"/></linearGradient><linearGradient id="face" x1="0.7" x2="0.3" y1="0" y2="1"><stop offset="0.000" stop-color="#8BFCED"/><stop offset="0.500" stop-color="#3AC7FF"/><stop offset="1.000" stop-color="#5E70FE"/></linearGradient><linearGradient id="pane" x1="0" x2="0.4" y1="0" y2="1"><stop offset="0.000" stop-color="#AAF9DE"/><stop offset="1.000" stop-color="#44EDDE"/></linearGradient></defs>
+<path fill="url(#left)" d="M3 10 Q2 8 4.6 8 H17 Q21.5 8 23.4 12 L35.8 38 25 53Z"/>
+<path fill="url(#fold)" d="M21.8 46.5 31.8 29.6 40 45 37 53 Q35.6 56 32.5 56 H29.5 Q26.7 56 25 53Z"/>
+<path fill="url(#face)" d="M21.8 46.5 34 20.6 Q35.6 17 39.7 17 H56.3 L39.2 52.6 Q37.5 56 33.5 56 H29.5 Q26.5 56 25 53 Z"/>
+<path fill="url(#pane)" d="M38 12.7 40.6 7.2 Q42.1 4 45.8 4 H60 Q62.6 4 61.3 6.6 L58.4 12.7Z"/>
+<path fill="#FFFFFF" fill-opacity=".26" d="M21.8 46.5 34 20.6 Q35.6 17 39.7 17 H56.3 L39.7 18.4 Q36.3 18.8 35.3 21.5Z"/>
+</svg>

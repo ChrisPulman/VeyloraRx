@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net11.0-windows</TargetFramework><OutputType>Exe</OutputType><PublishAot>true</PublishAot></PropertyGroup>
+  <PropertyGroup>
+    <Product>VeyloraRx</Product>
+    <Description>VeyloraRx command client</Description>
+    <ApplicationIcon>../../branding/icon-light.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup><ProjectReference Include="../VeyloraRx.Ipc/VeyloraRx.Ipc.csproj" /></ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="VeyloraRx.Tests" /></ItemGroup>
+</Project>

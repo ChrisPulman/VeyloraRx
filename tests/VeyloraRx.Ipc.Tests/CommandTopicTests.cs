@@ -1,0 +1,110 @@
+// Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
+// Chris Pulman and contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+
+namespace VeyloraRx.Ipc.Tests;
+
+/// <summary>Checks the shared command contract without invoking desktop actions.</summary>
+public sealed class CommandTopicTests
+{
+    /// <summary>Parses the full vocabulary and rejects unknown names.</summary>
+    /// <returns>The verification task.</returns>
+    [Test]
+    public async Task ParsesTopics()
+    {
+        var topics = CommandTopics.Topics.Split(' ');
+        foreach (var name in topics)
+        {
+            await Assert.That(CommandTopics.TryParse(name, out var topic)).IsTrue();
+            await Assert.That(CommandTopics.Validate(topic, [])).IsEqualTo(topic is not (CommandTopic.Notify or CommandTopic.Folder));
+        }
+
+        await Assert.That(CommandTopics.TryParse(null, out var missing)).IsFalse();
+        await Assert.That(missing).IsEqualTo(CommandTopic.Unknown);
+        await Assert.That(CommandTopics.TryParse("STATUS", out _)).IsFalse();
+        await Assert.That(CommandTopics.TryParse(string.Empty, out _)).IsFalse();
+        await Assert.That(CommandTopics.Validate(CommandTopic.Unknown, [])).IsFalse();
+        await Assert.That(CommandTopics.Validate((CommandTopic)(-1), [])).IsFalse();
+        await Assert.That(CommandTopics.Validate((CommandTopic)int.MaxValue, [])).IsFalse();
+    }
+
+    /// <summary>Accepts the two browser modes and rejects extra paths or flags.</summary>
+    /// <returns>The verification task.</returns>
+    [Test]
+    public async Task ExplorerModes()
+    {
+        await Assert.That(CommandTopics.Validate(CommandTopic.Files, [])).IsTrue();
+        await Assert.That(CommandTopics.Validate(CommandTopic.Files, ["window"])).IsTrue();
+        await Assert.That(CommandTopics.Validate(CommandTopic.Files, ["window", @"C:\"])).IsFalse();
+        await Assert.That(CommandTopics.Validate(CommandTopic.Files, ["Window"])).IsFalse();
+    }
+
+    /// <summary>Prevents arguments from changing UI-only commands.</summary>
+    /// <returns>The verification task.</returns>
+    [Test]
+    public async Task RejectsUnexpectedArguments()
+    {
+        foreach (var topic in new[]
+        {
+            CommandTopic.Status, CommandTopic.Stop, CommandTopic.Settings, CommandTopic.Windows, CommandTopic.Layouts,
+            CommandTopic.Files, CommandTopic.Clipboard, CommandTopic.Shelf, CommandTopic.Calendar, CommandTopic.HelpPanel, CommandTopic.Switch, CommandTopic.Power,
+        })
+        {
+            await Assert.That(CommandTopics.Validate(topic, ["unexpected"])).IsFalse();
+        }
+    }
+
+    /// <summary>Preserves preference validation in the host while checking arity and size.</summary>
+    /// <returns>The verification task.</returns>
+    [Test]
+    public async Task ChecksPreferences()
+    {
+        const int MaximumInputLength = 1024;
+        foreach (var topic in new[] { CommandTopic.Theme, CommandTopic.Layout, CommandTopic.Displays })
+        {
+            await Assert.That(CommandTopics.Validate(topic, ["value"])).IsTrue();
+            await Assert.That(CommandTopics.Validate(topic, ["value", "extra"])).IsFalse();
+        }
+
+        await Assert.That(CommandTopics.Validate(CommandTopic.Theme, [" "])).IsFalse();
+        await Assert.That(CommandTopics.Validate(CommandTopic.Theme, [null!])).IsFalse();
+        await Assert.That(CommandTopics.Validate(CommandTopic.Theme, [new string('x', MaximumInputLength)])).IsTrue();
+        await Assert.That(CommandTopics.Validate(CommandTopic.Theme, [new string('x', MaximumInputLength + 1)])).IsFalse();
+    }
+
+    /// <summary>Checks aggregate text bounds including separators before allocation.</summary>
+    /// <returns>The verification task.</returns>
+    [Test]
+    public async Task ChecksText()
+    {
+        const int MaximumInputLength = 1024;
+        foreach (var topic in new[] { CommandTopic.Search, CommandTopic.Run, CommandTopic.Access, CommandTopic.Timer, CommandTopic.Todo, CommandTopic.Event, CommandTopic.Notify })
+        {
+            await Assert.That(CommandTopics.Validate(topic, ["sample", "query"])).IsTrue();
+        }
+
+        await Assert.That(CommandTopics.Validate(CommandTopic.Search, [new string('x', MaximumInputLength)])).IsTrue();
+        await Assert.That(CommandTopics.Validate(CommandTopic.Search, [new string('x', MaximumInputLength), string.Empty])).IsFalse();
+        await Assert.That(CommandTopics.Validate(CommandTopic.Search, [string.Empty])).IsFalse();
+        await Assert.That(CommandTopics.Validate(CommandTopic.Search, [null!])).IsFalse();
+        await Assert.That(CommandTopics.Validate(CommandTopic.Search, ["a\0b"])).IsFalse();
+        await Assert.That(CommandTopics.Validate(CommandTopic.Search, ["a\rb"])).IsFalse();
+        await Assert.That(CommandTopics.Validate(CommandTopic.Search, ["a\nb"])).IsFalse();
+    }
+
+    /// <summary>Checks that folder requests cannot contain paths, switches or URI text.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task AcceptsOnlyOneFolderIdentifier()
+    {
+        const int Oversized = 33;
+        const CommandTopic Folder = CommandTopic.Folder;
+        await Assert.That(CommandTopics.Validate(Folder, ["this-pc"])).IsTrue();
+        await Assert.That(CommandTopics.Validate(Folder, ["documents", "downloads"])).IsFalse();
+        await Assert.That(CommandTopics.Validate(Folder, [null!])).IsFalse();
+        await Assert.That(CommandTopics.Validate(Folder, [string.Empty])).IsFalse();
+        await Assert.That(CommandTopics.Validate(Folder, [new string('a', Oversized)])).IsFalse();
+        await Assert.That(CommandTopics.Validate(Folder, ["shell:Desktop"])).IsFalse();
+        await Assert.That(CommandTopics.Validate(Folder, [@"C:\"])).IsFalse();
+    }
+}

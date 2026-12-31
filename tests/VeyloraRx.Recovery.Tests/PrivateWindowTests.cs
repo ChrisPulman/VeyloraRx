@@ -1,0 +1,119 @@
+// Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
+// Chris Pulman and contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+using System.Runtime.InteropServices;
+using RecoveryNative = VeyloraRx.Recovery.NativeMethods;
+
+namespace VeyloraRx.Recovery.Tests;
+
+/// <summary>Uses only an invisible, test-owned HWND to exercise native identity and responsiveness.</summary>
+public partial class PrivateWindowTests
+{
+    /// <summary>Rejects another window class even when its exact process lifetime is known.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task PrivateWindowIsNeverMistakenForExplorer()
+    {
+        const uint Popup = 0x80000000;
+        var window = NativeMethods.CreateWindowEx(0, "STATIC", string.Empty, Popup, 0, 0, 1, 1, 0, 0, 0, 0);
+        var responsive = false;
+        var secondary = true;
+        var matches = true;
+        var injectedMatches = false;
+        var changedWithoutIdentity = false;
+        var deniedMatches = false;
+        var wrongLifetime = true;
+        var wrongClass = true;
+        var simulatedVisible = false;
+        RecoveryWindowIdentity captured = default;
+        var destroyed = false;
+        var retained = false;
+        var reused = false;
+        var expired = false;
+        try
+        {
+            responsive = RecoveryNative.Responds(window);
+            secondary = RecoveryNative.IsSecondaryTaskbar(window);
+            captured = WindowsRecoveryJournalPlatform.Capture(window);
+            matches = new WindowsRecoveryJournalPlatform().Matches(captured);
+            var isolated = new WindowsRecoveryJournalPlatform(System.Diagnostics.Process.GetProcessById, static _ => true, static (_, _) => true);
+            injectedMatches = isolated.Matches(captured);
+            var denied = new WindowsRecoveryJournalPlatform(
+                static _ => throw new System.ComponentModel.Win32Exception(),
+                static _ => true,
+                (_, _) => changedWithoutIdentity = true);
+            deniedMatches = denied.SetVisible(captured, false);
+            retained = !denied.IsGone(captured);
+            reused = isolated.IsGone(captured with { Explorer = captured.Explorer with { ProcessId = int.MaxValue } });
+            expired = isolated.IsGone(captured with { Explorer = captured.Explorer with { CreationTicks = 1 } });
+            wrongLifetime = isolated.Matches(captured with { Explorer = captured.Explorer with { CreationTicks = 1 } });
+            wrongClass = isolated.Matches(captured with { Secondary = true });
+            simulatedVisible = isolated.SetVisible(captured, true);
+        }
+        finally
+        {
+            destroyed = NativeMethods.DestroyWindow(window);
+        }
+
+        await Assert.That(window != 0).IsTrue();
+        await Assert.That(responsive).IsTrue();
+        await Assert.That(secondary).IsFalse();
+        await Assert.That(captured.Explorer).IsEqualTo(WindowsRecoveryJournalPlatform.CurrentOwner);
+        await Assert.That(matches).IsFalse();
+        await Assert.That(injectedMatches).IsTrue();
+        await Assert.That(deniedMatches).IsFalse();
+        await Assert.That(changedWithoutIdentity).IsFalse();
+        await Assert.That(wrongLifetime).IsFalse();
+        await Assert.That(wrongClass).IsFalse();
+        await Assert.That(simulatedVisible).IsTrue();
+        await Assert.That(destroyed).IsTrue();
+        await Assert.That(retained).IsTrue();
+        await Assert.That(reused).IsTrue();
+        await Assert.That(expired).IsTrue();
+        await VerifyRetirement(new(), captured);
+    }
+
+    /// <summary>Verifies a removed surface cannot block replay while its process is still alive.</summary>
+    /// <param name="platform">Real Win32 lifetime checks.</param>
+    /// <param name="captured">Window destroyed by the private test.</param>
+    /// <returns>Asynchronous journal checks.</returns>
+    private static async Task VerifyRetirement(WindowsRecoveryJournalPlatform platform, RecoveryWindowIdentity captured)
+    {
+        await Assert.That(platform.IsGone(captured)).IsTrue();
+        using var scenario = new GuardScenario();
+        await Assert.That(scenario.Journal.Prepare(captured.Explorer, [captured])).IsTrue();
+        await Assert.That(scenario.Journal.RestoreOwned(platform, captured.Explorer)).IsTrue();
+        await Assert.That(File.Exists(scenario.Path)).IsFalse();
+    }
+
+    /// <summary>Owns test-only bindings for invisible windows and never registers global shortcuts.</summary>
+    private static partial class NativeMethods
+    {
+        /// <summary>Creates an invisible test-owned standard-class window.</summary>
+        /// <param name="extended">Extended styles.</param>
+        /// <param name="className">Standard Windows class.</param>
+        /// <param name="title">Empty test title.</param>
+        /// <param name="style">Invisible popup style.</param>
+        /// <param name="x">Horizontal position.</param>
+        /// <param name="y">Vertical position.</param>
+        /// <param name="width">Test width.</param>
+        /// <param name="height">Test height.</param>
+        /// <param name="parent">No parent.</param>
+        /// <param name="menu">No menu.</param>
+        /// <param name="instance">Default module.</param>
+        /// <param name="parameter">No creation data.</param>
+        /// <returns>The test-owned window.</returns>
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("user32.dll", EntryPoint = "CreateWindowExW", StringMarshalling = StringMarshalling.Utf16, SetLastError = true)]
+        internal static partial nint CreateWindowEx(uint extended, string className, string title, uint style,
+            int x, int y, int width, int height, nint parent, nint menu, nint instance, nint parameter);
+
+        /// <summary>Destroys the window on the thread that created it.</summary>
+        /// <param name="window">The test-owned window.</param>
+        /// <returns>Whether the window was destroyed.</returns>
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("user32.dll", SetLastError = true)]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool DestroyWindow(nint window);
+    }
+}

@@ -1,0 +1,22 @@
+<Project>
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <RoslynAnalysersVersion>5.6.2</RoslynAnalysersVersion>
+    <PrimitivesVersion>11.2.0</PrimitivesVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="ReactiveDB" Version="0.1.0-alpha.1" />
+    <PackageVersion Include="ReactiveUI.Primitives" Version="$(PrimitivesVersion)" />
+    <PackageVersion Include="ReactiveUI.Primitives.Async" Version="$(PrimitivesVersion)" />
+    <PackageVersion Include="CP.ReactiveUI.Primitives.Windows" Version="3.0.0" />
+    <PackageVersion Include="TUnit" Version="1.96.0" />
+    <PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
+    <PackageVersion Include="BenchmarkDotNet" Version="0.15.8" />
+    <PackageVersion Include="Roslynator.Analyzers" Version="5.1.1" />
+    <PackageVersion Include="StyleSharp.Analyzers" Version="$(RoslynAnalysersVersion)" />
+    <PackageVersion Include="PerformanceSharp.Analyzers" Version="$(RoslynAnalysersVersion)" />
+    <PackageVersion Include="SecuritySharp.Analyzers" Version="$(RoslynAnalysersVersion)" />
+    <PackageVersion Include="MinVer" Version="8.0.0" />
+    <PackageVersion Include="SafeSign.Providers" Version="1.5.0" />
+  </ItemGroup>
+</Project>

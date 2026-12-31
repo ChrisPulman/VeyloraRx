@@ -1,0 +1,123 @@
+// Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
+// Chris Pulman and contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+using System.Diagnostics;
+using System.IO.MemoryMappedFiles;
+
+namespace VeyloraRx.Recovery.Tests;
+
+/// <summary>Runs real host orchestration with real named kernel objects and simulated native surfaces.</summary>
+[DebuggerDisplay("{Count} fake taskbars")]
+internal sealed class RecoveryScenario : IDisposable
+{
+    /// <summary>Identifies the simulated Explorer process.</summary>
+    private const int ExplorerProcess = 2;
+
+    /// <summary>Remembers this test guard's release event.</summary>
+    private string? _releaseName;
+
+    /// <summary>Initializes a new instance of the <see cref="RecoveryScenario"/> class.</summary>
+    public RecoveryScenario()
+    {
+        Journal = new(Path);
+        Operations = new()
+        {
+            ShellWindow = static () => 1,
+            Owner = static () => new(1, 1, 0),
+            IsTaskbar = _ => NativeMatch,
+            Capture = static handle => new(handle.ToInt64(), new(ExplorerProcess, 1, 0), false),
+            StartProcess = Start,
+            ProcessAlive = _ => Alive,
+            WaitForExit = (_, _) => PreviousExited,
+            WaitForReady = ready => Ready && ready.WaitOne(0),
+            HideHost = _ => Withdrawals++,
+            RestoreTaskbars = _ =>
+            {
+                Fallbacks++;
+                return true;
+            },
+        };
+        Platform = new(Journal, JournalPlatform, Operations);
+    }
+
+    /// <summary>Gets the explicitly owned test journal path.</summary>
+    public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"VeyloraRx.Scenario.{Guid.NewGuid():N}.journal");
+
+    /// <summary>Gets the real durable journal.</summary>
+    public RecoveryJournal Journal { get; }
+
+    /// <summary>Gets the fake OS lifetime and visibility adapter.</summary>
+    public FakeJournalPlatform JournalPlatform { get; } = new();
+
+    /// <summary>Gets the native boundary composition.</summary>
+    public RecoveryNativeOperations Operations { get; }
+
+    /// <summary>Gets the real host recovery orchestrator.</summary>
+    public WindowsRecoveryPlatform Platform { get; }
+
+    /// <summary>Gets or sets guard process survival.</summary>
+    public bool Alive { get; set; } = true;
+
+    /// <summary>Gets or sets native taskbar identity verification.</summary>
+    public bool NativeMatch { get; set; } = true;
+
+    /// <summary>Gets or sets readiness acknowledgement delivery.</summary>
+    public bool Ready { get; set; } = true;
+
+    /// <summary>Gets or sets whether a prior guard may be replaced.</summary>
+    public bool PreviousExited { get; set; } = true;
+
+    /// <summary>Gets or sets the bounded mapped snapshot count.</summary>
+    public int Count { get; set; } = 1;
+
+    /// <summary>Gets or sets whether native process creation fails.</summary>
+    public bool NullProcess { get; set; }
+
+    /// <summary>Gets host-withdrawal calls.</summary>
+    public int Withdrawals { get; private set; }
+
+    /// <summary>Gets fallback recovery attempts.</summary>
+    public int Fallbacks { get; private set; }
+
+    /// <summary>Disposes only owned process handles, named kernel handles and test files.</summary>
+    public void Dispose()
+    {
+        try
+        {
+            Platform.Dispose();
+        }
+        finally
+        {
+            File.Delete(Path);
+            File.Delete($"{Path}.pending");
+        }
+    }
+
+    /// <summary>Revokes the real named handshake event without touching the desktop.</summary>
+    internal void Revoke()
+    {
+        using var release = EventWaitHandle.OpenExisting(_releaseName!);
+        _ = release.Set();
+    }
+
+    /// <summary>Acts as a guard peer using actual named memory and event handles.</summary>
+    /// <param name="start">The real same-executable guard invocation.</param>
+    /// <returns>An owned handle to the live test process, or null for launch failure.</returns>
+    private Process? Start(ProcessStartInfo start)
+    {
+        var token = start.ArgumentList[start.ArgumentList.Count - 1];
+        _releaseName = $"Local\\VeyloraRx.Release.{token}";
+        using var snapshot = MemoryMappedFile.OpenExisting($"Local\\VeyloraRx.Snapshot.{token}");
+        using var view = new GuardSnapshot(snapshot, Operations.Owner());
+        var identities = new RecoveryWindowIdentity[Count];
+        for (var index = 0; index < Count; index++)
+        {
+            identities[index] = Operations.Capture(index + 1);
+        }
+
+        _ = view.Publish(identities);
+        using var ready = EventWaitHandle.OpenExisting($"Local\\VeyloraRx.Ready.{token}");
+        _ = ready.Set();
+        return NullProcess ? null : Process.GetCurrentProcess();
+    }
+}

@@ -1,0 +1,123 @@
+// Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
+// Chris Pulman and contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+
+using System.Text;
+using System.Text.Json;
+
+namespace VeyloraRx.Ipc.Tests;
+
+/// <summary>Checks the entire closed JSON schema and AOT-safe wire representation.</summary>
+public sealed class JsonTests
+{
+    /// <summary>Retains all request and reply fields including Unicode and revisions.</summary>
+    /// <returns>The verification task.</returns>
+    [Test]
+    public async Task RoundTripsEveryField()
+    {
+        const long Revision = long.MaxValue;
+        const string Identifier = "identifier";
+        var request = new IpcRequest(1, Identifier, "search", ["日本語", "quoted\"", null!], Revision);
+        var parsed = IpcJson.ParseRequest(IpcJson.SerializeRequest(request));
+        await Assert.That(parsed!.RequestId).IsEqualTo(request.RequestId);
+        await Assert.That(parsed.Command).IsEqualTo(request.Command);
+        await Assert.That(parsed.Version).IsEqualTo(request.Version);
+        await Assert.That(parsed.ExpectedRevision).IsEqualTo(Revision);
+        await Assert.That(parsed.Arguments.AsSpan().SequenceEqual(request.Arguments)).IsTrue();
+        var response = new IpcResponse(Identifier, "error", Revision, "safe display", new("stable", "safe explanation"));
+        var reply = IpcClient.ReadResponse(IpcJson.SerializeResponse(response), Identifier);
+        await Assert.That(reply).IsEqualTo(response);
+        await Assert.That(IpcProtocol.FormatResponse(response)).Contains("safe explanation");
+    }
+
+    /// <summary>Applies defaults for absent and explicitly nullable fields.</summary>
+    /// <param name="json">The input object.</param>
+    /// <returns>The verification task.</returns>
+    [Test]
+    [Arguments("{}")]
+    [Arguments("{\"arguments\":null,\"expectedRevision\":null,\"version\":null}")]
+    public async Task ReadsRequestDefaults(string json)
+    {
+        var request = IpcJson.ParseRequest(Encoding.UTF8.GetBytes(json));
+        await Assert.That(request!.Version).IsEqualTo(0);
+        await Assert.That(request.Arguments).IsNull();
+        await Assert.That(request.ExpectedRevision).IsNull();
+        await Assert.That(request.RequestId).IsNull();
+        await Assert.That(request.Command).IsNull();
+    }
+
+    /// <summary>Reads nullable response fields and optional error objects.</summary>
+    /// <param name="json">The response object.</param>
+    /// <returns>The verification task.</returns>
+    [Test]
+    [Arguments("{}")]
+    [Arguments("{\"error\":null,\"result\":null,\"revision\":null}")]
+    [Arguments("{\"error\":{}}")]
+    public async Task ReadsResponseDefaults(string json)
+    {
+        var response = IpcJson.ParseResponse(Encoding.UTF8.GetBytes(json));
+        await Assert.That(response!.RequestId).IsNull();
+        await Assert.That(response.Status).IsNull();
+        await Assert.That(response.Result).IsNull();
+        await Assert.That(response.Revision).IsEqualTo(0);
+    }
+
+    /// <summary>Preserves top-level null semantics and rejects absent replies.</summary>
+    /// <returns>The verification task.</returns>
+    [Test]
+    public async Task HandlesNullEnvelopes()
+    {
+        var bytes = "null"u8.ToArray();
+        await Assert.That(IpcJson.ParseRequest(bytes)).IsNull();
+        await Assert.That(IpcJson.ParseResponse(bytes)).IsNull();
+        await Assert.That(() => IpcClient.ReadResponse(bytes, "id")).Throws<InvalidDataException>();
+        await Assert.That(static () => new IpcServer(null!)).Throws<ArgumentNullException>();
+    }
+
+    /// <summary>Rejects malformed, ambiguous and incorrectly typed envelopes.</summary>
+    /// <param name="json">The invalid JSON.</param>
+    /// <returns>The verification task.</returns>
+    [Test]
+    [Arguments("{")]
+    [Arguments("[]")]
+    [Arguments("true")]
+    [Arguments("{\"unknown\":0}")]
+    [Arguments("{\"requestId\":\"a\",\"requestId\":\"b\"}")]
+    [Arguments("{\"requestId\":7}")]
+    public async Task RejectsInvalidCommonFields(string json)
+    {
+        var bytes = Encoding.UTF8.GetBytes(json);
+        await Assert.That(() => IpcJson.ParseRequest(bytes)).Throws<JsonException>();
+        await Assert.That(() => IpcJson.ParseResponse(bytes)).Throws<JsonException>();
+    }
+
+    /// <summary>Rejects request type mismatches and numeric overflow.</summary>
+    /// <param name="json">The invalid request.</param>
+    /// <returns>The verification task.</returns>
+    [Test]
+    [Arguments("{\"arguments\":7}")]
+    [Arguments("{\"arguments\":[7]}")]
+    [Arguments("{\"version\":2147483648}")]
+    [Arguments("{\"version\":9223372036854775808}")]
+    [Arguments("{\"version\":\"1\"}")]
+    [Arguments("{\"expectedRevision\":1.5}")]
+    public async Task RejectsInvalidRequests(string json)
+    {
+        var bytes = Encoding.UTF8.GetBytes(json);
+        await Assert.That(() => IpcJson.ParseRequest(bytes)).Throws<JsonException>();
+    }
+
+    /// <summary>Rejects response and error type mismatches.</summary>
+    /// <param name="json">The invalid reply.</param>
+    /// <returns>The verification task.</returns>
+    [Test]
+    [Arguments("{\"error\":1}")]
+    [Arguments("{\"error\":{\"extra\":0}}")]
+    [Arguments("{\"error\":{\"code\":\"a\",\"code\":\"b\"}}")]
+    [Arguments("{\"revision\":9223372036854775808}")]
+    public async Task RejectsInvalidReplies(string json)
+    {
+        var bytes = Encoding.UTF8.GetBytes(json);
+        await Assert.That(() => IpcJson.ParseResponse(bytes)).Throws<JsonException>();
+    }
+}

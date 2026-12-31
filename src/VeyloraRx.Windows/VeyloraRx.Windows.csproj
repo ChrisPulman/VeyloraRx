@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net11.0-windows</TargetFramework></PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="VeyloraRx" />
+    <InternalsVisibleTo Include="VeyloraRx.Windows.Tests" />
+    <InternalsVisibleTo Include="VeyloraRx.Tests" />
+  </ItemGroup>
+</Project>

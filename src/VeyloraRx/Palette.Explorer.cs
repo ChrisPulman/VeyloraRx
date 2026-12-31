@@ -1,0 +1,190 @@
+// Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
+// Chris Pulman and contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+
+using static VeyloraRx.PanelGrid;
+
+namespace VeyloraRx;
+
+/// <summary>Paints the independent file browser.</summary>
+internal sealed partial class Palette
+{
+    /// <summary>Draws the Explorer frame around its native child windows.</summary>
+    /// <param name="dc">Paint context.</param>
+    /// <param name="client">Window client bounds.</param>
+    /// <param name="layout">Current layout.</param>
+    /// <param name="label">Path or error status.</param>
+    /// <param name="count">Visible result count.</param>
+    internal void ExplorerFrame(nint dc, NativeRect client, ExplorerLayout layout, string label, int count)
+    {
+        const int FooterStart = 118;
+        var search = layout.Search;
+        var footer = layout.Results.Bottom;
+        var header = layout.Detail.Top;
+        Round(dc, client, Background, Line, 0);
+        Round(dc, Box(0, 0, client.Right, search.Bottom + Scale(Padding)), Surface, Surface, 0);
+        Round(dc, search, Surface, Line, Scale(Padding));
+        Text(dc, TileText.Search, search with { Left = search.Right - Scale(TileSize) }, Symbols, Muted, Center);
+        Round(dc, Box(0, header - 1, client.Right, header), Line, Line, 0);
+        Round(dc, Box(layout.RailEdge - 1, header, layout.RailEdge, footer), Line, Line, 0);
+        Round(dc, Box(0, footer, client.Right, client.Bottom), Surface, Line, 0);
+        if (layout.HasStatus)
+        {
+            Text(dc, "Status", layout.Status, Small, Foreground, Center);
+        }
+
+        var baseLine = Box(Scale(Inset), footer, client.Right - Scale(Inset), client.Bottom);
+        Text(dc, $"{count:N0} items", baseLine, Small, Foreground, SingleLine);
+        Text(dc, label, baseLine with { Left = Scale(FooterStart) }, Small, Muted, SingleLine | PathEllipsis);
+    }
+
+    /// <summary>Draws an accessible native command with its Fluent symbol.</summary>
+    /// <param name="item">Button state and bounds.</param>
+    /// <param name="cell">Current visual state.</param>
+    internal void ExplorerControl(in DrawRequest item, in ExplorerCell cell)
+    {
+        const uint Clicked = 0x11;
+        const uint Unavailable = 4;
+        var part = (FilePart)item.Id;
+        var rect = item.Bounds;
+        var focus = (item.State & Clicked) != 0;
+        var accent = cell.Active || focus;
+        var background = ExplorerSurface(part);
+        var dc = item.Context;
+        Round(dc, rect, background, background, 0);
+        if (accent || part == FilePart.Address)
+        {
+            Round(dc, rect, accent ? Tint : Surface, focus ? Accent : Line, Scale(Padding));
+        }
+
+        var color = accent ? Accent : Foreground;
+        if ((item.State & Unavailable) != 0)
+        {
+            color = Line;
+        }
+
+        ExplorerLabel(dc, rect, cell, color);
+    }
+
+    /// <summary>Draws aligned metadata for one visible file.</summary>
+    /// <param name="item">Native row.</param>
+    /// <param name="layout">Current column coordinates.</param>
+    /// <param name="row">Selected entry.</param>
+    /// <param name="columns">Cached display values.</param>
+    /// <param name="icon">Installed file type icon.</param>
+    internal void ExplorerRow(in DrawRequest item, ExplorerLayout layout, in Tile row, (string Date, string Kind, string Size) columns, Windows.ApplicationIcon? icon)
+    {
+        var dc = item.Context;
+        var rect = item.Bounds;
+        var selected = (item.State & 1) != 0;
+        Round(dc, rect, selected ? Tint : Background, selected ? Accent : Background, Scale(DotSize));
+        var image = rect with { Left = Scale(Padding), Right = Scale(Padding + InlineIcon) };
+        if (!DrawApplication(dc, icon, image, InlineIcon))
+        {
+            Text(dc, TileText.Icon(row), image, Symbols, Gold, Center);
+        }
+
+        void Column(FilePart part, string value, int inset, uint color)
+        {
+            var cell = layout[part].Bounds;
+            var left = cell.Left - layout.Results.Left + Scale(inset);
+            var right = Math.Min(rect.Right, cell.Right - layout.Results.Left) - Scale(Padding);
+            Text(dc, value, rect with { Left = left, Right = right }, Small, color, SingleLine);
+        }
+
+        var status = layout.Status;
+        DrawSync(dc, rect with { Left = status.Left - layout.Results.Left, Right = status.Right - layout.Results.Left }, row.Sync);
+        Column(FilePart.Name, row.Title, InlineIcon + Inset, Foreground);
+        Column(FilePart.Modified, columns.Date, Gutter, Muted);
+        Column(FilePart.Type, columns.Kind, Gutter, Muted);
+        Column(FilePart.Size, columns.Size, Gutter, Muted);
+    }
+
+    /// <summary>Shows a real icon and the metadata of the current file.</summary>
+    /// <param name="dc">Paint context.</param>
+    /// <param name="pane">Details bounds.</param>
+    /// <param name="selected">Current item.</param>
+    /// <param name="columns">Formatted metadata.</param>
+    /// <param name="icon">Application icon.</param>
+    internal void ExplorerDetail(nint dc, NativeRect pane, in Tile selected, (string Date, string Kind, string Size) columns, Windows.ApplicationIcon? icon)
+    {
+        const int Hero = 164;
+        const int Art = 72;
+        const int Step = 32;
+        Round(dc, pane, Background, Line, 0);
+        var section = pane with { Left = pane.Left + Scale(Inset), Right = pane.Right - Scale(Inset), Bottom = pane.Top + Scale(Hero) };
+        if (!DrawApplication(dc, icon, section, Art))
+        {
+            Text(dc, selected.Remote ? "\uE753" : TileText.Icon(selected), section, Feature, Gold, Center);
+        }
+
+        void LineText(string value, nint font, uint color)
+        {
+            section = section with { Top = section.Bottom, Bottom = section.Bottom + Scale(Step) };
+            Text(dc, value, section, font, color, SingleLine | PathEllipsis);
+        }
+
+        LineText(selected.Title ?? "Select an item", Strong, Foreground);
+        if (selected.Title is null)
+        {
+            return;
+        }
+
+        LineText(selected.Target, Small, Muted);
+        LineText("Details", Strong, Foreground);
+        LineText(columns.Kind, Font, Muted);
+        if (selected.Sync != SyncMark.None)
+        {
+            LineText(SyncState.Describe(selected.Sync).Label, Small, SyncColor(selected.Sync));
+        }
+
+        LineText(columns.Date, Small, Muted);
+        LineText(columns.Size, Small, Muted);
+    }
+
+    /// <summary>Paints the status icon separately from the application-provided icon.</summary>
+    /// <param name="dc">Destination context.</param>
+    /// <param name="bounds">Status column.</param>
+    /// <param name="mark">Provider state.</param>
+    internal void DrawSync(nint dc, NativeRect bounds, SyncMark mark)
+    {
+        if (mark != SyncMark.None)
+        {
+            Text(dc, SyncState.Describe(mark).Glyph, bounds, Symbols, SyncColor(mark), Center);
+        }
+    }
+
+    /// <summary>Returns the state colour for the selected theme.</summary>
+    /// <param name="mark">Provider state.</param>
+    /// <returns>Windows colour.</returns>
+    internal uint SyncColor(SyncMark mark) => mark switch
+    {
+        SyncMark.Failed => SyncError,
+        SyncMark.Paused or SyncMark.Warning => Gold,
+        SyncMark.Local or SyncMark.Pinned => SyncGreen,
+        _ => SyncBlue,
+    };
+
+    /// <summary>Matches the navigation strip and keeps the sidebar on the content background.</summary>
+    /// <param name="part">Native button identifier.</param>
+    /// <returns>Windows background colour.</returns>
+    private uint ExplorerSurface(FilePart part) => part is <= FilePart.Address or >= FilePart.NewTab and <= FilePart.Tab8 ? Surface : Background;
+
+    /// <summary>Draws a command name and glyph.</summary>
+    /// <param name="dc">Native drawing context.</param>
+    /// <param name="rect">Control rectangle.</param>
+    /// <param name="cell">Command.</param>
+    /// <param name="color">Icon color.</param>
+    private void ExplorerLabel(nint dc, NativeRect rect, in ExplorerCell cell, uint color)
+    {
+        var image = cell.IconOnly ? rect : rect with { Right = Scale(Corner + InlineIcon) };
+        Text(dc, cell.Icon, image, Symbols, cell.Icon == "\uE753" ? SyncBlue : color, Center);
+        if (cell.IconOnly)
+        {
+            return;
+        }
+
+        var left = cell.Icon.Length == 0 ? Gutter : TileSize;
+        Text(dc, cell.Title, rect with { Left = Scale(left), Right = rect.Right - Scale(Padding) }, Small, Foreground, SingleLine | PathEllipsis);
+    }
+}

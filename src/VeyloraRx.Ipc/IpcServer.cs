@@ -1,0 +1,280 @@
+// Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
+// Chris Pulman and contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+
+using System.Diagnostics;
+using System.IO.Pipes;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
+
+namespace VeyloraRx.Ipc;
+
+/// <summary>Hosts bounded current-user IPC. The callback must marshal UI work and observe cancellation.</summary>
+[DebuggerDisplay("Local logon IPC server")]
+public sealed partial class IpcServer
+{
+    /// <summary>Maximum simultaneous connections.</summary>
+    private const int ClientLimit = 8;
+
+    /// <summary>Pipe buffer size.</summary>
+    private const int BufferSize = 4_096;
+
+    /// <summary>Transport timeout.</summary>
+    private const int TransportTimeoutSeconds = 5;
+
+    /// <summary>Bounds callbacks even when a host does not honor cancellation promptly.</summary>
+    private static readonly SemaphoreSlim CallbackSlots = new(ClientLimit, ClientLimit);
+
+    /// <summary>Handles shutdown only after the client receives its response.</summary>
+    private readonly Action<IpcResponse>? _delivered;
+
+    /// <summary>Command callback.</summary>
+    private readonly Func<IpcRequest, CancellationToken, ValueTask<IpcResponse>> _handler;
+
+    /// <summary>Native client identity policy.</summary>
+    private readonly Func<SafePipeHandle, bool> _isClientInSession;
+
+    /// <summary>Initializes a new instance of the <see cref="IpcServer"/> class.</summary>
+    /// <param name="handler">The validated command handler.</param>
+    public IpcServer(Func<IpcRequest, CancellationToken, ValueTask<IpcResponse>> handler)
+        : this(handler, null)
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="IpcServer"/> class.</summary>
+    /// <param name="handler">The validated request handler.</param>
+    /// <param name="delivered">Optional callback after the client closes its end of the pipe.</param>
+    public IpcServer(Func<IpcRequest, CancellationToken, ValueTask<IpcResponse>> handler, Action<IpcResponse>? delivered)
+        : this(handler, delivered, IsClientInCurrentSession)
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="IpcServer"/> class.</summary>
+    /// <param name="handler">The request handler.</param>
+    /// <param name="delivered">The delivery observer.</param>
+    /// <param name="isClientInSession">The native identity policy.</param>
+    internal IpcServer(
+        Func<IpcRequest, CancellationToken, ValueTask<IpcResponse>> handler,
+        Action<IpcResponse>? delivered,
+        Func<SafePipeHandle, bool> isClientInSession)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        _handler = handler;
+        _delivered = delivered;
+        _isClientInSession = isClientInSession;
+    }
+
+    /// <summary>Gets a local, test-owned endpoint override; production uses the current logon endpoint.</summary>
+    internal string? IsolatedEndpoint { get; init; }
+
+    /// <summary>Runs eight bounded client lanes until cancellation. A second host fails closed.</summary>
+    /// <param name="cancellationToken">The cancellationToken.</param>
+    /// <returns>The operation result.</returns>
+    /// <exception cref="ArgumentNullException">The operation failed with ArgumentNullException.</exception>
+    /// <exception cref="InvalidOperationException">The operation failed with InvalidOperationException.</exception>
+    /// <exception cref="InvalidDataException">The operation failed with InvalidDataException.</exception>
+    public async Task RunAsync(CancellationToken cancellationToken)
+    {
+        var name = ResolveEndpoint(IsolatedEndpoint);
+        var security = new PipeSecurity();
+        security.SetAccessRuleProtection(true, false);
+        using var identity = WindowsIdentity.GetCurrent();
+        var user = Endpoint.RequireUser(identity.User);
+        security.AddAccessRule(new(new SecurityIdentifier(WellKnownSidType.NetworkSid, null), PipeAccessRights.FullControl, AccessControlType.Deny));
+        security.AddAccessRule(new(user, PipeAccessRights.FullControl, AccessControlType.Allow));
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var pipes = new NamedPipeServerStream[ClientLimit];
+        try
+        {
+            for (var i = 0; i < pipes.Length; i++)
+            {
+                pipes[i] = CreatePipe(name, security, i == 0);
+            }
+
+            var lanes = new Task[ClientLimit];
+            for (var i = 0; i < lanes.Length; i++)
+            {
+                lanes[i] = ServeAsync(pipes[i], lifetime.Token);
+            }
+
+            _ = await Task.WhenAny(lanes).ConfigureAwait(false);
+            await lifetime.CancelAsync().ConfigureAwait(false);
+            await Task.WhenAll(lanes).ConfigureAwait(false);
+        }
+        finally
+        {
+            DisposePipes(pipes);
+        }
+    }
+
+    /// <summary>Checks the expected Windows session against the actual connected client.</summary>
+    /// <param name="pipe">The connected pipe.</param>
+    /// <param name="expectedSession">The host session.</param>
+    /// <returns>Whether Windows identified a client in the expected session.</returns>
+    internal static bool IsClientInSession(SafePipeHandle pipe, int expectedSession) =>
+        GetNamedPipeClientSessionId(pipe, out var session) && session == expectedSession;
+
+    /// <summary>Resolves a local endpoint without opening any pipe.</summary>
+    /// <param name="isolatedEndpoint">The optional test-owned endpoint.</param>
+    /// <returns>The validated test endpoint or current logon endpoint.</returns>
+    internal static string ResolveEndpoint(string? isolatedEndpoint) =>
+        ValidateIsolatedEndpoint(isolatedEndpoint) ?? Endpoint.ForCurrentSession;
+
+    /// <summary>Rejects remote paths and names outside the isolated test namespace.</summary>
+    /// <param name="name">The optional isolated name.</param>
+    /// <returns>The validated name.</returns>
+    /// <exception cref="ArgumentException">The endpoint is not an isolated local pipe name.</exception>
+    internal static string? ValidateIsolatedEndpoint(string? name)
+    {
+        const int MaximumNameLength = 200;
+        if (name is not null && (!name.StartsWith("VeyloraRx.Tests.", StringComparison.Ordinal) || name.Length > MaximumNameLength || name.AsSpan().IndexOfAny("\\/:\0") >= 0))
+        {
+            throw new ArgumentException("An isolated local test endpoint is required.", nameof(name));
+        }
+
+        return name;
+    }
+
+    /// <summary>Processes one bounded request.</summary>
+    /// <param name="pipe">The pipe.</param>
+    /// <param name="cancellationToken">The cancellationToken.</param>
+    /// <returns>The operation result.</returns>
+    internal async Task ProcessRequestAsync(Stream pipe, CancellationToken cancellationToken)
+    {
+        var payload = await IpcProtocol.ReadFrameAsync(pipe, cancellationToken).ConfigureAwait(false);
+        var request = IpcJson.ParseRequest(payload);
+        var response = IsValid(request)
+            ? await DispatchAsync(request!, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false)
+            : new IpcResponse(request?.RequestId ?? string.Empty, "error", Error: new IpcError("invalid_request", "Unsupported or invalid request."));
+        await IpcProtocol.WriteFrameAsync(pipe, IpcJson.SerializeResponse(response), cancellationToken).ConfigureAwait(false);
+
+        // DisconnectNamedPipe discards unread bytes. Wait for the one-request client
+        // to close its end after reading the response, bounded by the original deadline.
+        if (await pipe.ReadAsync(payload.AsMemory(0, 1), cancellationToken).ConfigureAwait(false) == 0)
+        {
+            _delivered?.Invoke(response);
+        }
+    }
+
+    /// <summary>Creates a protected pipe instance.</summary>
+    /// <param name="name">The name.</param>
+    /// <param name="security">The security.</param>
+    /// <param name="first">The first.</param>
+    /// <returns>The operation result.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static NamedPipeServerStream CreatePipe(string name, PipeSecurity security, bool first) =>
+        NamedPipeServerStreamAcl.Create(
+            name,
+            PipeDirection.InOut,
+            ClientLimit,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | (first ? PipeOptions.FirstPipeInstance : PipeOptions.None),
+            BufferSize,
+            BufferSize,
+            security);
+
+    /// <summary>Closes pipe handles after all asynchronous operations have stopped.</summary>
+    /// <param name="pipes">The fully or partially created pipe set.</param>
+    private static void DisposePipes(NamedPipeServerStream[] pipes)
+    {
+        foreach (var pipe in pipes)
+        {
+            pipe?.Dispose();
+        }
+    }
+
+    /// <summary>Checks the client's Windows session.</summary>
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetNamedPipeClientSessionId(SafePipeHandle pipe, out int clientSessionId);
+
+    /// <summary>Checks the client against the current process session.</summary>
+    /// <param name="pipe">The connected pipe.</param>
+    /// <returns>Whether the client belongs to the current session.</returns>
+    private static bool IsClientInCurrentSession(SafePipeHandle pipe)
+    {
+        using var process = Process.GetCurrentProcess();
+        return IsClientInSession(pipe, process.SessionId);
+    }
+
+    /// <summary>Validates envelope limits before handing off commands.</summary>
+    /// <param name="request">The request.</param>
+    /// <returns>The operation result.</returns>
+    private static bool IsValid(IpcRequest? request)
+    {
+        const int MaximumRequestId = 128;
+        const int MaximumCommand = 64;
+        const int MaximumArguments = 128;
+        const int MaximumArgumentLength = 8_192;
+        if (request is null || request.Version != 1 || string.IsNullOrWhiteSpace(request.RequestId) || request.RequestId.Length > MaximumRequestId)
+        {
+            return false;
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Command) || request.Command.Length > MaximumCommand || request.Arguments is null || request.Arguments.Length > MaximumArguments)
+        {
+            return false;
+        }
+
+        return !Array.Exists(request.Arguments, static argument => argument is null || argument.Length > MaximumArgumentLength);
+    }
+
+    /// <summary>Services connections on one lane.</summary>
+    /// <param name="pipe">The pipe.</param>
+    /// <param name="cancellationToken">The cancellationToken.</param>
+    /// <returns>The operation result.</returns>
+    private async Task ServeAsync(NamedPipeServerStream pipe, CancellationToken cancellationToken)
+    {
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var accepted = false;
+            try
+            {
+                await pipe.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
+                accepted = true;
+                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                deadline.CancelAfter(TimeSpan.FromSeconds(TransportTimeoutSeconds));
+                if (!_isClientInSession(pipe.SafePipeHandle))
+                {
+                    continue;
+                }
+
+                await ProcessRequestAsync(pipe, deadline.Token).ConfigureAwait(false);
+            }
+            catch (Exception exception) when (exception is IOException or JsonException or OperationCanceledException)
+            {
+                // A malformed, disconnected or expired connection does not stop other clients.
+            }
+            finally
+            {
+                // Reading EOF marks the stream broken. Disconnect still has to reset it for reuse.
+                if (accepted)
+                {
+                    pipe.Disconnect();
+                }
+            }
+        }
+    }
+
+    /// <summary>Keeps a slot until the host callback actually completes.</summary>
+    /// <param name="request">Validated envelope.</param>
+    /// <param name="cancellationToken">Transport cancellation.</param>
+    /// <returns>The callback response.</returns>
+    private async Task<IpcResponse> DispatchAsync(IpcRequest request, CancellationToken cancellationToken)
+    {
+        await CallbackSlots.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            return await _handler(request, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _ = CallbackSlots.Release();
+        }
+    }
+}

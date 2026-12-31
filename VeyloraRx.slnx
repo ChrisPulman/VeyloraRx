@@ -1,0 +1,46 @@
+<Solution>
+  <Folder Name="/Config/">
+    <File Path=".editorconfig" />
+    <File Path=".gitignore" />
+    <File Path="DESIGN.md" />
+    <File Path="Directory.Build.props" />
+    <File Path="Directory.Packages.props" />
+    <File Path="LICENSE" />
+    <File Path="README.md" />
+  </Folder>
+  <Folder Name="/src/">
+    <Project Path="src/VeyloraRx.Calculation/VeyloraRx.Calculation.csproj" />
+    <Project Path="src/VeyloraRx.Clipboard/VeyloraRx.Clipboard.csproj" />
+    <Project Path="src/VeyloraRx.Controls/VeyloraRx.Controls.csproj" />
+    <Project Path="src/VeyloraRx.Core/VeyloraRx.Core.csproj" />
+    <Project Path="src/VeyloraRx.Events/VeyloraRx.Events.csproj" />
+    <Project Path="src/VeyloraRx.Ipc/VeyloraRx.Ipc.csproj" />
+    <Project Path="src/VeyloraRx.Layout/VeyloraRx.Layout.csproj" />
+    <Project Path="src/VeyloraRx.Metrics/VeyloraRx.Metrics.csproj" />
+    <Project Path="src/VeyloraRx.Plans/VeyloraRx.Plans.csproj" />
+    <Project Path="src/VeyloraRx.Recovery/VeyloraRx.Recovery.csproj" />
+    <Project Path="src/VeyloraRx.Search/VeyloraRx.Search.csproj" />
+    <Project Path="src/VeyloraRx.Settings/VeyloraRx.Settings.csproj" />
+    <Project Path="src/VeyloraRx.Shelf/VeyloraRx.Shelf.csproj" />
+    <Project Path="src/VeyloraRx.Windows/VeyloraRx.Windows.csproj" />
+    <Project Path="src/VeyloraRx/VeyloraRx.csproj" />
+    <Project Path="src/VeyloraRxCtl/VeyloraRxCtl.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/VeyloraRx.Calculation.Tests/VeyloraRx.Calculation.Tests.csproj" />
+    <Project Path="tests/VeyloraRx.Clipboard.Tests/VeyloraRx.Clipboard.Tests.csproj" />
+    <Project Path="tests/VeyloraRx.Controls.Tests/VeyloraRx.Controls.Tests.csproj" />
+    <Project Path="tests/VeyloraRx.Core.Tests/VeyloraRx.Core.Tests.csproj" />
+    <Project Path="tests/VeyloraRx.Events.Tests/VeyloraRx.Events.Tests.csproj" />
+    <Project Path="tests/VeyloraRx.Ipc.Tests/VeyloraRx.Ipc.Tests.csproj" />
+    <Project Path="tests/VeyloraRx.Layout.Tests/VeyloraRx.Layout.Tests.csproj" />
+    <Project Path="tests/VeyloraRx.Metrics.Tests/VeyloraRx.Metrics.Tests.csproj" />
+    <Project Path="tests/VeyloraRx.Plans.Tests/VeyloraRx.Plans.Tests.csproj" />
+    <Project Path="tests/VeyloraRx.Recovery.Tests/VeyloraRx.Recovery.Tests.csproj" />
+    <Project Path="tests/VeyloraRx.Search.Tests/VeyloraRx.Search.Tests.csproj" />
+    <Project Path="tests/VeyloraRx.Settings.Tests/VeyloraRx.Settings.Tests.csproj" />
+    <Project Path="tests/VeyloraRx.Shelf.Tests/VeyloraRx.Shelf.Tests.csproj" />
+    <Project Path="tests/VeyloraRx.Tests/VeyloraRx.Tests.csproj" />
+    <Project Path="tests/VeyloraRx.Windows.Tests/VeyloraRx.Windows.Tests.csproj" />
+  </Folder>
+</Solution>

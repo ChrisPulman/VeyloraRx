@@ -1,0 +1,17 @@
+# Local shell transport
+
+Host `new IpcServer(handler).RunAsync(shutdownToken)` on a worker. The handler has type `Func<IpcRequest, CancellationToken, ValueTask<IpcResponse>>`; marshal state reads and mutations to the UI lane, validate command-specific arguments and revisions, and return a safe textual result. Supported response statuses are `ok`, `handed_off`, `pending`, and `error`. Do not include notification bodies, clipboard content, passwords, or private feed addresses in results or errors. The transport never executes commands itself.
+
+`IpcClient.SendAsync(request, cancellationToken)` performs one exchange and never retries. Protocol version is 1. The endpoint combines the current user SID, token authentication identifier and Windows session ID. Explicit pipe ACLs allow the current user and deny network principals. The client also requires a current-user server and queries the connected server's Windows session before writing any request bytes. An unavailable or different server session fails closed with `UnauthorizedAccessException`. The server checks the client session. These checks establish local user and session boundaries; they do not authenticate a particular executable running as that user. First-instance protection rejects a duplicate host. No elevation or broker is involved.
+
+Frames use a four-byte little-endian length and explicit AOT-safe UTF-8 JSON, limited to 64 KiB. Unknown and duplicate object members are rejected. Eight client lanes and eight outstanding callbacks are allowed, with a five-second deadline per exchange. Handlers must honor cancellation and must not begin a delayed mutation after cancellation; a timeout cannot retract an action already handed off. Even an uncooperative handler retains its callback slot until completion, preventing unbounded callback accumulation. Unexpected handler failures stop the remaining lanes and propagate to the host promptly.
+
+The `files` topic opens the compact launcher panel. Its only accepted argument is `window`, which creates a fresh modeless Explorer window in the running shell. All windows share one drive catalog. The command accepts no paths.
+
+The `folder` topic accepts exactly one ID of up to 32 lowercase ASCII letters or hyphens. The host checks the [Explorer destinations](../../docs/Windows-access.md#explorer-destinations) before dispatch. Unknown IDs, paths and raw URIs cannot reach Explorer. Success returns `handed_off` and the ID. Windows owns display of the result. The `quit` and `stop` replies also use `handed_off` because shutdown follows delivery.
+
+The optional delivery callback is invoked only after the response has been written and the client closes its pipe end. Extra client bytes, a timeout or a failed write do not trigger that callback. This supports orderly shutdown after replying without treating a queued write as completed delivery.
+
+`VeyloraRxCtl help` and `version` work locally; `--json` emits one envelope. Recognized topics are forwarded to the host. Host composition supplies topic support, destructive-action confirmation, offline settings handling, launch handling, pagination and pending-operation IDs. Unsupported topics must return an explicit error. PATH and profile changes are never performed automatically.
+
+Exit codes: 0 for `ok`, `handed_off` or `pending`; 1 for operational failure; 2 for an unknown topic. The transport exposes low-level framing to its test assembly only.
