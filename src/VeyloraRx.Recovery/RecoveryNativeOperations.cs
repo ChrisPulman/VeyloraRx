@@ -15,6 +15,9 @@ public sealed class RecoveryNativeOperations
     /// <summary>Gets the current shell window without mutating it.</summary>
     public Func<nint> ShellWindow { get; init; } = NativeMethods.GetShellWindow;
 
+    /// <summary>Gets the read-only check for a visible primary taskbar owned by the current shell.</summary>
+    public Func<bool> PrimaryVisible { get; init; } = NativeMethods.HasVisiblePrimary;
+
     /// <summary>Gets the read-only same-session Explorer process test.</summary>
     public Func<bool> ExplorerRunning { get; init; } = WindowsRecoveryPlatform.ExplorerExistsInSession;
 
@@ -30,9 +33,6 @@ public sealed class RecoveryNativeOperations
     /// <summary>Gets the exact visible taskbar identity reader.</summary>
     public Func<nint, RecoveryWindowIdentity> Capture { get; init; } = WindowsRecoveryJournalPlatform.Capture;
 
-    /// <summary>Gets the allowlisted Explorer taskbar verifier.</summary>
-    public Func<nint, bool> IsTaskbar { get; init; } = NativeMethods.IsExplorerTaskbar;
-
     /// <summary>Gets the exact host-window withdrawal operation.</summary>
     public Action<nint> HideHost { get; init; } = static window => NativeMethods.HideOwnedWindow(window, Environment.ProcessId);
 
@@ -47,6 +47,11 @@ public sealed class RecoveryNativeOperations
 
     /// <summary>Gets the guard readiness acknowledgement wait.</summary>
     public Func<EventWaitHandle, bool> WaitForReady { get; init; } = static ready => ready.WaitOne(TimeSpan.FromSeconds(RecoveryConstants.ReadyTimeoutSeconds));
+
+    /// <summary>Checks for a usable Windows desktop without waiting or launching processes.</summary>
+    /// <returns>Whether both the shell and verified primary taskbar are available.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal bool PrimaryReady() => ShellWindow() != 0 && PrimaryVisible();
 
     /// <summary>Captures process lifetimes before takeover can mutate the discovered surfaces.</summary>
     /// <param name="handles">Originally visible Explorer taskbars.</param>
@@ -75,16 +80,46 @@ public sealed class RecoveryNativeOperations
     /// <param name="snapshot">Originally visible taskbars.</param>
     internal void RestoreSnapshot(IRecoveryJournalPlatform platform, RecoveryWindowIdentity[] snapshot)
     {
+        if (platform is ITaskbarReplay { Batch: not null })
+        {
+            try
+            {
+                var session = platform.SessionId;
+                foreach (var item in snapshot)
+                {
+                    if (item.Explorer.SessionId != session)
+                    {
+                        return;
+                    }
+                }
+
+                _ = RecoveryJournal.RestoreSurfaces(platform, snapshot, out _);
+            }
+            catch (System.ComponentModel.Win32Exception error)
+            {
+                Trace.TraceWarning("Snapshot restoration failed ({0})", error.NativeErrorCode);
+            }
+
+            return;
+        }
+
         var single = new nint[1];
         foreach (var window in snapshot)
         {
-            if (window.Explorer.SessionId != platform.SessionId || !platform.Matches(window))
+            try
             {
-                continue;
-            }
+                if (window.Explorer.SessionId != platform.SessionId || !platform.Matches(window))
+                {
+                    continue;
+                }
 
-            single[0] = (nint)window.Handle;
-            _ = RestoreTaskbars(single);
+                single[0] = (nint)window.Handle;
+                _ = RestoreTaskbars(single);
+            }
+            catch (System.ComponentModel.Win32Exception error)
+            {
+                Trace.TraceWarning("Taskbar restoration failed ({0})", error.NativeErrorCode);
+            }
         }
     }
 }

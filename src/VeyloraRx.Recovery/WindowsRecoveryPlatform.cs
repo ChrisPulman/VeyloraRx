@@ -27,6 +27,12 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
     /// <summary>Holds replaceable native process and window boundaries.</summary>
     private readonly RecoveryNativeOperations _operations;
 
+    /// <summary>Prevents a queued exit callback from using a retired handshake or a later guard.</summary>
+    private readonly Lock _guardLifetime = new();
+
+    /// <summary>Identifies the host window to withdraw if the guard cannot do so.</summary>
+    private nint _hostWindow;
+
     /// <summary>Tracks guard for this recovery session.</summary>
     private Process? _guard;
 
@@ -37,7 +43,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
     private GuardSnapshot? _snapshot;
 
     /// <summary>Tracks whether this instance owns a durable visibility transaction.</summary>
-    private bool _transactionPrepared;
+    private volatile bool _transactionPrepared;
 
     /// <summary>Initializes a new instance of the <see cref="WindowsRecoveryPlatform"/> class.</summary>
     public WindowsRecoveryPlatform()
@@ -69,7 +75,10 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
     }
 
     /// <inheritdoc/>
-    public bool IsGuardAlive => GuardProcessAlive && !_release!.WaitOne(0) && SnapshotMatchesExplorer();
+    public bool IsGuardAlive => HasGuardLease && SnapshotMatchesExplorer();
+
+    /// <inheritdoc/>
+    public bool HasGuardLease => GuardProcessAlive && !_release!.WaitOne(0);
 
     /// <summary>Gets whether the independently owned guard process is still running.</summary>
     private bool GuardProcessAlive => _guard is not null && _operations.ProcessAlive(_guard);
@@ -82,35 +91,8 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
     /// <summary>Applies Explorer availability policy through replaceable native boundaries.</summary>
     /// <param name="operations">The process and availability operations.</param>
     /// <returns>Whether Explorer became available within its bounded deadline.</returns>
-    public static bool EnsureExplorerAvailable(RecoveryNativeOperations operations)
-    {
-        if (operations.ShellWindow() != 0)
-        {
-            return true;
-        }
-
-        try
-        {
-            using var explorer = operations.StartProcess(new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe")) { UseShellExecute = false });
-
-            for (int attempt = 0; attempt < RecoveryConstants.PollMilliseconds; attempt++)
-            {
-                if (operations.ShellWindow() != 0)
-                {
-                    return true;
-                }
-
-                operations.Delay(RecoveryConstants.ExplorerPollMilliseconds);
-            }
-
-            return false;
-        }
-        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException or IOException)
-        {
-            Trace.TraceWarning("Explorer startup failed ({0})", error.HResult);
-            return false;
-        }
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool EnsureExplorerAvailable(RecoveryNativeOperations operations) => EnsureExplorerAvailable(operations, false);
 
     /// <inheritdoc/>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -119,18 +101,28 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
     /// <inheritdoc/>
     public bool ArmGuard(nint hostWindow, uint revealMessage)
     {
-        if (GuardProcessAlive && _release is not null && !_release.WaitOne(0))
+        if (HasGuardLease)
         {
             return IsGuardAlive;
         }
 
-        if (_transactionPrepared || !PreviousGuardStopped())
+        if (!PreviousGuardStopped())
         {
             return false;
         }
 
+        if (_transactionPrepared)
+        {
+            if (!_journal.ReplayWithFallback(_journalPlatform, _owner, _snapshot, _operations))
+            {
+                return false;
+            }
+
+            _transactionPrepared = false;
+        }
+
         CloseGuard();
-        if (!_journal.Recover(_journalPlatform))
+        if (_journal.RecoverShell(_journalPlatform, _operations) != ReplayResult.Complete)
         {
             return false;
         }
@@ -152,11 +144,25 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         }
 
         _snapshot = new(snapshot, _owner);
-        return _snapshot.Accept(_operations);
+        if (!_snapshot.Accept(_operations))
+        {
+            return false;
+        }
+
+        // Register before the first visibility intent. An exited process also signals
+        // the wait if it died between readiness and event registration.
+        _hostWindow = hostWindow;
+        _guard!.Exited += GuardExited;
+        _guard.EnableRaisingEvents = true;
+        return IsGuardAlive;
     }
 
     /// <inheritdoc/>
-    public bool TakeOver()
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool TakeOver() => TakeOver(null);
+
+    /// <inheritdoc/>
+    public bool TakeOver(WaitHandle? revealRequest)
     {
         if (!IsGuardAlive)
         {
@@ -171,15 +177,16 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
 
         _transactionPrepared = true;
 
+        Func<bool> canHide = () => HasGuardLease && revealRequest?.WaitOne(0) != true;
         foreach (var identity in identities)
         {
-            if (!GuardProcessAlive || _release!.WaitOne(0) || !_journal.Hide(_owner, identity, _journalPlatform))
+            if (!_journal.Hide(_owner, identity, _journalPlatform, canHide, _snapshot))
             {
                 return false;
             }
         }
 
-        return IsGuardAlive;
+        return IsGuardAlive && revealRequest?.WaitOne(0) != true;
     }
 
     /// <inheritdoc/>
@@ -190,33 +197,22 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         {
             if (_transactionPrepared)
             {
-                var outcome = _journal.Restore(_journalPlatform, _owner, _snapshot);
+                var outcome = _journal.Restore(_journalPlatform, _owner, _snapshot, native: _operations);
                 _transactionPrepared = outcome != ReplayResult.Complete;
                 if (outcome == ReplayResult.Pending)
                 {
-                    _operations.RestoreSnapshot(_journalPlatform, _snapshot!.Windows);
+                    _journal.RestoreFallback(_journalPlatform, _snapshot, _operations);
                 }
             }
         }
-        catch (InvalidDataException)
+        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
-            _operations.RestoreSnapshot(_journalPlatform, _snapshot!.Windows);
-            throw;
-        }
-        catch (IOException)
-        {
-            _operations.RestoreSnapshot(_journalPlatform, _snapshot!.Windows);
-            throw;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            _operations.RestoreSnapshot(_journalPlatform, _snapshot!.Windows);
+            _journal.RestoreFallback(_journalPlatform, _snapshot, _operations);
             throw;
         }
         finally
         {
-            _operations.HideHost(hostWindow);
-            _ = EnsureExplorer();
+            _ = WithdrawHost(hostWindow, false);
         }
     }
 
@@ -227,9 +223,14 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         var complete = false;
         try
         {
-            var acknowledged = _journal.RequestReveal(RecoveryConstants.GuardExitMilliseconds);
-            var restored = _journal.Recover(_journalPlatform);
-            complete = acknowledged && restored;
+            var acknowledged = _journal.RequestReveal(RecoveryConstants.RepairTimeoutMilliseconds);
+            var restored = _journal.RecoverShell(_journalPlatform, _operations);
+            if (restored == ReplayResult.AwaitingPrimary)
+            {
+                return false;
+            }
+
+            complete = acknowledged && restored == ReplayResult.Complete;
         }
         catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
         {
@@ -274,36 +275,251 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         return exists;
     }
 
+    /// <summary>Checks both Explorer and any primary taskbar the guard originally captured.</summary>
+    /// <param name="operations">The process and availability operations.</param>
+    /// <param name="requirePrimary">Whether recovery requires a visible primary taskbar.</param>
+    /// <returns>Whether the requested surfaces appeared within one shared deadline.</returns>
+    internal static bool EnsureExplorerAvailable(RecoveryNativeOperations operations, bool requirePrimary)
+    {
+        try
+        {
+            return WaitForShell(operations, requirePrimary);
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException or IOException)
+        {
+            Trace.TraceWarning("Explorer startup failed ({0})", error.HResult);
+            return false;
+        }
+    }
+
+    /// <summary>Revokes a lost guard without relying on the desktop timer or dispatch queue.</summary>
+    /// <param name="sender">The process object that owns this specific handshake.</param>
+    /// <param name="args">Process exit notification.</param>
+    internal void GuardExited(object? sender, EventArgs args)
+    {
+        lock (_guardLifetime)
+        {
+            if (_guard is null || !ReferenceEquals(sender, _guard))
+            {
+                return;
+            }
+
+            _ = _release!.Set();
+            if (!_transactionPrepared)
+            {
+                return;
+            }
+
+            RecoveryWindowIdentity[]? retired = null;
+            bool available;
+            try
+            {
+                _ = _journal.ReplayWithFallback(_journalPlatform, _owner, _snapshot, _operations, (_, windows) => retired = windows);
+            }
+            finally
+            {
+                available = WithdrawHost(_hostWindow, retired is not null);
+            }
+
+            if (available && retired is not null)
+            {
+                _ = _journal.CompleteGuardReplay(_journalPlatform, _operations, _owner, retired, _snapshot);
+            }
+
+            if (!_snapshot!.Pending)
+            {
+                return;
+            }
+        }
+
+        RetryGuardExit(sender);
+    }
+
+    /// <summary>Shares a single poll budget across shell and primary taskbar discovery.</summary>
+    /// <param name="operations">The native observation boundaries.</param>
+    /// <param name="requirePrimary">Whether a primary taskbar was originally visible.</param>
+    /// <returns>Whether the shell was ready by the final check.</returns>
+    private static bool WaitForShell(RecoveryNativeOperations operations, bool requirePrimary)
+    {
+        const int MaximumLaunches = 2;
+        var launches = 0;
+        const int MaximumRetryPolls = 16;
+        var remaining = RecoveryConstants.ExplorerPollCount;
+        var retryAt = remaining;
+        var retryPolls = 1;
+        var launchedAt = 0;
+        Process? explorer = null;
+        try
+        {
+            while (true)
+            {
+                var shell = operations.ShellWindow();
+                if (NeedsLaunch(ref shell))
+                {
+                    explorer?.Dispose();
+                    var attempt = StartExplorer(operations);
+                    explorer = attempt.Explorer;
+                    if (attempt.Retry)
+                    {
+                        // No process was created. Space retries within the original discovery deadline.
+                        retryAt = remaining - retryPolls;
+                        retryPolls = Math.Min(MaximumRetryPolls, retryPolls << 1);
+                    }
+                    else
+                    {
+                        launches++;
+                        launchedAt = remaining;
+                        retryAt = -1;
+                    }
+
+                    shell = operations.ShellWindow();
+                }
+
+                if (shell != 0)
+                {
+                    // A shell may disappear again before its primary taskbar becomes visible.
+                    retryAt = remaining;
+                    retryPolls = 1;
+                }
+
+                if (ShellReady(operations, shell != 0, requirePrimary))
+                {
+                    return true;
+                }
+
+                if (remaining == 0)
+                {
+                    return false;
+                }
+
+                remaining--;
+                operations.Delay(RecoveryConstants.ExplorerPollMilliseconds);
+            }
+        }
+        finally
+        {
+            explorer?.Dispose();
+        }
+
+        bool NeedsLaunch(ref nint shell) =>
+            shell == 0 && launches < MaximumLaunches
+            && (remaining <= retryAt || ExitedBeforeReady(operations, explorer, launchedAt - remaining, ref shell));
+    }
+
+    /// <summary>Distinguishes retryable failures before process creation from a successful launch.</summary>
+    /// <param name="operations">Explorer launch boundary.</param>
+    /// <returns>Process handle if available and whether Windows reported a retryable startup error.</returns>
+    private static (Process? Explorer, bool Retry) StartExplorer(RecoveryNativeOperations operations)
+    {
+        const int SharingViolation = 32;
+        const int LockViolation = 33;
+        const int Retry = 1237;
+        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+        try
+        {
+            return (operations.StartProcess(new(path) { UseShellExecute = false }), false);
+        }
+        catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode is SharingViolation or LockViolation or Retry)
+        {
+            Trace.TraceWarning("Transient Explorer launch failure ({0})", error.NativeErrorCode);
+            return (null, true);
+        }
+    }
+
+    /// <summary>Checks taskbar visibility only once the shell has a desktop window.</summary>
+    /// <param name="operations">Shell observation adapter.</param>
+    /// <param name="present">Whether a shell window exists.</param>
+    /// <param name="requirePrimary">Whether to verify the primary taskbar.</param>
+    /// <returns>Whether all requested surfaces are present.</returns>
+    private static bool ShellReady(RecoveryNativeOperations operations, bool present, bool requirePrimary) =>
+        present && (!requirePrimary || operations.PrimaryVisible());
+
+    /// <summary>Allows a normal shell handoff before retrying a confirmed early process exit.</summary>
+    /// <param name="operations">Native process and shell checks.</param>
+    /// <param name="explorer">First process started by this recovery attempt.</param>
+    /// <param name="polls">Completed waits since launch.</param>
+    /// <param name="shell">Updated shell window after observing process exit.</param>
+    /// <returns>Whether a second launch is warranted.</returns>
+    private static bool ExitedBeforeReady(RecoveryNativeOperations operations, Process? explorer, int polls, ref nint shell)
+    {
+        const int HandoffPolls = 10;
+        if (explorer is null || polls < HandoffPolls || !operations.WaitForExit(explorer, 0))
+        {
+            return false;
+        }
+
+        shell = operations.ShellWindow();
+        return shell == 0;
+    }
+
+    /// <summary>Retries only while the original handshake still owns unresolved visibility intent.</summary>
+    /// <param name="sender">Process object for the exited guard.</param>
+    private void RetryGuardExit(object? sender)
+    {
+        // CloseGuard must be able to release the old mapping while this worker sleeps.
+        for (var delay = RecoveryConstants.FirstReplayDelay; delay <= RecoveryConstants.LastReplayDelay; delay <<= 1)
+        {
+            _operations.Delay(delay);
+            lock (_guardLifetime)
+            {
+                if (!ReferenceEquals(sender, _guard) || !_snapshot!.Pending)
+                {
+                    return;
+                }
+
+                if (_journal.RetryReplay(_journalPlatform, _snapshot, _operations) is ReplayResult.Complete or ReplayResult.Denied)
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    /// <summary>Always checks for a missing Windows shell, including after failed host withdrawal.</summary>
+    /// <param name="window">Owned host handle.</param>
+    /// <param name="requirePrimary">Whether the worker must wait for the missing primary.</param>
+    /// <returns>Whether all requested surfaces became available.</returns>
+    private bool WithdrawHost(nint window, bool requirePrimary)
+    {
+        bool available;
+        try
+        {
+            _operations.HideHost(window);
+        }
+        finally
+        {
+            available = EnsureExplorerAvailable(_operations, requirePrimary);
+        }
+
+        return available;
+    }
+
     /// <summary>Releases the previous handshake, including any partially accepted snapshot.</summary>
     private void CloseGuard()
     {
-        _guard?.Dispose();
+        Process? guard;
+        lock (_guardLifetime)
+        {
+            guard = _guard;
+            _guard = null;
+        }
+
+        if (guard is not null)
+        {
+            guard.Exited -= GuardExited;
+            guard.Dispose();
+        }
+
         _release?.Dispose();
         _snapshot?.Dispose();
-        _guard = null;
         _release = null;
         _snapshot = null;
     }
 
     /// <summary>Detects Explorer restart or window-handle replacement before further ownership.</summary>
     /// <returns>Whether every captured handle still belongs to the current Explorer.</returns>
-    private bool SnapshotMatchesExplorer()
-    {
-        if (_snapshot is not { Windows.Length: > 0 })
-        {
-            return false;
-        }
-
-        foreach (var taskbar in _snapshot.Windows)
-        {
-            if (!_operations.IsTaskbar((nint)taskbar.Handle))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+    private bool SnapshotMatchesExplorer() =>
+        _snapshot is { Windows.Length: > 0 } && GuardSnapshot.MatchesAll(_snapshot.Windows, _journalPlatform);
 
     /// <summary>Bounds the previous independent guard's orderly shutdown.</summary>
     /// <returns>Whether a new guard may acquire the emergency hotkey.</returns>

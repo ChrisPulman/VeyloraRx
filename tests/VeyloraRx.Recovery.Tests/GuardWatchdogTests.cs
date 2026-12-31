@@ -12,7 +12,6 @@ public class GuardWatchdogTests
     public async Task EmergencyIsImmediate()
     {
         var watchdog = new GuardWatchdog();
-        await Assert.That(watchdog.ProbeDue).IsFalse();
         await Assert.That(watchdog.Observe(true, true)).IsTrue();
     }
 
@@ -21,26 +20,12 @@ public class GuardWatchdogTests
     [Test]
     public async Task SustainedStallAndRecoveryReset()
     {
-        const int TurnsPerProbe = 10;
-        const int FailureProbes = 3;
         var watchdog = new GuardWatchdog();
-        for (var probe = 0; probe < FailureProbes - 1; probe++)
-        {
-            for (var turn = 0; turn < TurnsPerProbe; turn++)
-            {
-                await Assert.That(watchdog.ProbeDue).IsEqualTo(turn == TurnsPerProbe - 1);
-                await Assert.That(watchdog.Observe(false, false)).IsFalse();
-            }
-        }
-
-        for (var turn = 0; turn < TurnsPerProbe; turn++)
-        {
-            await Assert.That(watchdog.Observe(true, false)).IsFalse();
-        }
-
-        for (var turn = 0; turn < TurnsPerProbe * FailureProbes; turn++)
-        {
-            await Assert.That(watchdog.Observe(false, false)).IsEqualTo(turn == (TurnsPerProbe * FailureProbes) - 1);
-        }
+        await Assert.That(watchdog.Observe(false, false)).IsFalse();
+        await Assert.That(watchdog.Observe(false, false)).IsFalse();
+        await Assert.That(watchdog.Observe(true, false)).IsFalse();
+        await Assert.That(watchdog.Observe(false, false)).IsFalse();
+        await Assert.That(watchdog.Observe(false, false)).IsFalse();
+        await Assert.That(watchdog.Observe(false, false)).IsTrue();
     }
 }

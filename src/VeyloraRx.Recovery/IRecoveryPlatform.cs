@@ -9,6 +9,9 @@ public interface IRecoveryPlatform
     /// <summary>Gets whether the guard process is still alive.</summary>
     bool IsGuardAlive { get; }
 
+    /// <summary>Gets whether the current guard still permits work between full Explorer checks.</summary>
+    bool HasGuardLease => IsGuardAlive;
+
     /// <summary>Checks Explorer without changing persistent settings.</summary>
     /// <returns>The operation result.</returns>
     bool EnsureExplorer();
@@ -22,6 +25,11 @@ public interface IRecoveryPlatform
     /// <summary>Hides only verified Explorer taskbars after recovery is ready.</summary>
     /// <returns>The operation result.</returns>
     bool TakeOver();
+
+    /// <summary>Allows multi-surface platforms to stop between visibility changes.</summary>
+    /// <param name="revealRequest">Caller-owned manual-reset request to restore Windows.</param>
+    /// <returns>Whether all surfaces were taken over.</returns>
+    bool TakeOver(WaitHandle? revealRequest) => TakeOver();
 
     /// <summary>Releases native surfaces and withdraws the host.</summary>
     /// <param name="hostWindow">The hostWindow.</param>

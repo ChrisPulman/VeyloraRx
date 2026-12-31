@@ -19,7 +19,7 @@ internal sealed class GuardSnapshot : IDisposable
     /// <summary>Two fixed integers, the recovery flag and the owner identity.</summary>
     private const int HeaderBytes = 32;
 
-    /// <summary>Byte offset of the intent flag, accessed under the journal mutex.</summary>
+    /// <summary>Intent flag updated under the journal mutex. Emergency fallback can sample it when the writer stalls.</summary>
     private const int Intent = 8;
 
     /// <summary>Byte offset of the verified host lifetime.</summary>
@@ -31,8 +31,17 @@ internal sealed class GuardSnapshot : IDisposable
     /// <summary>Offset of the primary or secondary role within a taskbar record.</summary>
     private const int Role = 24;
 
+    /// <summary>Aligned transaction number after the maximum taskbar list.</summary>
+    private const int GenerationOffset = RecoveryConstants.SnapshotBytes - sizeof(long);
+
     /// <summary>Kept open by both processes even if the other process exits.</summary>
     private readonly MemoryMappedViewAccessor _view;
+
+    /// <summary>Retains the per-journal counter even when the other peer exits.</summary>
+    private MemoryMappedFile? _counter;
+
+    /// <summary>Current session generation independent of this transaction's snapshot.</summary>
+    private MemoryMappedViewAccessor? _current;
 
     /// <summary>Initializes a new instance of the <see cref="GuardSnapshot"/> class.</summary>
     /// <param name="file">Session-local handshake mapping.</param>
@@ -49,6 +58,23 @@ internal sealed class GuardSnapshot : IDisposable
     /// <summary>Gets the local identity copy, independent of later mapping changes.</summary>
     internal RecoveryWindowIdentity[] Windows { get; private set; } = [];
 
+    /// <summary>Gets whether the original set contained a visible primary taskbar.</summary>
+    internal bool IncludesPrimary
+    {
+        get
+        {
+            foreach (var window in Windows)
+            {
+                if (!window.Secondary)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+    }
+
     /// <summary>Gets or sets a value indicating whether a prepared mutation can require recovery.</summary>
     internal bool Pending
     {
@@ -56,9 +82,46 @@ internal sealed class GuardSnapshot : IDisposable
         set => _view.Write(Intent, value ? 1 : 0);
     }
 
+    /// <summary>Gets or sets the generation assigned under the takeover gate.</summary>
+    internal long Generation
+    {
+        get => _view.ReadInt64(GenerationOffset);
+        set => _view.Write(GenerationOffset, value);
+    }
+
     /// <inheritdoc/>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public void Dispose() => _view.Dispose();
+    public void Dispose()
+    {
+        _current?.Dispose();
+        _counter?.Dispose();
+        _view.Dispose();
+    }
+
+    /// <summary>Validates each original Explorer lifetime and taskbar role without rediscovering surfaces.</summary>
+    /// <param name="windows">Local copy of the accepted taskbar identities.</param>
+    /// <param name="platform">Read-only window identity checks.</param>
+    /// <returns>Whether all captured surfaces still match.</returns>
+    internal static bool MatchesAll(ReadOnlySpan<RecoveryWindowIdentity> windows, IRecoveryJournalPlatform platform)
+    {
+        foreach (var window in windows)
+        {
+            if (!platform.Matches(window))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Opens the session counter once per peer before any taskbar mutation.</summary>
+    /// <param name="name">Journal-specific mapping name.</param>
+    /// <returns>View owned by this snapshot.</returns>
+    internal MemoryMappedViewAccessor Counter(string name)
+    {
+        _counter ??= MemoryMappedFile.CreateOrOpen(name, sizeof(long));
+        return _current ??= _counter.CreateViewAccessor(0, sizeof(long));
+    }
 
     /// <summary>Publishes the guard's original observations before readiness is signalled.</summary>
     /// <param name="windows">Captured visible taskbars.</param>

@@ -64,7 +64,7 @@ public class ExplorerAvailabilityTests
             Delay = _ => delays++,
         };
         await Assert.That(WindowsRecoveryPlatform.EnsureExplorerAvailable(operations)).IsEqualTo(appears);
-        await Assert.That(delays).IsEqualTo(appears ? 0 : RecoveryConstants.PollMilliseconds);
+        await Assert.That(delays).IsEqualTo(appears ? 0 : RecoveryConstants.ExplorerPollCount);
         await Assert.That(launches).IsEqualTo(1);
     }
 
@@ -82,15 +82,69 @@ public class ExplorerAvailabilityTests
         await Assert.That(operations.WaitForReady(ready)).IsTrue();
         await Assert.That(operations.Owner()).IsEqualTo(WindowsRecoveryJournalPlatform.CurrentOwner);
         _ = operations.ExplorerRunning();
-        var start = new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "cmd.exe")) { UseShellExecute = false, CreateNoWindow = true };
-        start.ArgumentList.Add("/d");
-        start.ArgumentList.Add("/c");
-        start.ArgumentList.Add("exit");
-        using var child = operations.StartProcess(start)!;
+        using var child = operations.StartProcess(RecoveryChild.Create())!;
+        await using var input = child.StandardInput;
+        await RecoveryChild.WaitUntilReady(child);
+        await Assert.That(operations.WaitForExit(child, 0)).IsFalse();
+        await input.WriteLineAsync("release");
         await Assert.That(operations.WaitForExit(child, DeadlineMilliseconds)).IsTrue();
         await Assert.That(operations.ProcessAlive(child)).IsFalse();
         using var unused = new WindowsRecoveryPlatform();
         await Assert.That(unused.IsGuardAlive).IsFalse();
         await Assert.That(WindowsRecoveryPlatform.EnsureExplorerAvailable()).IsTrue();
+    }
+
+    /// <summary>Verifies acknowledgement is withheld until the original primary role is visible.</summary>
+    /// <param name="secondaryOnly">Whether no primary was visible before takeover.</param>
+    /// <param name="appears">Whether a new primary becomes visible at the deadline.</param>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    [Arguments(false, true)]
+    [Arguments(false, false)]
+    [Arguments(true, false)]
+    public async Task GuardWaitsForCapturedPrimary(bool secondaryOnly, bool appears)
+    {
+        const int LastCheck = RecoveryConstants.ExplorerPollCount + 1;
+        using var scenario = new GuardScenario { SecondaryOnly = secondaryOnly };
+        using var completed = new EventWaitHandle(false, EventResetMode.ManualReset, scenario.Journal.CompletionName);
+        var queries = 0;
+        var premature = false;
+        scenario.PrimaryVisible = () =>
+        {
+            premature |= scenario.Journal.RequestReveal(0);
+            return Interlocked.Increment(ref queries) == LastCheck && appears;
+        };
+        var result = RecoveryGuard.Run(Environment.ProcessId, 1, 0x8001, scenario.Token, scenario.Operations);
+        await Assert.That(result).IsEqualTo(secondaryOnly || appears ? 0 : 1);
+        await Assert.That(queries).IsEqualTo(secondaryOnly ? 0 : LastCheck);
+        await Assert.That(premature).IsFalse();
+        await Assert.That(completed.WaitOne(0)).IsEqualTo(secondaryOnly || appears);
+        await Assert.That(scenario.Withdrawals).IsEqualTo(1);
+        await Assert.That(scenario.Unregistrations).IsEqualTo(1);
+    }
+
+    /// <summary>Checks bounded discovery across hidden, impostor and visible Explorer taskbars.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task PrimaryDiscoveryFiltersCandidates()
+    {
+        const int Valid = 3;
+        var queries = 0;
+        var found = NativeMethods.HasVisiblePrimary(
+            static (_, after, name, _) => name == "Shell_TrayWnd" ? after + 1 : 0,
+            static handle => handle == Valid,
+            static handle => handle != 1);
+        await Assert.That(found).IsTrue();
+        await Assert.That(NativeMethods.HasVisiblePrimary(static (_, _, _, _) => 0, static _ => true, static _ => true)).IsFalse();
+        var loop = NativeMethods.HasVisiblePrimary((_, _, _, _) => Interlocked.Increment(ref queries), static _ => false, static _ => true);
+        await Assert.That(loop).IsFalse();
+        await Assert.That(queries).IsEqualTo(RecoveryConstants.MaximumTaskbars);
+        var expected = false;
+        foreach (var handle in NativeMethods.FindTaskbars())
+        {
+            expected |= !NativeMethods.IsSecondaryTaskbar(handle);
+        }
+
+        await Assert.That(RecoveryNativeOperations.Default.PrimaryVisible()).IsEqualTo(expected);
     }
 }

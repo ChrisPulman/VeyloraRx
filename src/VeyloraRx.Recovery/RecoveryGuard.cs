@@ -46,9 +46,11 @@ public static class RecoveryGuard
             return RecoveryConstants.InvalidUsage;
         }
 
-        using var parent = operations.OpenProcess(RecoveryConstants.SynchronizeAccess, false, (uint)parentProcessId);
         var owner = operations.Owner(parentProcessId);
-        return parent.IsInvalid || owner is null || !operations.RegisterHotKey(0, 1, operations.HotKeyModifiers, operations.HotKeyVirtualKey)
+        const uint Access = RecoveryConstants.SynchronizeAccess | RecoveryConstants.QueryProcessAccess;
+        using var parent = operations.OpenProcess(Access, false, (uint)parentProcessId);
+        return parent.IsInvalid || owner is null || !operations.MatchesParent(parent, owner.Value)
+            || !operations.RegisterHotKey(0, 1, operations.HotKeyModifiers, operations.HotKeyVirtualKey)
             ? 1
             : RunArmed(parent, owner.Value, hostWindow, revealMessage, token, operations);
     }
@@ -66,6 +68,8 @@ public static class RecoveryGuard
         GuardSnapshot? snapshot = null;
         EventWaitHandle? release = null;
         EventWaitHandle? completed = null;
+        EventWaitHandle? request = null;
+
         var restored = false;
         try
         {
@@ -74,29 +78,23 @@ public static class RecoveryGuard
             using var ready = EventWaitHandle.OpenExisting($"Local\\VeyloraRx.Ready.{token}");
             using var mapping = MemoryMappedFile.OpenExisting($"Local\\VeyloraRx.Snapshot.{token}");
             snapshot = new(mapping, owner);
+            _ = snapshot.Counter(operations.Journal.CounterName);
             if (taskbars.Length > RecoveryConstants.MaximumTaskbars || !snapshot.Publish(operations.Native.CaptureSnapshot(taskbars)))
             {
                 return 1;
             }
 
             completed = new(false, EventResetMode.ManualReset, operations.Journal.CompletionName);
-            using var request = new EventWaitHandle(false, EventResetMode.ManualReset, operations.Journal.RequestName);
+            request = new(false, EventResetMode.ManualReset, operations.Journal.RequestName);
+            if (!operations.ValidateOwner(owner.ProcessId, hostWindow) || !operations.MatchesParent(parent, owner))
+            {
+                return 1;
+            }
+
             _ = ready.Set();
-            Observe(parent, release, hostWindow, revealMessage, operations, request);
+            _ = Observe(parent, release, (owner.ProcessId, hostWindow, revealMessage), operations, request, snapshot.Windows);
         }
-        catch (IOException)
-        {
-            return 1;
-        }
-        catch (UnauthorizedAccessException)
-        {
-            return 1;
-        }
-        catch (WaitHandleCannotBeOpenedException)
-        {
-            return 1;
-        }
-        catch (Win32Exception)
+        catch (Exception error) when (IsHandshakeFailure(error))
         {
             return 1;
         }
@@ -111,6 +109,7 @@ public static class RecoveryGuard
                 release?.Dispose();
                 using (snapshot)
                 using (completed)
+                using (request)
                 {
                     restored = RestoreGuardTransaction(owner, snapshot, hostWindow, operations);
                     if (restored)
@@ -132,35 +131,42 @@ public static class RecoveryGuard
     /// <returns>Whether all recovery postconditions passed.</returns>
     internal static bool RestoreGuardTransaction(RecoveryOwner owner, GuardSnapshot? snapshot, nint hostWindow, GuardOperations operations)
     {
-        var restored = false;
-        var taskbars = snapshot?.Windows ?? [];
+        var pending = snapshot is { Pending: true } ? snapshot : null;
+        RecoveryWindowIdentity[]? retired = null;
+        bool restored;
+        bool available;
         try
         {
-            var outcome = operations.Journal.Restore(operations.JournalPlatform, owner, snapshot);
-            if (outcome == ReplayResult.Pending)
-            {
-                operations.Native.Delay(RecoveryConstants.PollMilliseconds);
-                outcome = operations.Journal.Restore(operations.JournalPlatform, owner, snapshot);
-            }
-
-            if (outcome == ReplayResult.Pending)
-            {
-                operations.Native.RestoreSnapshot(operations.JournalPlatform, taskbars);
-            }
-
-            restored = outcome == ReplayResult.Complete;
-        }
-        catch (Exception error) when (error is InvalidDataException or IOException or UnauthorizedAccessException)
-        {
-            operations.Native.RestoreSnapshot(operations.JournalPlatform, taskbars);
+            restored = operations.Journal.ReplayWithFallback(operations.JournalPlatform, owner, snapshot, operations.Native, (_, windows) => retired = windows);
         }
         finally
         {
-            operations.HideHost(hostWindow, owner.ProcessId);
-            _ = operations.UnregisterHotKey(0, 1);
+            try
+            {
+                operations.HideHost(hostWindow, owner.ProcessId);
+            }
+            finally
+            {
+                try
+                {
+                    _ = operations.UnregisterHotKey(0, 1);
+                }
+                finally
+                {
+                    available = WindowsRecoveryPlatform.EnsureExplorerAvailable(operations.Native, retired is not null || snapshot?.IncludesPrimary == true);
+                }
+            }
         }
 
-        return WindowsRecoveryPlatform.EnsureExplorerAvailable(operations.Native) && restored;
+        if (available && (retired is null ? restored : operations.Journal.CompleteGuardReplay(operations.JournalPlatform, operations.Native, owner, retired, snapshot)))
+        {
+            return true;
+        }
+
+        // Release revokes permission to hide. It does not prove the host finished restoring.
+        return snapshot is { Pending: true }
+            ? operations.Journal.RetryWithoutHost(operations.JournalPlatform, snapshot, operations.Native)
+            : available && operations.Journal.PeerRetired(pending);
     }
 
     /// <summary>Monitors process loss, emergency input and sustained UI stalls independently.</summary>
@@ -169,30 +175,61 @@ public static class RecoveryGuard
     /// <param name="window">Original shell window.</param>
     /// <param name="message">Reveal notification.</param>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal static void Observe(SafeProcessHandle parent, EventWaitHandle release, nint window, uint message) => Observe(parent, release, window, message, new());
+    internal static void Observe(SafeProcessHandle parent, EventWaitHandle release, nint window, uint message)
+    {
+        using var request = new ManualResetEvent(false);
+        _ = Observe(parent, release, (Environment.ProcessId, window, message), new(), request);
+    }
 
     /// <summary>Observes parent loss and independently delivered emergency requests through native boundaries.</summary>
     /// <param name="parent">The exact parent process handle.</param>
     /// <param name="release">The revocation event.</param>
-    /// <param name="window">The host window.</param>
-    /// <param name="message">The reveal notification.</param>
+    /// <param name="host">The verified process, window and reveal notification.</param>
     /// <param name="operations">The private guard operations.</param>
-    /// <param name="request">Optional independent repair signal from a second process.</param>
-    internal static void Observe(SafeProcessHandle parent, EventWaitHandle release, nint window, uint message, GuardOperations operations, EventWaitHandle? request = null)
+    /// <param name="request">Independent repair signal from a second process.</param>
+    /// <param name="windows">Original identities retained by the independent guard.</param>
+    /// <returns>Whether recovery must tolerate an unavailable owner.</returns>
+    /// <exception cref="Win32Exception">The native wait failed or reported an invalid signal.</exception>
+    internal static bool Observe(
+        SafeProcessHandle parent,
+        EventWaitHandle release,
+        (int ProcessId, nint Window, uint Message) host,
+        GuardOperations operations,
+        EventWaitHandle request,
+        ReadOnlySpan<RecoveryWindowIdentity> windows = default)
     {
-        const uint Poll = 150;
         var watchdog = new GuardWatchdog();
-        while (operations.WaitForProcess(parent, Poll) == RecoveryConstants.WaitTimeout && !release.WaitOne(0))
+        var deadline = operations.Milliseconds() + RecoveryConstants.ProbeMilliseconds;
+        while (true)
         {
-            var emergency = operations.EmergencyRequested() || request?.WaitOne(0) == true;
-            var responsive = emergency || !watchdog.ProbeDue || operations.Responds(window);
-            if (!watchdog.Observe(responsive, emergency))
+            var remaining = (uint)Math.Max(0, deadline - operations.Milliseconds());
+            var signal = operations.WaitForSignal(parent, release, request, remaining);
+            if (signal < RecoveryConstants.GuardRequest)
+            {
+                return signal == 0;
+            }
+
+            ValidateSignal(signal);
+
+            var emergency = signal == RecoveryConstants.GuardRequest || operations.EmergencyRequested();
+            if (!emergency && operations.Milliseconds() < deadline)
             {
                 continue;
             }
 
-            _ = operations.PostMessage(window, message, 0, 0);
-            return;
+            if (!operations.ValidateOwner(host.ProcessId, host.Window))
+            {
+                return true;
+            }
+
+            var revoke = emergency || !GuardSnapshot.MatchesAll(windows, operations.JournalPlatform);
+            if (watchdog.Observe(revoke || operations.Responds(host.Window), revoke))
+            {
+                NotifyHost(host, operations);
+                return true;
+            }
+
+            deadline = operations.Milliseconds() + RecoveryConstants.ProbeMilliseconds;
         }
     }
 
@@ -200,7 +237,8 @@ public static class RecoveryGuard
     /// <returns>Whether Windows delivered the recovery hotkey.</returns>
     internal static bool EmergencyRequested()
     {
-        while (NativeMethods.PeekMessage(out NativeMethods.Message message, 0, 0, 0, 1))
+        const int Batch = 32;
+        for (var count = 0; count < Batch && NativeMethods.PeekMessage(out NativeMethods.Message message, 0, 0, 0, 1); count++)
         {
             if (message.Id == RecoveryConstants.HotKeyMessage)
             {
@@ -266,5 +304,34 @@ public static class RecoveryGuard
             && lookup((uint)processId, out uint session)
             && lookup((uint)Environment.ProcessId, out uint ownSession)
             && session == ownSession;
+    }
+
+    /// <summary>Classifies expected native and shared-object failures during guard setup and observation.</summary>
+    /// <param name="error">The failure reported by Windows.</param>
+    /// <returns>Whether the guard should report a failed handshake after restoring the desktop.</returns>
+    private static bool IsHandshakeFailure(Exception error) =>
+        error is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException or Win32Exception;
+
+    /// <summary>Checks for a recycled handle after the potentially blocking UI probe.</summary>
+    /// <param name="host">The original owner, window and reveal message.</param>
+    /// <param name="operations">Guard boundaries.</param>
+    private static void NotifyHost((int ProcessId, nint Window, uint Message) host, GuardOperations operations)
+    {
+        if (operations.ValidateOwner(host.ProcessId, host.Window))
+        {
+            // A queued message does not prove that the UI can process it.
+            _ = operations.PostMessage(host.Window, host.Message, 0, 0);
+        }
+    }
+
+    /// <summary>Rejects invalid wait results before interpreting any input.</summary>
+    /// <param name="signal">The native wait result.</param>
+    /// <exception cref="Win32Exception">The native wait failed or reported an invalid signal.</exception>
+    private static void ValidateSignal(uint signal)
+    {
+        if (signal > RecoveryConstants.GuardHandles && signal != RecoveryConstants.WaitTimeout)
+        {
+            throw new Win32Exception();
+        }
     }
 }

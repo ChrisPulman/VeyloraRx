@@ -32,6 +32,9 @@ public sealed class RecoverySession : IDisposable
     /// <summary>Gets whether VeyloraRx is active alongside Explorer.</summary>
     public bool IsActive { get; private set; }
 
+    /// <summary>Gets whether the current active guard permits the next operation in a layout batch.</summary>
+    public bool HasGuardLease => IsActive && _platform.HasGuardLease;
+
     /// <summary>Arms independent recovery before allowing the host to activate.</summary>
     /// <param name="window">The window.</param>
     /// <param name="revealMessage">The revealMessage.</param>
@@ -126,7 +129,7 @@ public sealed class RecoverySession : IDisposable
                 && _platform.EnsureExplorer()
                 && _platform.ArmGuard(_hostWindow, _revealMessage)
                 && revealRequest?.WaitOne(0) != true
-                && _platform.TakeOver();
+                && _platform.TakeOver(revealRequest);
         }
         finally
         {

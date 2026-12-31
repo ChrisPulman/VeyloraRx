@@ -10,31 +10,16 @@ public sealed class GuardWatchdog
     /// <summary>Bounds consecutive failed probes before yielding native control.</summary>
     private const int FailureLimit = 3;
 
-    /// <summary>Separates inexpensive process waits from bounded responsiveness probes.</summary>
-    private const int ProbeInterval = 10;
-
-    /// <summary>Counts process-watch turns since the last probe.</summary>
-    private int _ticks;
-
     /// <summary>Counts consecutive responsiveness failures.</summary>
     private int _failures;
 
-    /// <summary>Gets whether the next turn must perform a bounded responsiveness probe.</summary>
-    public bool ProbeDue => _ticks + 1 == ProbeInterval;
-
-    /// <summary>Advances one independent guard turn and returns a recovery decision.</summary>
-    /// <param name="responsive">The probe result when a probe was due.</param>
+    /// <summary>Accounts for one actual probe or an immediate emergency request.</summary>
+    /// <param name="responsive">Whether the host responded within the deadline.</param>
     /// <param name="emergencyRequested">Whether the guard received its emergency hotkey.</param>
     /// <returns>Whether native access must be restored now.</returns>
     public bool Observe(bool responsive, bool emergencyRequested)
     {
-        _ticks++;
-        if (_ticks == ProbeInterval)
-        {
-            _ticks = 0;
-            _failures = responsive ? 0 : _failures + 1;
-        }
-
+        _failures = responsive ? 0 : _failures + 1;
         return _failures >= FailureLimit || emergencyRequested;
     }
 }

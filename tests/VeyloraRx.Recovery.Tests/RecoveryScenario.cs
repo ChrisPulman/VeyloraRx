@@ -23,8 +23,9 @@ internal sealed class RecoveryScenario : IDisposable
         Operations = new()
         {
             ShellWindow = static () => 1,
+            PrimaryVisible = () => PrimaryVisible,
+            Delay = _ => OnDelay?.Invoke(),
             Owner = static () => new(1, 1, 0),
-            IsTaskbar = _ => NativeMatch,
             Capture = static handle => new(handle.ToInt64(), new(ExplorerProcess, 1, 0), false),
             StartProcess = Start,
             ProcessAlive = _ => Alive,
@@ -34,6 +35,7 @@ internal sealed class RecoveryScenario : IDisposable
             RestoreTaskbars = _ =>
             {
                 Fallbacks++;
+                OnFallback?.Invoke();
                 return true;
             },
         };
@@ -55,11 +57,17 @@ internal sealed class RecoveryScenario : IDisposable
     /// <summary>Gets the real host recovery orchestrator.</summary>
     public WindowsRecoveryPlatform Platform { get; }
 
+    /// <summary>Gets the process object associated with the most recent guard handshake.</summary>
+    public Process? Guard { get; private set; }
+
     /// <summary>Gets or sets guard process survival.</summary>
     public bool Alive { get; set; } = true;
 
-    /// <summary>Gets or sets native taskbar identity verification.</summary>
-    public bool NativeMatch { get; set; } = true;
+    /// <summary>Gets or sets a value indicating whether the verified Windows primary is visible.</summary>
+    public bool PrimaryVisible { get; set; } = true;
+
+    /// <summary>Gets or sets a deterministic simulated Explorer polling step.</summary>
+    public Action? OnDelay { get; set; }
 
     /// <summary>Gets or sets readiness acknowledgement delivery.</summary>
     public bool Ready { get; set; } = true;
@@ -76,8 +84,14 @@ internal sealed class RecoveryScenario : IDisposable
     /// <summary>Gets host-withdrawal calls.</summary>
     public int Withdrawals { get; private set; }
 
+    /// <summary>Gets or sets an injected failure during emergency visibility repair.</summary>
+    public Action? OnFallback { get; set; }
+
     /// <summary>Gets fallback recovery attempts.</summary>
     public int Fallbacks { get; private set; }
+
+    /// <summary>Gets the cumulative number of full Explorer identity checks.</summary>
+    public int IdentityChecks => JournalPlatform.IdentityChecks;
 
     /// <summary>Disposes only owned process handles, named kernel handles and test files.</summary>
     public void Dispose()
@@ -118,6 +132,7 @@ internal sealed class RecoveryScenario : IDisposable
         _ = view.Publish(identities);
         using var ready = EventWaitHandle.OpenExisting($"Local\\VeyloraRx.Ready.{token}");
         _ = ready.Set();
-        return NullProcess ? null : Process.GetCurrentProcess();
+        Guard = NullProcess ? null : Process.GetCurrentProcess();
+        return Guard;
     }
 }

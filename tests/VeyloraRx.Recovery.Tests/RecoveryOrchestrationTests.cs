@@ -18,6 +18,88 @@ public class RecoveryOrchestrationTests
     /// <summary>Allows revocation between two simulated taskbars.</summary>
     private const int TwoTaskbars = 2;
 
+    /// <summary>Rolls back when the guard lease ends inside the final visibility call.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task LeaseRevokedDuringFinalHide()
+    {
+        using var scenario = new RecoveryScenario();
+        using var session = new RecoverySession(scenario.Platform);
+        scenario.JournalPlatform.OnSet = visible =>
+        {
+            if (!visible)
+            {
+                scenario.Revoke();
+            }
+        };
+        await Assert.That(session.Begin(1, 0x8001)).IsFalse();
+        await Assert.That(session.IsActive).IsFalse();
+        await Assert.That(scenario.JournalPlatform.Calls).IsEqualTo("HRR");
+        await Assert.That(File.Exists(scenario.Path)).IsFalse();
+    }
+
+    /// <summary>Checks revocation after the completion marker and during final validation.</summary>
+    /// <param name="replacement">Whether the original Explorer identity has changed.</param>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task RevocationAtFinalValidation(bool replacement)
+    {
+        using var scenario = new RecoveryScenario();
+        using var request = new ManualResetEvent(false);
+        var adapter = scenario.JournalPlatform;
+        adapter.OnSet = visible =>
+        {
+            if (!visible)
+            {
+                adapter.OnMatch = () =>
+                {
+                    adapter.OnMatch = null;
+                    adapter.Match = !replacement;
+                    _ = request.Set();
+                };
+            }
+        };
+        await Assert.That(scenario.Platform.ArmGuard(1, 0x8001)).IsTrue();
+        await Assert.That(scenario.Platform.TakeOver(request)).IsFalse();
+        await Assert.That(request.WaitOne(0)).IsTrue();
+        const int FirstCompletionOffset = 49;
+        await Assert.That((await File.ReadAllBytesAsync(scenario.Path))[FirstCompletionOffset]).IsEqualTo((byte)1);
+        scenario.Platform.Reveal(1);
+        await Assert.That(adapter.Calls).IsEqualTo(replacement ? "H" : "HR");
+        await Assert.That(File.Exists(scenario.Path)).IsFalse();
+    }
+
+    /// <summary>Stops additional mutations and restores Windows when Reveal races a native hide.</summary>
+    /// <param name="count">Number of simulated taskbars.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(1)]
+    [Arguments(TwoTaskbars)]
+    public async Task RevealDuringHide(int count)
+    {
+        using var scenario = new RecoveryScenario { Count = count };
+        using var session = new RecoverySession(scenario.Platform);
+        using var request = new ManualResetEvent(false);
+        scenario.JournalPlatform.OnSet = visible =>
+        {
+            if (!visible)
+            {
+                _ = request.Set();
+            }
+        };
+        await Assert.That(session.Begin(1, 0x8001, request)).IsFalse();
+        await Assert.That(session.IsActive).IsFalse();
+        await Assert.That(request.WaitOne(0)).IsTrue();
+        await Assert.That(scenario.JournalPlatform.Calls.AsSpan().Count('H')).IsEqualTo(1);
+        await Assert.That(scenario.JournalPlatform.Calls.EndsWith('R')).IsTrue();
+        await Assert.That(File.Exists(scenario.Path)).IsFalse();
+        scenario.JournalPlatform.OnSet = null;
+        _ = request.Reset();
+        await Assert.That(session.Begin(1, 0x8001, request)).IsTrue();
+    }
+
     /// <summary>Cold start, repeated readiness, reveal and a fresh resume handshake preserve durable ownership.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
@@ -84,10 +166,10 @@ public class RecoveryOrchestrationTests
     {
         using var scenario = new RecoveryScenario();
         await Assert.That(scenario.Platform.ArmGuard(1, 0x8001)).IsTrue();
-        scenario.NativeMatch = false;
+        scenario.JournalPlatform.Match = false;
         await Assert.That(scenario.Platform.IsGuardAlive).IsFalse();
         await Assert.That(scenario.Platform.TakeOver()).IsFalse();
-        scenario.NativeMatch = true;
+        scenario.JournalPlatform.Match = true;
         await Assert.That(scenario.Journal.Prepare(new(1, 1, 0), [new(1, new(1, 1, 0), false)])).IsTrue();
         await Assert.That(scenario.Platform.TakeOver()).IsFalse();
     }
@@ -193,6 +275,35 @@ public class RecoveryOrchestrationTests
         await Assert.That(File.Exists(scenario.Path)).IsFalse();
     }
 
+    /// <summary>Rejects a changed role even when both role bytes are valid and the host still owns the journal.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task ChangedJournalStopsTakeoverAndRestoresOriginalSnapshot()
+    {
+        const int FirstRole = 48;
+        using var scenario = new RecoveryScenario { Count = TwoTaskbars };
+        await Assert.That(scenario.Platform.ArmGuard(1, 0x8001)).IsTrue();
+        var altered = false;
+        scenario.JournalPlatform.OnSet = _ =>
+        {
+            if (!altered)
+            {
+                var bytes = File.ReadAllBytes(scenario.Path);
+                bytes[FirstRole] = 1;
+                File.WriteAllBytes(scenario.Path, bytes);
+                altered = true;
+            }
+        };
+        await Assert.That(scenario.Platform.TakeOver()).IsFalse();
+        await Assert.That(scenario.JournalPlatform.Calls).IsEqualTo("H");
+        await Assert.That(() => scenario.Platform.Reveal(1)).Throws<InvalidDataException>();
+        await Assert.That(scenario.Fallbacks).IsEqualTo(TwoTaskbars);
+        await Assert.That(File.Exists(scenario.Path)).IsTrue();
+        File.Delete(scenario.Path);
+        scenario.Platform.Reveal(1);
+        await Assert.That(scenario.JournalPlatform.Calls).IsEqualTo("HRR");
+    }
+
     /// <summary>Storage I/O failure also restores the verified in-memory snapshot before surfacing the error.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
@@ -206,5 +317,30 @@ public class RecoveryOrchestrationTests
         await Assert.That(scenario.Fallbacks).IsEqualTo(1);
         scenario.JournalPlatform.OnSet = null;
         scenario.Platform.Reveal(1);
+    }
+
+    /// <summary>Yields ownership when a secondary handle is recycled while the guard is healthy.</summary>
+    /// <param name="unresolved">Whether the original Explorer process might still own the surface.</param>
+    /// <returns>The asynchronous checks.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ReplacementWithdrawsOwnership(bool unresolved)
+    {
+        const int SecondaryHandle = 2;
+        using var scenario = new RecoveryScenario { Count = TwoTaskbars };
+        using var session = new RecoverySession(scenario.Platform);
+        await Assert.That(session.Begin(1, 0x8001)).IsTrue();
+        scenario.JournalPlatform.ReplacedHandle = SecondaryHandle;
+        scenario.JournalPlatform.ExplorerAlive = unresolved;
+        await Assert.That(session.HasGuardLease).IsTrue();
+        await Assert.That(session.CheckHealth()).IsFalse();
+        await Assert.That(session.IsActive).IsFalse();
+        await Assert.That(scenario.Withdrawals).IsEqualTo(1);
+        await Assert.That(scenario.JournalPlatform.Calls).IsEqualTo("HHR");
+        await Assert.That(File.Exists(scenario.Path)).IsEqualTo(unresolved);
+        scenario.JournalPlatform.ExplorerAlive = false;
+        session.Restore();
+        await Assert.That(File.Exists(scenario.Path)).IsFalse();
     }
 }

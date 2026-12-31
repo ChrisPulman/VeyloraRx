@@ -5,7 +5,7 @@ namespace VeyloraRx.Recovery.Tests;
 
 /// <summary>Exercises durable intent and stale recovery using isolated files and simulated Windows.</summary>
 [System.Diagnostics.DebuggerDisplay("RecoveryJournalTests: {_path}")]
-public sealed class RecoveryJournalTests : IDisposable
+public sealed partial class RecoveryJournalTests : IDisposable
 {
     /// <summary>Identifies the OwnerCorruption test case.</summary>
     private const int OwnerCorruption = 2;
@@ -27,6 +27,9 @@ public sealed class RecoveryJournalTests : IDisposable
 
     /// <summary>Identifies the TrailingCorruption test case.</summary>
     private const int TrailingCorruption = 8;
+
+    /// <summary>Identifies an invalid primary or secondary role.</summary>
+    private const int RoleCorruption = 9;
 
     /// <summary>Defines the isolated journal test EntryCountOffset.</summary>
     private const int EntryCountOffset = 20;
@@ -76,6 +79,29 @@ public sealed class RecoveryJournalTests : IDisposable
         await Assert.That(journal.Hide(Owner, Window, platform)).IsFalse();
     }
 
+    /// <summary>Checks rollback before the caller resumes even if a delayed hide reports failure.</summary>
+    /// <param name="reported">Native hide result.</param>
+    /// <returns>The asynchronous test.</returns>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task RevokedHideCompensatesBeforeReturning(bool reported)
+    {
+        var journal = new RecoveryJournal(_path);
+        var lease = true;
+        var platform = new FakeJournalPlatform { Success = reported };
+        platform.OnSet = visible =>
+        {
+            lease = false;
+            platform.Success = visible || reported;
+        };
+        await Assert.That(journal.Prepare(Owner, [Window])).IsTrue();
+        await Assert.That(journal.Hide(Owner, Window, platform, () => lease)).IsFalse();
+        await Assert.That(platform.Calls).IsEqualTo("HR");
+        await Assert.That((await File.ReadAllBytesAsync(_path))[^1]).IsEqualTo((byte)0);
+        await Assert.That(journal.RestoreOwned(platform, Owner)).IsTrue();
+    }
+
     /// <summary>Only the recorded live owner may authorize immediate guard restoration.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
@@ -114,7 +140,9 @@ public sealed class RecoveryJournalTests : IDisposable
         platform.ExplorerAlive = true;
         await Assert.That(journal.Recover(platform)).IsFalse();
         platform.ExplorerAlive = false;
-        await Assert.That(journal.Recover(platform)).IsTrue();
+        await Assert.That(journal.Recover(platform)).IsFalse();
+        await Assert.That(journal.RestoreOwned(platform, Owner)).IsFalse();
+        await Assert.That(File.Exists(_path)).IsTrue();
         await Assert.That(platform.Calls).IsEqualTo(string.Empty);
     }
 
@@ -148,6 +176,7 @@ public sealed class RecoveryJournalTests : IDisposable
     [Arguments(6)]
     [Arguments(7)]
     [Arguments(8)]
+    [Arguments(RoleCorruption)]
     public async Task CorruptionFailsClosed(int kind)
     {
         var journal = new RecoveryJournal(_path);
@@ -167,6 +196,128 @@ public sealed class RecoveryJournalTests : IDisposable
     {
         File.Delete(_path);
         File.Delete($"{_path}.pending");
+    }
+
+    /// <summary>Skips a delayed emergency reveal after retirement or replacement of its transaction.</summary>
+    /// <param name="next">Journal state before fallback.</param>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    [Arguments("reused")]
+    [Arguments("retired")]
+    [Arguments("owner")]
+    [Arguments("windows")]
+    public async Task DelayedSnapshot(string next)
+    {
+        using var mapping = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(null, RecoveryConstants.SnapshotBytes);
+        using var snapshot = new GuardSnapshot(mapping, Owner);
+        var platform = new FakeJournalPlatform();
+        var journal = new RecoveryJournal(_path);
+        var calls = 0;
+        var native = new RecoveryNativeOperations { RestoreTaskbars = _ => Interlocked.Increment(ref calls) > 0 };
+        await Assert.That(snapshot.Publish([Window])).IsTrue();
+        await Assert.That(journal.Prepare(Owner, [Window], snapshot)).IsTrue();
+        await Assert.That(journal.Restore(platform, Owner, snapshot)).IsEqualTo(ReplayResult.Complete);
+        if (next == "reused")
+        {
+            using var replacement = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(null, RecoveryConstants.SnapshotBytes);
+            using var peer = new GuardSnapshot(replacement, Owner);
+            await Assert.That(peer.Publish([Window])).IsTrue();
+            await Assert.That(journal.Prepare(Owner, [Window], peer)).IsTrue();
+        }
+        else if (next != "retired")
+        {
+            var owner = next == "owner" ? Owner with { CreationTicks = Owner.CreationTicks + 1 } : Owner;
+            var window = next == "windows" ? Window with { Handle = Window.Handle + 1 } : Window;
+            await Assert.That(journal.Prepare(owner, [window])).IsTrue();
+        }
+
+        journal.RestoreFallback(platform, snapshot, native);
+        journal.RestoreFallback(platform, null, native);
+        using var idle = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(null, RecoveryConstants.SnapshotBytes);
+        using var unarmed = new GuardSnapshot(idle, Owner);
+        await Assert.That(unarmed.Publish([Window])).IsTrue();
+        journal.RestoreFallback(platform, unarmed, native);
+        await Assert.That(calls).IsEqualTo(0);
+        await Assert.That(File.Exists(_path)).IsEqualTo(next != "retired");
+    }
+
+    /// <summary>Unexpected replay errors propagate without consuming intent or switching to native fallback.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task UnexpectedReplayError()
+    {
+        using var mapping = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(null, RecoveryConstants.SnapshotBytes);
+        using var snapshot = new GuardSnapshot(mapping, Owner);
+        var journal = new RecoveryJournal(_path);
+        var platform = new FakeJournalPlatform { OnSet = static _ => throw new InvalidOperationException() };
+        var calls = 0;
+        var native = new RecoveryNativeOperations { RestoreTaskbars = _ => Interlocked.Increment(ref calls) > 0 };
+        await Assert.That(snapshot.Publish([Window])).IsTrue();
+        await Assert.That(journal.Prepare(Owner, [Window], snapshot)).IsTrue();
+        await Assert.That(() => journal.ReplayWithFallback(platform, Owner, snapshot, native)).Throws<InvalidOperationException>();
+        await Assert.That(calls).IsEqualTo(0);
+        await Assert.That(snapshot.Pending).IsTrue();
+        await Assert.That(File.Exists(_path)).IsTrue();
+    }
+
+    /// <summary>Retains independent emergency access while the journal file is exclusively open.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task BusyStorageFallback()
+    {
+        using var mapping = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(null, RecoveryConstants.SnapshotBytes);
+        using var snapshot = new GuardSnapshot(mapping, Owner);
+        var journal = new RecoveryJournal(_path);
+        await Assert.That(snapshot.Publish([Window])).IsTrue();
+        await Assert.That(journal.Prepare(Owner, [Window], snapshot)).IsTrue();
+        var calls = 0;
+        var native = new RecoveryNativeOperations { RestoreTaskbars = _ => Interlocked.Increment(ref calls) > 0 };
+        await using var busy = File.Open(_path, FileMode.Open, FileAccess.Read, FileShare.None);
+        journal.RestoreFallback(new FakeJournalPlatform(), snapshot, native);
+        await Assert.That(calls).IsEqualTo(1);
+        await Assert.That(snapshot.Pending).IsTrue();
+    }
+
+    /// <summary>A blocked writer cannot strand verified taskbars after a guard emergency.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task FallbackDuringStall()
+    {
+        using var mapping = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(null, RecoveryConstants.SnapshotBytes);
+        using var snapshot = new GuardSnapshot(mapping, Owner);
+        var journal = new RecoveryJournal(_path);
+        await Assert.That(snapshot.Publish([Window])).IsTrue();
+        await Assert.That(journal.Prepare(Owner, [Window], snapshot)).IsTrue();
+        using var mutex = new Mutex(false, MutexName(_path));
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var worker = new Thread(() =>
+        {
+            _ = mutex.WaitOne();
+            entered.Set();
+            release.Wait();
+            mutex.ReleaseMutex();
+        });
+        var calls = 0;
+        var native = new RecoveryNativeOperations { RestoreTaskbars = _ => Interlocked.Increment(ref calls) > 0 };
+        worker.Start();
+        entered.Wait();
+        try
+        {
+            journal.RestoreFallback(new FakeJournalPlatform(), snapshot, native);
+            using var idle = System.IO.MemoryMappedFiles.MemoryMappedFile.CreateNew(null, RecoveryConstants.SnapshotBytes);
+            using var retired = new GuardSnapshot(idle, Owner);
+            _ = retired.Publish([Window]);
+            journal.RestoreFallback(new FakeJournalPlatform(), retired, native);
+        }
+        finally
+        {
+            release.Set();
+            worker.Join();
+        }
+
+        await Assert.That(calls).IsEqualTo(1);
+        await Assert.That(File.Exists(_path)).IsTrue();
     }
 
     /// <summary>Accepts an abandoned writer mutex and recovers the durable transaction.</summary>
@@ -212,6 +363,45 @@ public sealed class RecoveryJournalTests : IDisposable
 
         await Assert.That(result).IsFalse();
         await Assert.That(File.Exists(_path)).IsFalse();
+    }
+
+    /// <summary>Another peer can take ownership during the retry delay without delaying startup again.</summary>
+    /// <returns>Journal and lock assertions.</returns>
+    [Test]
+    public async Task ColdRetryYieldsToWriter()
+    {
+        var journal = new RecoveryJournal(_path);
+        var platform = new FakeJournalPlatform { Success = false };
+        await Assert.That(journal.Prepare(Owner, [Window])).IsTrue();
+        using var mutex = new Mutex(false, MutexName(_path));
+        using var entered = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        var worker = new Thread(() =>
+        {
+            _ = mutex.WaitOne();
+            entered.Set();
+            const int HoldMilliseconds = 1_000;
+            _ = release.Wait(HoldMilliseconds);
+            mutex.ReleaseMutex();
+        });
+        var delay = 0;
+        void StartWriter(int milliseconds)
+        {
+            delay = milliseconds;
+            platform.Success = true;
+            worker.Start();
+            entered.Wait();
+        }
+
+        var native = new RecoveryNativeOperations { Delay = StartWriter };
+        var result = journal.RecoverShell(platform, native);
+        release.Set();
+        worker.Join();
+        await Assert.That(delay).IsEqualTo(RecoveryConstants.PollMilliseconds);
+        await Assert.That(result).IsEqualTo(ReplayResult.Pending);
+        await Assert.That(platform.Calls).IsEqualTo("R");
+        await Assert.That(File.Exists(_path)).IsTrue();
+        await Assert.That(journal.RecoverShell(platform, native)).IsEqualTo(ReplayResult.Complete);
     }
 
     /// <summary>Computes the isolated test journal's deterministic synchronization name.</summary>
@@ -270,6 +460,13 @@ public sealed class RecoveryJournalTests : IDisposable
             case SessionCorruption:
                 {
                     bytes[ExplorerSessionOffset] = 1;
+                    break;
+                }
+
+            case RoleCorruption:
+                {
+                    const int RoleFromEnd = 2;
+                    bytes[^RoleFromEnd] = byte.MaxValue;
                     break;
                 }
 
