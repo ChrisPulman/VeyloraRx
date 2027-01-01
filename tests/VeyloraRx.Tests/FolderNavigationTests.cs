@@ -70,7 +70,7 @@ public sealed partial class DesktopTests
         foreach (var part in new[]
         {
             FilePart.New, FilePart.NewText, FilePart.Zip, FilePart.OpenWith, FilePart.Cut, FilePart.Copy, FilePart.CopyPath, FilePart.Paste, FilePart.Rename, FilePart.Invert,
-            FilePart.View, FilePart.FolderTabs, FilePart.FolderWindow, FilePart.Actions, FilePart.Properties, FilePart.Windows, FilePart.Details,
+            FilePart.View, FilePart.Checks, FilePart.FolderTabs, FilePart.FolderWindow, FilePart.Actions, FilePart.Properties, FilePart.Windows, FilePart.Details,
         })
         {
             var bounds = layout[part].Bounds;

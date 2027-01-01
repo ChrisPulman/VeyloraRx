@@ -286,9 +286,10 @@ internal sealed class ExplorerLayout
         const int TabWidth = 94;
         const int OpenWidth = 110;
         const int TextWidth = 136;
+        const int CheckWidth = 148;
         const int FullToolbar = ViewWidth + TextWidth + PropertiesWidth + NewWidth + NewWidth + CutWidth + CopyWidth + CopyWidth + RenameWidth + ViewWidth + ViewWidth
-            + TabWidth + OpenWidth + WindowWidth + HandoffWidth + PropertiesWidth + DetailsWidth + (Gap * 3);
-        const int CompactToolbar = FullToolbar - CutWidth - CopyWidth - CopyWidth - RenameWidth - ViewWidth - PropertiesWidth + (Step * 6);
+            + TabWidth + OpenWidth + WindowWidth + HandoffWidth + PropertiesWidth + DetailsWidth + CheckWidth + (Gap * 3);
+        const int CompactToolbar = FullToolbar - CutWidth - CopyWidth - CopyWidth - RenameWidth - ViewWidth - PropertiesWidth - CheckWidth + (Step * 7);
         var compact = _width < Px(FullToolbar);
         var dense = _width < Px(CompactToolbar);
         const int Commands = FilePart.Properties - FilePart.New + 1;
@@ -296,7 +297,7 @@ internal sealed class ExplorerLayout
         var symbolWidth = Math.Clamp((_width - x - x) / Commands, 0, Px(Step));
         void Tool(FilePart key, string name, string icon, int width)
         {
-            var symbol = dense || (compact && key is >= FilePart.Cut and <= FilePart.Invert);
+            var symbol = dense || (compact && key is >= FilePart.Cut and <= FilePart.Invert or FilePart.Checks);
             var end = x + (symbol ? symbolWidth : Px(width));
             _cells[key - FilePart.Back] = new(name, icon, Box(x, Px(Top), end, Px(Bottom)), false, symbol);
             x = end;
@@ -313,6 +314,7 @@ internal sealed class ExplorerLayout
         Tool(FilePart.Rename, "Rename", "\uE8AC", RenameWidth);
         Tool(FilePart.Invert, "Invert", "\uE8AB", ViewWidth);
         Tool(FilePart.View, "View", "\uE8FD", ViewWidth);
+        Tool(FilePart.Checks, "Item check boxes", "\uE73A", CheckWidth);
         Tool(FilePart.FolderTabs, "Tabs", "\uE710", TabWidth);
         Tool(FilePart.FolderWindow, "Window", "\uE78B", OpenWidth);
         Tool(FilePart.Actions, "Duplicate", "\uE8A7", WindowWidth);

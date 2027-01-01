@@ -12,6 +12,12 @@ internal sealed partial class Palette
     /// <summary>Width of the larger content icon.</summary>
     private const int ContentIcon = 44;
 
+    /// <summary>Width reserved for an optional selection checkbox.</summary>
+    private const int CheckWidth = 24;
+
+    /// <summary>Gets the exclusive checkbox hit boundary in device pixels.</summary>
+    internal int CheckEdge => Scale(CheckWidth);
+
     /// <summary>Returns the right edge of the row's icon gutter.</summary>
     /// <param name="content">Whether the view shows larger icons.</param>
     /// <returns>Exclusive boundary in client pixels.</returns>
@@ -84,20 +90,28 @@ internal sealed partial class Palette
     /// <param name="columns">Cached display values.</param>
     /// <param name="icon">Installed file type icon.</param>
     /// <param name="content">Include a second line for the path and a larger icon.</param>
+    /// <param name="checks">Show an item checkbox for the native selection state.</param>
     internal void ExplorerRow(
         in DrawRequest item,
         ExplorerLayout layout,
         in Tile row,
         (string Date, string Kind, string Size) columns,
         Windows.ApplicationIcon? icon,
-        bool content)
+        bool content,
+        bool checks = false)
     {
         var dc = item.Context;
         var rect = item.Bounds;
         var selected = (item.State & 1) != 0;
         Round(dc, rect, selected ? Tint : Background, selected ? Accent : Background, Scale(DotSize));
+        var checkWidth = checks ? CheckEdge : 0;
+        if (checks)
+        {
+            ExplorerCheck(dc, rect, selected);
+        }
+
         var size = content ? ContentIcon : InlineIcon;
-        var image = rect with { Left = Scale(Padding), Right = IconEdge(content) };
+        var image = rect with { Left = Scale(Padding) + checkWidth, Right = IconEdge(content) + checkWidth };
         if (!DrawApplication(dc, icon, image, size))
         {
             Text(dc, TileText.Icon(row), image, Symbols, Gold, Center);
@@ -106,7 +120,7 @@ internal sealed partial class Palette
         if (content)
         {
             var middle = rect.Top + ((rect.Bottom - rect.Top) >> 1);
-            var path = rect with { Left = Scale(size + Inset), Top = middle, Right = rect.Right - Scale(Padding), Bottom = rect.Bottom - Scale(DotSize) };
+            var path = rect with { Left = Scale(size + Inset) + checkWidth, Top = middle, Right = rect.Right - Scale(Padding), Bottom = rect.Bottom - Scale(DotSize) };
             Text(dc, row.Target, path, Small, Muted, SingleLine | PathEllipsis);
             rect = rect with { Top = rect.Top + Scale(DotSize), Bottom = middle };
         }
@@ -114,17 +128,17 @@ internal sealed partial class Palette
         void Column(FilePart part, string value, int inset, uint color, nint font)
         {
             var cell = layout[part].Bounds;
-            var left = cell.Left - layout.Results.Left + Scale(inset);
+            var left = cell.Left - layout.Results.Left + inset;
             var right = Math.Min(rect.Right, cell.Right - layout.Results.Left) - Scale(Padding);
             Text(dc, value, rect with { Left = left, Right = right }, font, color, SingleLine);
         }
 
         var status = layout.Status;
         DrawSync(dc, rect with { Left = status.Left - layout.Results.Left, Right = status.Right - layout.Results.Left }, row.Sync);
-        Column(FilePart.Name, row.Title, size + Inset, Foreground, content ? Strong : Small);
-        Column(FilePart.Modified, columns.Date, Gutter, Muted, Small);
-        Column(FilePart.Type, columns.Kind, Gutter, Muted, Small);
-        Column(FilePart.Size, columns.Size, Gutter, Muted, Small);
+        Column(FilePart.Name, row.Title, Scale(size + Inset) + checkWidth, Foreground, content ? Strong : Small);
+        Column(FilePart.Modified, columns.Date, Scale(Gutter), Muted, Small);
+        Column(FilePart.Type, columns.Kind, Scale(Gutter), Muted, Small);
+        Column(FilePart.Size, columns.Size, Scale(Gutter), Muted, Small);
     }
 
     /// <summary>Shows a real icon and the metadata of the current file.</summary>
@@ -213,5 +227,22 @@ internal sealed partial class Palette
 
         var left = cell.Icon.Length == 0 ? Gutter : TileSize;
         Text(dc, cell.Title, rect with { Left = Scale(left), Right = rect.Right - Scale(Padding) }, Small, Foreground, SingleLine | PathEllipsis);
+    }
+
+    /// <summary>Paints the selection state inside the same gutter used for hit testing.</summary>
+    /// <param name="dc">Paint context.</param>
+    /// <param name="row">Native row bounds.</param>
+    /// <param name="selected">Whether Windows currently selects the row.</param>
+    private void ExplorerCheck(nint dc, NativeRect row, bool selected)
+    {
+        var size = Scale(Inset);
+        var left = Scale(DotSize);
+        var top = row.Top + ((row.Bottom - row.Top - size) / Half);
+        var box = Box(left, top, left + size, top + size);
+        Round(dc, box, selected ? Accent : Surface, selected ? Accent : Muted, Scale(DotSize));
+        if (selected)
+        {
+            Text(dc, "\uE73E", box, Symbols, Background, Center);
+        }
     }
 }

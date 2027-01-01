@@ -23,7 +23,7 @@ internal sealed partial class Desktop
                     var index = (int)item.Index;
                     var row = _view.Row(index, true);
                     var content = _rows.Height == ContentHeight;
-                    _colors.ExplorerRow(item, _layout, row, _view.Columns(index), Icon(row, content ? PreviewPixels : SmallPixels), content);
+                    _colors.ExplorerRow(item, _layout, row, _view.Columns(index), Icon(row, content ? PreviewPixels : SmallPixels), content, _checks);
                 }
 
                 return;
@@ -42,6 +42,11 @@ internal sealed partial class Desktop
             }
 
             var cell = item.Id == Exposure ? new ExplorerCell("Hidden files", "\uE7B3", default, _hidden, true) : _layout[(FilePart)item.Id];
+            if (item.Id == (uint)FilePart.Checks)
+            {
+                cell = cell with { Active = _checks };
+            }
+
             _colors.ExplorerControl(item, cell);
         }
 
