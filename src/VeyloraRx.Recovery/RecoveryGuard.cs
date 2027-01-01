@@ -320,13 +320,23 @@ public static class RecoveryGuard
     private static bool IsHandshakeFailure(Exception error) =>
         error is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException or Win32Exception;
 
-    /// <summary>Rechecks urgent signals after the owner and taskbar lookups, before the synchronous UI probe.</summary>
+    /// <summary>Checks urgent signals before each taskbar lookup and the synchronous UI probe.</summary>
     /// <param name="windows">Captured taskbar identities.</param>
     /// <param name="operations">Native guard operations.</param>
     /// <param name="request">Independent repair event.</param>
     /// <returns>Whether to skip probing and restore immediately.</returns>
-    private static bool RecoveryPending(ReadOnlySpan<RecoveryWindowIdentity> windows, GuardOperations operations, EventWaitHandle request) =>
-        !GuardSnapshot.MatchesAll(windows, operations.JournalPlatform) || request.WaitOne(0) || operations.EmergencyRequested();
+    private static bool RecoveryPending(ReadOnlySpan<RecoveryWindowIdentity> windows, GuardOperations operations, EventWaitHandle request)
+    {
+        foreach (var window in windows)
+        {
+            if (request.WaitOne(0) || operations.EmergencyRequested() || !operations.JournalPlatform.Matches(window))
+            {
+                return true;
+            }
+        }
+
+        return request.WaitOne(0) || operations.EmergencyRequested();
+    }
 
     /// <summary>Checks for a recycled handle after the potentially blocking UI probe.</summary>
     /// <param name="host">The original owner, window and reveal message.</param>
