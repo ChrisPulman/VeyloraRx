@@ -89,6 +89,24 @@ public static class SystemControls
         new("apps-folder", "All applications", "shell:AppsFolder"),
         new("windows-tools", "Windows Tools", "shell:Common Administrative Tools"),
 
+        // Registered Control Panel names. Only these fixed targets can reach control.exe.
+        new("panel-folder-options", "File Explorer Options", "panel:Microsoft.FolderOptions"),
+        new("panel-indexing-options", "Indexing Options", "panel:Microsoft.IndexingOptions"),
+        new("panel-credential-manager", "Credential Manager", "panel:Microsoft.CredentialManager"),
+        new("panel-file-history", "File History", "panel:Microsoft.FileHistory"),
+        new("panel-power-options", "Power Options", "panel:Microsoft.PowerOptions"),
+        new("panel-programs-features", "Programs and Features", "panel:Microsoft.ProgramsAndFeatures"),
+        new("panel-network-sharing", "Network and Sharing Center", "panel:Microsoft.NetworkAndSharingCenter"),
+        new("panel-internet-options", "Internet Options", "panel:Microsoft.InternetOptions"),
+        new("panel-date-time", "Date and Time", "panel:Microsoft.DateAndTime"),
+        new("panel-region", "Region", "panel:Microsoft.RegionAndLanguage"),
+        new("panel-keyboard", "Keyboard Properties", "panel:Microsoft.Keyboard"),
+        new("panel-mouse", "Mouse Properties", "panel:Microsoft.Mouse"),
+        new("panel-color-management", "Color Management", "panel:Microsoft.ColorManagement"),
+        new("panel-autoplay", "AutoPlay", "panel:Microsoft.AutoPlay"),
+        new("panel-bitlocker", "BitLocker Drive Encryption", "panel:Microsoft.BitLockerDriveEncryption"),
+        new("panel-ease-of-access", "Ease of Access Center", "panel:Microsoft.EaseOfAccessCenter"),
+
         // Fixed local administration consoles; never accept executable paths or arguments from search text.
         new("device-manager", "Device Manager", "native:devmgmt.msc"),
         new("services", "Services", "native:services.msc"),

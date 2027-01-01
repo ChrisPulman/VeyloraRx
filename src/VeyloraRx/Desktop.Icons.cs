@@ -42,7 +42,7 @@ internal sealed partial class Desktop
             "screenshot" => $"{PackageCatalog.Prefix}Microsoft.ScreenSketch_8wekyb3d8bbwe!App",
             "gamebar" => $"{PackageCatalog.Prefix}Microsoft.XboxGamingOverlay_8wekyb3d8bbwe!App",
             "security" => $"{PackageCatalog.Prefix}Microsoft.SecHealthUI_8wekyb3d8bbwe!SecHealthUI",
-            _ => WindowsShortcuts.Folders.ContainsKey(row.Target) ? row.Target : WindowsShortcuts.Tools.GetValueOrDefault(row.Target),
+            _ => WindowsShortcuts.ShellIcons.ContainsKey(row.Target) ? row.Target : WindowsShortcuts.Tools.GetValueOrDefault(row.Target),
         },
         _ => null,
     };

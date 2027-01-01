@@ -21,7 +21,7 @@ public sealed class CommandTopicTests
             await Assert.That(CommandTopics.TryParse(name, out var topic)).IsTrue();
             await Assert.That(topic).IsEqualTo(known[index]);
             index++;
-            await Assert.That(CommandTopics.Validate(topic, [])).IsEqualTo(topic is not (CommandTopic.Notify or CommandTopic.Folder));
+            await Assert.That(CommandTopics.Validate(topic, [])).IsEqualTo(topic is not (CommandTopic.Notify or CommandTopic.Folder or CommandTopic.Panel));
         }
 
         await Assert.That(CommandTopics.TryParse(null, out var missing)).IsFalse();
@@ -98,19 +98,21 @@ public sealed class CommandTopicTests
         await Assert.That(CommandTopics.Validate(CommandTopic.Search, ["a\nb"])).IsFalse();
     }
 
-    /// <summary>Checks that folder requests cannot contain paths, switches or URI text.</summary>
+    /// <summary>Checks that destination requests cannot contain paths, switches or URI text.</summary>
+    /// <param name="topic">Destination type.</param>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
-    public async Task AcceptsOnlyOneFolderIdentifier()
+    [Arguments(CommandTopic.Folder)]
+    [Arguments(CommandTopic.Panel)]
+    public async Task AcceptsOnlyOneDestinationIdentifier(CommandTopic topic)
     {
         const int Oversized = 33;
-        const CommandTopic Folder = CommandTopic.Folder;
-        await Assert.That(CommandTopics.Validate(Folder, ["this-pc"])).IsTrue();
-        await Assert.That(CommandTopics.Validate(Folder, ["documents", "downloads"])).IsFalse();
-        await Assert.That(CommandTopics.Validate(Folder, [null!])).IsFalse();
-        await Assert.That(CommandTopics.Validate(Folder, [string.Empty])).IsFalse();
-        await Assert.That(CommandTopics.Validate(Folder, [new string('a', Oversized)])).IsFalse();
-        await Assert.That(CommandTopics.Validate(Folder, ["shell:Desktop"])).IsFalse();
-        await Assert.That(CommandTopics.Validate(Folder, [@"C:\"])).IsFalse();
+        await Assert.That(CommandTopics.Validate(topic, ["this-pc"])).IsTrue();
+        await Assert.That(CommandTopics.Validate(topic, ["documents", "downloads"])).IsFalse();
+        await Assert.That(CommandTopics.Validate(topic, [null!])).IsFalse();
+        await Assert.That(CommandTopics.Validate(topic, [string.Empty])).IsFalse();
+        await Assert.That(CommandTopics.Validate(topic, [new string('a', Oversized)])).IsFalse();
+        await Assert.That(CommandTopics.Validate(topic, ["shell:Desktop"])).IsFalse();
+        await Assert.That(CommandTopics.Validate(topic, [@"C:\"])).IsFalse();
     }
 }

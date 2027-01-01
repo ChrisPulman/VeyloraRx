@@ -12,8 +12,8 @@ public static class CommandTopics
     /// <summary>Maximum joined command text length.</summary>
     private const int MaximumInputLength = 1024;
 
-    /// <summary>Limits folder IDs to lower-case letters and hyphens.</summary>
-    private static readonly System.Buffers.SearchValues<char> FolderCharacters = System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyz-");
+    /// <summary>Limits destination IDs to lower-case letters and hyphens.</summary>
+    private static readonly System.Buffers.SearchValues<char> DestinationCharacters = System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyz-");
 
     /// <summary>Builds ordinal typed lookup once for both processes.</summary>
     private static readonly FrozenDictionary<string, CommandTopic> TopicsByName;
@@ -59,6 +59,7 @@ public static class CommandTopics
             ["performance"] = CommandTopic.Performance,
             ["plans"] = CommandTopic.Plans,
             ["pins"] = CommandTopic.Pins,
+            ["panel"] = CommandTopic.Panel,
         };
         Topics = string.Join(' ', commands.Keys);
         TopicsByName = commands.ToFrozenDictionary(StringComparer.Ordinal);
@@ -83,12 +84,17 @@ public static class CommandTopics
     /// <returns>Whether arguments fit the command contract.</returns>
     public static bool Validate(CommandTopic topic, ReadOnlySpan<string> arguments)
     {
-        if (topic is <= CommandTopic.Unknown or > CommandTopic.Pins)
+        if (topic is <= CommandTopic.Unknown or > CommandTopic.Panel)
         {
             return false;
         }
 
-        return arguments.IsEmpty ? topic is not (CommandTopic.Notify or CommandTopic.Folder) : ValidateArguments(topic, arguments);
+        if (topic is CommandTopic.Folder or CommandTopic.Panel)
+        {
+            return IsDestinationIdentifier(arguments);
+        }
+
+        return arguments.IsEmpty ? topic != CommandTopic.Notify : ValidateArguments(topic, arguments);
     }
 
     /// <summary>Checks arguments for a known topic with a nonempty argument list.</summary>
@@ -98,20 +104,19 @@ public static class CommandTopics
     private static bool ValidateArguments(CommandTopic topic, ReadOnlySpan<string> arguments) => topic switch
     {
         CommandTopic.Files => arguments is ["window"],
-        CommandTopic.Folder => IsFolderIdentifier(arguments),
         CommandTopic.Theme or CommandTopic.Layout or CommandTopic.Displays => IsPreference(arguments),
         CommandTopic.Search or CommandTopic.Run or CommandTopic.Access or CommandTopic.Timer or CommandTopic.Todo or CommandTopic.Event or CommandTopic.Notify => IsText(arguments),
         _ => false,
     };
 
-    /// <summary>Checks the identifier syntax before the host checks the registered folder catalogue.</summary>
+    /// <summary>Checks the identifier syntax before the host checks the registered destination catalogue.</summary>
     /// <param name="arguments">The original arguments.</param>
     /// <returns>Whether one short lower-case identifier was supplied.</returns>
-    private static bool IsFolderIdentifier(ReadOnlySpan<string> arguments)
+    private static bool IsDestinationIdentifier(ReadOnlySpan<string> arguments)
     {
         const int MaximumLength = 32;
         return arguments is [{ Length: > 0 and <= MaximumLength } id]
-            && !id.AsSpan().ContainsAnyExcept(FolderCharacters);
+            && !id.AsSpan().ContainsAnyExcept(DestinationCharacters);
     }
 
     /// <summary>Checks one bounded preference without interpreting its value.</summary>

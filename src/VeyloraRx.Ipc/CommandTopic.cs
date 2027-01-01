@@ -85,4 +85,7 @@ public enum CommandTopic
 
     /// <summary>Opens pinned applications.</summary>
     Pins = 36,
+
+    /// <summary>Opens a registered Windows Control Panel item.</summary>
+    Panel = 37,
 }

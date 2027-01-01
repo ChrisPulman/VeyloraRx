@@ -19,6 +19,12 @@ public sealed class WindowsControlLauncher : IControlLauncher
     /// <summary>The shell error result ceiling.</summary>
     private const int ShellErrorMaximum = 32;
 
+    /// <summary>Canonical Control Panel targets in the fixed catalogue.</summary>
+    private const string PanelPrefix = "panel:";
+
+    /// <summary>Windows host for named Control Panel pages.</summary>
+    private static readonly string PanelHost = Path.Combine(Environment.SystemDirectory, "control.exe");
+
     /// <summary>Fixed local tools and their optional MMC console arguments.</summary>
     private static readonly Dictionary<string, (string Executable, string? Console)> NativeTools = new(StringComparer.Ordinal)
     {
@@ -163,7 +169,12 @@ public sealed class WindowsControlLauncher : IControlLauncher
 
         var destination = control.Target;
         string? arguments = null;
-        if (NativeTools.TryGetValue(control.Target, out var tool))
+        if (destination.StartsWith(PanelPrefix, StringComparison.Ordinal))
+        {
+            arguments = string.Concat("/name ", destination.AsSpan(PanelPrefix.Length));
+            destination = PanelHost;
+        }
+        else if (NativeTools.TryGetValue(control.Target, out var tool))
         {
             destination = Path.Combine(Environment.SystemDirectory, tool.Executable);
             if (tool.Console is not null)

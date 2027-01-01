@@ -26,9 +26,34 @@ Select **Windows shortcuts and settings** in the launcher or open it with `Veylo
 | `privacy-voiceactivation`, `privacy-broadfilesystemaccess` | Voice activation or file system privacy |
 | `windowsupdate-history`, `windowsupdate-options` | Update history or advanced update options |
 
-The catalogue includes 289 actions. VeyloraRx uses application icons where available and [Segoe Fluent Icons](https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font) for the remaining commands. The [accessibility results](Accessibility.png) show the distinct symbols for this group.
+The catalogue includes 305 actions. VeyloraRx uses application icons where available and [Segoe Fluent Icons](https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font) for the remaining commands. The [accessibility results](Accessibility.png) show the distinct symbols for this group.
 
 Windows resolves the [documented Settings destinations](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings) according to operating system version, policy and device capabilities. Shortcuts beginning with the Windows key release VeyloraRx takeover first. Start and tray behaviour remains subject to the OS and its policies. Volume and media keys leave takeover unchanged. A held modifier prevents a synthetic chord. **Show Windows controls** remains the fallback for direct interaction, including tray overflow and original notification actions. These routes still require the matrix checks below.
+
+## Control Panel items
+
+In **Windows shortcuts and settings**, search for `panel:` to see the 16 registered items. Choose an item or use `VeyloraRxCtl panel <id>`. For example, `VeyloraRxCtl panel indexing-options` opens Windows Indexing Options. This manages Windows Search. VeyloraRx keeps its own [drive index](Files.md).
+
+| ID | Windows destination |
+| --- | --- |
+| `folder-options` | File Explorer Options |
+| `indexing-options` | Indexing Options |
+| `credential-manager` | Credential Manager |
+| `file-history` | File History |
+| `power-options` | Power Options |
+| `programs-features` | Programs and Features |
+| `network-sharing` | Network and Sharing Center |
+| `internet-options` | Internet Options |
+| `date-time` | Date and Time |
+| `region` | Region |
+| `keyboard` | Keyboard Properties |
+| `mouse` | Mouse Properties |
+| `color-management` | Color Management |
+| `autoplay` | AutoPlay |
+| `bitlocker` | BitLocker Drive Encryption |
+| `ease-of-access` | Ease of Access Center |
+
+VeyloraRx launches the system copy of [control.exe with a registered name](https://learn.microsoft.com/en-us/windows/win32/shell/executing-control-panel-items). The client accepts only a single short ID. Windows decides whether the destination is available, redirected or restricted by policy. A `handed_off` response confirms that Windows accepted the request. It does not confirm that the panel appeared.
 
 ## Default output controls
 

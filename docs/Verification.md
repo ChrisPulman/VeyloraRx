@@ -1,5 +1,11 @@
 # Windows x64 preview verification
 
+## Control Panel access
+
+Release run `e1a81aac35054004b391eb066ed7aac2` resolved ReactiveDB 0.1.0-alpha.2. All 1,715 TUnit tests across 16 suites passed with zero skips. The verifier measured 100% line and branch coverage across 305 production files without exclusions. Both Windows x64 Native AOT publishes contained zero DLLs.
+
+On Windows build 10.0.26300.10253 the 16 [Control Panel items](Windows-access.md#control-panel-items) matched their local CLSID registrations and canonical application names. The published client advertised the new topic. It returned `invalid_usage` and exit code 2 for a missing ID, an extra argument, a canonical name, a switch and a path. Isolated tests verified executable and argument selection, command rejection, icon routing and both file menus using injected handoffs. Opening each destination on supported editions and observing any redirects remains a live qualification task.
+
 ## Recovery, drive cancellation and Explorer commands
 
 Release run `82197aa5dee94e8b8a1ec2f3df003822` resolved ReactiveDB 0.1.0-alpha.2. All 1,705 TUnit tests across 16 suites passed with zero skips. The verifier measured 100% line and branch coverage across 305 production files without exclusions. Both Windows x64 Native AOT publishes contained zero DLLs.
