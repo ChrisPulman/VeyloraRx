@@ -50,13 +50,21 @@ internal sealed partial class Desktop
         /// <returns>Destination folder for this drop.</returns>
         private string DropDestination(long point)
         {
+            _ = MapWindowPoints(Window, _list, ref point, 1);
+            return _view.DropDirectory(RowAtPoint(point));
+        }
+
+        /// <summary>Maps a client point to a potentially scrolled virtual row.</summary>
+        /// <param name="point">List client coordinates.</param>
+        /// <returns>Row index before checking the current view count.</returns>
+        private int RowAtPoint(long point)
+        {
             const uint GetTopIndex = 0x18E;
             const uint GetItemHeight = 0x1A1;
-            _ = MapWindowPoints(Window, _list, ref point, 1);
             _ = GetClientRect(_list, out var client);
             var first = (int)SendMessage(_list, GetTopIndex, 0, 0);
             var height = (int)SendMessage(_list, GetItemHeight, 0, 0);
-            return _view.DropDirectory(DropIndex(point, client, first, height));
+            return DropIndex(point, client, first, height);
         }
 
         /// <summary>Consumes the native payload exactly once, even when navigation or another operation intervenes.</summary>

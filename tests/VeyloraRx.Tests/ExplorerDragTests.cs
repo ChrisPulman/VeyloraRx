@@ -1,0 +1,124 @@
+// Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
+// Chris Pulman and contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+
+using static VeyloraRx.NativeMethods;
+
+namespace VeyloraRx.Tests;
+
+/// <summary>Exercises outbound file gestures on a private desktop.</summary>
+public sealed partial class DesktopTests
+{
+    /// <summary>Confirms the drag threshold, cancellation and normal list selection.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task BrowserIconDrag()
+    {
+        var trace = await SessionTrace(DragIcons);
+        await Assert.That(trace).IsEqualTo("False|False|False|False|False|True|1|0|1|2|2|2|2");
+    }
+
+    /// <summary>Closing the source inside the modal loop must not repaint a destroyed frame.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task CloseDuringDrag()
+    {
+        var trace = await SessionTrace(static () =>
+        {
+            const uint Mark = 0x185;
+            const uint Down = 0x201;
+            const uint Move = 0x200;
+            Desktop.ExplorerWindow? target = null;
+            string[] sent = [];
+            using var fixture = new FilesFixture(drag: paths =>
+            {
+                sent = paths;
+                target!.Dispose();
+                return "Closed";
+            });
+            using var browser = fixture.Host.OpenExplorer(fixture.Data);
+            target = browser;
+            WaitBrowser(fixture, browser, InitialFileCount);
+            var list = GetDlgItem(browser.Window, Desktop.FolderList);
+            _ = SendMessage(list, Mark, 0, -1);
+            _ = browser.Key(new() { Window = list, Message = Down, Word = 1, Data = 1 });
+            _ = SendMessage(browser.Window, Move, 1, -1);
+            return [(sent is [var folder] && folder == fixture.Child).ToString(), fixture.FileWrites.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)];
+        });
+        await Assert.That(trace).IsEqualTo("True|0");
+    }
+
+    /// <summary>Captures a batch from the list and substitutes only the modal drag loop.</summary>
+    /// <returns>Observed message handling and selection counts.</returns>
+    private static List<string> DragIcons()
+    {
+        const int ShiftClick = 5;
+        const uint Down = 0x201;
+        const uint Move = 0x200;
+        const uint Up = 0x202;
+        const uint Selected = 0x190;
+        const uint Mark = 0x185;
+        const int Far = 4096;
+        const int Bits = 16;
+        const int High = 32;
+        var calls = 0;
+        using var fixture = new FilesFixture(drag: paths =>
+        {
+            calls += paths.Length == InitialFileCount ? 1 : -1;
+            return "Accepted";
+        });
+        using var browser = fixture.Host.OpenExplorer(fixture.Data);
+        WaitBrowser(fixture, browser, InitialFileCount);
+        var frame = browser.Window;
+        var list = GetDlgItem(frame, Desktop.FolderList);
+        var press = new NativeMessage { Window = list, Message = Down, Word = 1, Data = (1 << Bits) | 1 };
+        var trace = new List<string>
+        {
+            browser.Key(press with { Window = frame }).ToString(),
+            browser.Key(press with { Word = ShiftClick }).ToString(),
+            browser.Key(press with { Data = Far }).ToString(),
+            browser.Key(press with { Data = Far << Bits }).ToString(),
+            browser.Key(press with { Message = 0x203 }).ToString(),
+            browser.Key(press).ToString(),
+        };
+        _ = SendMessage(frame, Up, 0, 0);
+        trace.Add(SendMessage(list, Selected, 0, 0).ToString());
+        _ = SendMessage(list, Mark, 1, -1);
+        _ = browser.Key(press);
+        var origin = RowPoint(browser, 0);
+        var point = (nint)(((origin >> High) << Bits) | (ushort)origin);
+        _ = SendMessage(frame, Move, 1, point);
+        trace.Add(calls.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        _ = SendMessage(frame, Move, 1, point + Far);
+        trace.Add(calls.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        trace.Add(SendMessage(list, Selected, 0, 0).ToString());
+        _ = browser.Key(press);
+        _ = SendMessage(frame, Move, 1, point + (Far << Bits));
+        trace.Add(calls.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        CancelIconDrags(browser, press, trace, () => calls);
+        return trace;
+    }
+
+    /// <summary>Checks cancellation before threshold and blocked gestures during navigation.</summary>
+    /// <param name="browser">Private Explorer.</param>
+    /// <param name="press">Icon press.</param>
+    /// <param name="trace">Ordered results.</param>
+    /// <param name="count">Number of modal loops.</param>
+    private static void CancelIconDrags(Desktop.ExplorerWindow browser, in NativeMessage press, List<string> trace, Func<int> count)
+    {
+        const uint Move = 0x200;
+        var frame = browser.Window;
+        _ = browser.Key(press);
+        _ = SendMessage(frame, Move, 0, 0);
+        _ = browser.Key(press);
+        _ = SendMessage(frame, 0x001F, 0, 0);
+        _ = browser.Key(press);
+        _ = ReleaseCapture();
+        _ = SendMessage(frame, Move, 1, 0);
+        trace.Add(count().ToString(System.Globalization.CultureInfo.InvariantCulture));
+        _ = browser.Key(press);
+        browser.Activate(FilePart.Refresh);
+        _ = SendMessage(frame, Move, 1, 0);
+        trace.Add(browser.Key(press) ? "unexpected" : count().ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+}

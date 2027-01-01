@@ -9,6 +9,15 @@ namespace VeyloraRx;
 /// <summary>Paints the independent file browser.</summary>
 internal sealed partial class Palette
 {
+    /// <summary>Width of the larger content icon.</summary>
+    private const int ContentIcon = 44;
+
+    /// <summary>Returns the right edge of the row's icon gutter.</summary>
+    /// <param name="content">Whether the view shows larger icons.</param>
+    /// <returns>Exclusive boundary in client pixels.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal int IconEdge(bool content) => Scale(Padding + (content ? ContentIcon : InlineIcon));
+
     /// <summary>Draws the Explorer frame around its native child windows.</summary>
     /// <param name="dc">Paint context.</param>
     /// <param name="client">Window client bounds.</param>
@@ -83,13 +92,12 @@ internal sealed partial class Palette
         Windows.ApplicationIcon? icon,
         bool content)
     {
-        const int ContentIcon = 44;
         var dc = item.Context;
         var rect = item.Bounds;
         var selected = (item.State & 1) != 0;
         Round(dc, rect, selected ? Tint : Background, selected ? Accent : Background, Scale(DotSize));
         var size = content ? ContentIcon : InlineIcon;
-        var image = rect with { Left = Scale(Padding), Right = Scale(Padding + size) };
+        var image = rect with { Left = Scale(Padding), Right = IconEdge(content) };
         if (!DrawApplication(dc, icon, image, size))
         {
             Text(dc, TileText.Icon(row), image, Symbols, Gold, Center);

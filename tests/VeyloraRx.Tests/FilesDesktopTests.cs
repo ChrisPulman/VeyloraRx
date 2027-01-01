@@ -380,7 +380,13 @@ public sealed partial class DesktopTests
         /// <param name="cloud">Optional local sync roots.</param>
         /// <param name="reveal">Optional independent emergency request.</param>
         /// <param name="copy">Optional worker-side copy operation.</param>
-        internal FilesFixture(DriveCatalog? catalog = null, Func<Tile[]>? cloud = null, EventWaitHandle? reveal = null, Action<string, string, Windows.TransferMeter>? copy = null)
+        /// <param name="drag">Optional isolated OLE drag loop.</param>
+        internal FilesFixture(
+            DriveCatalog? catalog = null,
+            Func<Tile[]>? cloud = null,
+            EventWaitHandle? reveal = null,
+            Action<string, string, Windows.TransferMeter>? copy = null,
+            Func<string[], string>? drag = null)
         {
             Data = Directory.CreateDirectory(Path.Combine(_root.FullName, "Data")).FullName;
             Child = Directory.CreateDirectory(Path.Combine(Data, "A folder")).FullName;
@@ -389,6 +395,7 @@ public sealed partial class DesktopTests
             Model = new(_root.FullName, _root.FullName);
             Host = new(Model, _recovery)
             {
+                DragFiles = drag ?? FileDrag.Start,
                 CopyItem = copy ?? Windows.ExplorerFiles.CopyTracked,
                 EnumerateDisplays = static () => [FixtureScreens().Primary],
                 ReadFileClipboard = owner =>
@@ -409,14 +416,7 @@ public sealed partial class DesktopTests
                 RevealRequest = reveal,
                 CreateFileMenu = () => FailPopup ? 0 : CreatePopupMenu(),
                 TrackFileMenu = (menu, _, x, y, owner, _) => Popup(menu, x, y, owner),
-                ExecuteControl = id =>
-                {
-                    PlaceRequests.Add(id);
-                    if (FailLaunch)
-                    {
-                        throw new System.ComponentModel.Win32Exception();
-                    }
-                },
+                ExecuteControl = RecordPlace,
                 LaunchFile = (_, path) => RecordLaunch(path),
                 SelectInExplorer = (folder, count, items, flags) => SelectItems(folder, count, items, flags),
                 PresentProperties = (data, flags) => ShowBatch(data, flags),
@@ -582,6 +582,18 @@ public sealed partial class DesktopTests
             }
 
             Host.Drain();
+        }
+
+        /// <summary>Records a native place request and simulates unavailable routes.</summary>
+        /// <param name="id">Requested route.</param>
+        /// <exception cref="System.ComponentModel.Win32Exception">The fixture rejects the launch.</exception>
+        private void RecordPlace(string id)
+        {
+            PlaceRequests.Add(id);
+            if (FailLaunch)
+            {
+                throw new System.ComponentModel.Win32Exception();
+            }
         }
 
         /// <summary>Captures a property sheet request without opening Windows UI.</summary>

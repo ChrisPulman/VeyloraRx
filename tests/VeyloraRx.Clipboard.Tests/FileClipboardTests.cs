@@ -13,6 +13,36 @@ namespace VeyloraRx.Clipboard.Tests;
 /// <summary>Checks native drop memory without opening the user's clipboard.</summary>
 public sealed partial class FileClipboardTests
 {
+    /// <summary>Checks ownership transfer and releases only the rejected allocation.</summary>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    public async Task OfferOwnership()
+    {
+        using var native = new FakeClipboardNative { Heap = new() };
+        ClipboardText.Context.Value = new(native);
+        try
+        {
+            await Assert.That(static () => ClipboardText.OfferFiles(1, [@"C:\one"], null!)).Throws<ArgumentNullException>();
+            await Assert.That(ClipboardText.OfferFiles(1, [@"C:\one"], static (_, _) => false)).IsFalse();
+            await Assert.That(native.Frees).IsEqualTo(1);
+            nint received = 0;
+            await Assert.That(ClipboardText.OfferFiles(1, [@"C:\two"], (_, memory) =>
+            {
+                received = memory;
+                return true;
+            })).IsTrue();
+            var paths = ClipboardText.ReadDrop(received);
+            await Assert.That(paths.Length).IsEqualTo(1);
+            await Assert.That(paths[0]).IsEqualTo(@"C:\two");
+            await Assert.That(native.Frees).IsEqualTo(1);
+            await Assert.That(native.LastFormat).IsZero();
+        }
+        finally
+        {
+            ClipboardText.Context.Value = null;
+        }
+    }
+
     /// <summary>Confirms Windows can enumerate Unicode paths from the exact movable handle.</summary>
     /// <returns>Assertion completion.</returns>
     [Test]
