@@ -232,9 +232,17 @@ The win-x64 Native AOT probe passed 35 simulated faults twice. In `guard-exit-de
 
 TUnit also checks recovery with a missing journal, a primary appearing after the initial discovery deadline, changed session identity, persistent failures, and Reveal or Resume racing a sleeping worker.
 
+### Reveal during taskbar discovery
+
+The guard opens the release event, readiness event and snapshot mapping before it enumerates taskbars. A Reveal request can wake the waiting host immediately. Closing the host's handles during discovery no longer removes those objects from under the guard. If release is already signalled after publication, the guard goes directly to cleanup without acknowledging readiness or entering its watchdog loop. Cleanup still checks restoration and Explorer availability.
+
+The Native AOT `reveal-during-arm` scenario failed twice before this change. Two subsequent win-x64 runs with retained fixtures passed all 38 simulated fault scenarios. The startup case took 20.44 and 13.80 ms from the injected signal to verification. [TUnit](../tests/VeyloraRx.Recovery.Tests/GuardShellWaitTests.cs) also closes the host handles during enumeration and verifies that readiness stays unset.
+
 ### Guard exit during primary replacement
 
 After unexpected guard exit, the surviving host worker withdraws the host and polls for a visible replacement primary if the captured primary has gone. It uses the bounded Explorer discovery loop outside the journal mutex. Before retiring the transaction it checks the original owner, captured identities and replacement visibility again under the mutex. A timeout retains the outstanding intent for a future retry. Direct UI Reveal still uses an immediate primary check.
+
+During discovery the worker releases the guard lifetime lock between polls. It verifies the original guard process object under the lock before each shell check or launch attempt and again before accessing the snapshot or completing journal replay. [The race tests](../tests/VeyloraRx.Recovery.Tests/GuardShellWaitTests.cs) pause the first delay, finish disposal or start a replacement takeover, then release the worker. They check that it stops after the first delay and leaves a replacement lease and journal intact. An individual native operation can still delay shutdown. The two latest 38-scenario runs took 151.09 and 149.10 ms for delayed primary recovery with simulated taskbars.
 
 The `guard-exit-delayed-primary` probe terminates the guard child after takeover. It withholds the replacement until the host has observed the exit, withdrawn the host, polled for the missing primary and retained the journal. It then waits for the journal to disappear **before** allowing any UI health check, disposal or independent repair. The fixture checks that neither retired handle nor the originally hidden surface was shown. Two Native AOT runs passed all 22 scenarios. This scenario took 160.27 ms and 167.75 ms from the simulated fault to owner exit. The process and journal are real. The Explorer surfaces are simulated.
 

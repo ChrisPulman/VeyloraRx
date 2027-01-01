@@ -216,7 +216,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         }
         finally
         {
-            _ = WithdrawHost(hostWindow, false);
+            WithdrawHost(hostWindow);
         }
     }
 
@@ -283,46 +283,57 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
     /// <param name="operations">The process and availability operations.</param>
     /// <param name="requirePrimary">Whether recovery requires a visible primary taskbar.</param>
     /// <returns>Whether the requested surfaces appeared within one shared deadline.</returns>
-    internal static bool EnsureExplorerAvailable(RecoveryNativeOperations operations, bool requirePrimary)
-    {
-        try
-        {
-            return WaitForShell(operations, requirePrimary);
-        }
-        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException or IOException)
-        {
-            Trace.TraceWarning("Explorer startup failed ({0})", error.HResult);
-            return false;
-        }
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool EnsureExplorerAvailable(RecoveryNativeOperations operations, bool requirePrimary) =>
+        EnsureExplorerAvailable(operations, requirePrimary, null);
 
     /// <summary>Revokes a lost guard without relying on the desktop timer or dispatch queue.</summary>
     /// <param name="sender">The process object that owns this specific handshake.</param>
     /// <param name="args">Process exit notification.</param>
     internal void GuardExited(object? sender, EventArgs args)
     {
+        RecoveryWindowIdentity[]? retired = null;
+        var withdraw = false;
+        var available = false;
+        try
+        {
+            lock (_guardLifetime)
+            {
+                if (_guard is null || !ReferenceEquals(sender, _guard))
+                {
+                    return;
+                }
+
+                _ = _release!.Set();
+                if (!_transactionPrepared)
+                {
+                    return;
+                }
+
+                withdraw = true;
+                try
+                {
+                    _ = _journal.ReplayWithFallback(_journalPlatform, _owner, _snapshot, _operations, (_, windows) => retired = windows);
+                }
+                finally
+                {
+                    _operations.HideHost(_hostWindow);
+                }
+            }
+        }
+        finally
+        {
+            if (withdraw)
+            {
+                available = EnsureExplorerAvailable(_operations, retired is not null, (this, sender));
+            }
+        }
+
         lock (_guardLifetime)
         {
-            if (_guard is null || !ReferenceEquals(sender, _guard))
+            if (!ReferenceEquals(sender, _guard))
             {
                 return;
-            }
-
-            _ = _release!.Set();
-            if (!_transactionPrepared)
-            {
-                return;
-            }
-
-            RecoveryWindowIdentity[]? retired = null;
-            bool available;
-            try
-            {
-                _ = _journal.ReplayWithFallback(_journalPlatform, _owner, _snapshot, _operations, (_, windows) => retired = windows);
-            }
-            finally
-            {
-                available = WithdrawHost(_hostWindow, retired is not null);
             }
 
             if (available && retired is not null)
@@ -339,54 +350,58 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         RetryGuardExit(sender);
     }
 
+    /// <summary>Checks shell availability until the original handshake is retired or the budget expires.</summary>
+    /// <param name="operations">Native shell observations and launch operations.</param>
+    /// <param name="requirePrimary">Whether a visible primary taskbar is required.</param>
+    /// <param name="lease">Optional guard generation for an exit callback.</param>
+    /// <returns>Whether the shell was ready for this generation.</returns>
+    private static bool EnsureExplorerAvailable(RecoveryNativeOperations operations, bool requirePrimary, (WindowsRecoveryPlatform Host, object? Guard)? lease)
+    {
+        try
+        {
+            return WaitForShell(operations, requirePrimary, lease);
+        }
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException or IOException)
+        {
+            Trace.TraceWarning("Explorer startup failed ({0})", error.HResult);
+            return false;
+        }
+    }
+
     /// <summary>Shares a single poll budget across shell and primary taskbar discovery.</summary>
     /// <param name="operations">The native observation boundaries.</param>
     /// <param name="requirePrimary">Whether a primary taskbar was originally visible.</param>
+    /// <param name="lease">Optional guard generation checked on every poll.</param>
     /// <returns>Whether the shell was ready by the final check.</returns>
-    private static bool WaitForShell(RecoveryNativeOperations operations, bool requirePrimary)
+    private static bool WaitForShell(RecoveryNativeOperations operations, bool requirePrimary, (WindowsRecoveryPlatform Host, object? Guard)? lease)
     {
-        const int MaximumLaunches = 2;
-        var launches = 0;
-        const int MaximumRetryPolls = 16;
+        var budget = new LaunchBudget();
         var remaining = RecoveryConstants.ExplorerPollCount;
-        var retryAt = remaining;
-        var retryPolls = 1;
-        var launchedAt = 0;
         Process? explorer = null;
         try
         {
             while (true)
             {
-                var shell = operations.ShellWindow();
-                if (NeedsLaunch(ref shell))
+                bool ready;
+                if (lease is { } current)
                 {
-                    explorer?.Dispose();
-                    var attempt = StartExplorer(operations);
-                    explorer = attempt.Explorer;
-                    if (attempt.Retry)
+                    // Never sleep under the lifetime lock or launch Explorer for a retired guard.
+                    lock (current.Host._guardLifetime)
                     {
-                        // No process was created. Space retries within the original discovery deadline.
-                        retryAt = remaining - retryPolls;
-                        retryPolls = Math.Min(MaximumRetryPolls, retryPolls << 1);
-                    }
-                    else
-                    {
-                        launches++;
-                        launchedAt = remaining;
-                        retryAt = -1;
-                    }
+                        if (!ReferenceEquals(current.Guard, current.Host._guard))
+                        {
+                            return false;
+                        }
 
-                    shell = operations.ShellWindow();
+                        ready = budget.Poll(operations, requirePrimary, remaining, ref explorer);
+                    }
+                }
+                else
+                {
+                    ready = budget.Poll(operations, requirePrimary, remaining, ref explorer);
                 }
 
-                if (shell != 0)
-                {
-                    // A shell may disappear again before its primary taskbar becomes visible.
-                    retryAt = remaining;
-                    retryPolls = 1;
-                }
-
-                if (operations.ShellReady(shell, requirePrimary))
+                if (ready)
                 {
                     return true;
                 }
@@ -404,48 +419,6 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         {
             explorer?.Dispose();
         }
-
-        bool NeedsLaunch(ref nint shell) =>
-            shell == 0 && launches < MaximumLaunches
-            && (remaining <= retryAt || ExitedBeforeReady(operations, explorer, launchedAt - remaining, ref shell));
-    }
-
-    /// <summary>Distinguishes retryable failures before process creation from a successful launch.</summary>
-    /// <param name="operations">Explorer launch boundary.</param>
-    /// <returns>Process handle if available and whether Windows reported a retryable startup error.</returns>
-    private static (Process? Explorer, bool Retry) StartExplorer(RecoveryNativeOperations operations)
-    {
-        const int SharingViolation = 32;
-        const int LockViolation = 33;
-        const int Retry = 1237;
-        var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
-        try
-        {
-            return (operations.StartProcess(new(path) { UseShellExecute = false }), false);
-        }
-        catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode is SharingViolation or LockViolation or Retry)
-        {
-            Trace.TraceWarning("Transient Explorer launch failure ({0})", error.NativeErrorCode);
-            return (null, true);
-        }
-    }
-
-    /// <summary>Allows a normal shell handoff before retrying a confirmed early process exit.</summary>
-    /// <param name="operations">Native process and shell checks.</param>
-    /// <param name="explorer">First process started by this recovery attempt.</param>
-    /// <param name="polls">Completed waits since launch.</param>
-    /// <param name="shell">Updated shell window after observing process exit.</param>
-    /// <returns>Whether a second launch is warranted.</returns>
-    private static bool ExitedBeforeReady(RecoveryNativeOperations operations, Process? explorer, int polls, ref nint shell)
-    {
-        const int HandoffPolls = 10;
-        if (explorer is null || polls < HandoffPolls || !operations.WaitForExit(explorer, 0))
-        {
-            return false;
-        }
-
-        shell = operations.ShellWindow();
-        return shell == 0;
     }
 
     /// <summary>Retries only while the original handshake still owns unresolved visibility intent.</summary>
@@ -473,21 +446,16 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
 
     /// <summary>Always checks for a missing Windows shell, including after failed host withdrawal.</summary>
     /// <param name="window">Owned host handle.</param>
-    /// <param name="requirePrimary">Whether the worker must wait for the missing primary.</param>
-    /// <returns>Whether all requested surfaces became available.</returns>
-    private bool WithdrawHost(nint window, bool requirePrimary)
+    private void WithdrawHost(nint window)
     {
-        bool available;
         try
         {
             _operations.HideHost(window);
         }
         finally
         {
-            available = EnsureExplorerAvailable(_operations, requirePrimary);
+            _ = EnsureExplorer();
         }
-
-        return available;
     }
 
     /// <summary>Releases the previous handshake, including any partially accepted snapshot.</summary>
@@ -520,4 +488,110 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
     /// <summary>Bounds the previous independent guard's orderly shutdown.</summary>
     /// <returns>Whether a new guard may acquire the emergency hotkey.</returns>
     private bool PreviousGuardStopped() => !GuardProcessAlive || _operations.WaitForExit(_guard!, RecoveryConstants.GuardExitMilliseconds);
+
+    /// <summary>Tracks bounded launch attempts across polls without retaining native handles.</summary>
+    private struct LaunchBudget
+    {
+        /// <summary>Limits successful process starts per repair.</summary>
+        private const int MaximumLaunches = 2;
+
+        /// <summary>Caps the backoff after a transient launch failure.</summary>
+        private const int MaximumRetryPolls = 16;
+
+        /// <summary>Number of successful launch requests.</summary>
+        private int _launches;
+
+        /// <summary>Remaining budget when the last launch succeeded.</summary>
+        private int _launchedAt;
+
+        /// <summary>Remaining budget at which to retry.</summary>
+        private int _retryAt = RecoveryConstants.ExplorerPollCount;
+
+        /// <summary>Next transient failure delay in polls.</summary>
+        private int _retryPolls = 1;
+
+        /// <summary>Initializes a new instance of the <see cref="LaunchBudget"/> struct.</summary>
+        public LaunchBudget()
+        {
+        }
+
+        /// <summary>Checks one shell observation and starts Explorer only when necessary.</summary>
+        /// <param name="operations">The shell and launch boundaries.</param>
+        /// <param name="requirePrimary">Whether to confirm a visible primary taskbar.</param>
+        /// <param name="remaining">Remaining poll budget.</param>
+        /// <param name="explorer">The caller-owned launch handle.</param>
+        /// <returns>Whether this observation satisfies the request.</returns>
+        internal bool Poll(RecoveryNativeOperations operations, bool requirePrimary, int remaining, ref Process? explorer)
+        {
+            var shell = operations.ShellWindow();
+            if (_launches < MaximumLaunches && shell == 0 && (remaining <= _retryAt
+                || ExitedBeforeReady(operations, explorer, _launchedAt - remaining, ref shell)))
+            {
+                explorer?.Dispose();
+                var attempt = StartExplorer(operations);
+                explorer = attempt.Explorer;
+                if (attempt.Retry)
+                {
+                    // No process was created. Space retries within the original discovery deadline.
+                    _retryAt = remaining - _retryPolls;
+                    _retryPolls = Math.Min(MaximumRetryPolls, _retryPolls << 1);
+                }
+                else
+                {
+                    _launches++;
+                    _launchedAt = remaining;
+                    _retryAt = -1;
+                }
+
+                shell = operations.ShellWindow();
+            }
+
+            if (shell != 0)
+            {
+                // A shell may disappear again before its primary taskbar becomes visible.
+                _retryAt = remaining;
+                _retryPolls = 1;
+            }
+
+            return operations.ShellReady(shell, requirePrimary);
+        }
+
+        /// <summary>Distinguishes retryable failures before process creation from a successful launch.</summary>
+        /// <param name="operations">Explorer launch boundary.</param>
+        /// <returns>Process handle if available and whether Windows reported a retryable startup error.</returns>
+        private static (Process? Explorer, bool Retry) StartExplorer(RecoveryNativeOperations operations)
+        {
+            const int SharingViolation = 32;
+            const int LockViolation = 33;
+            const int Retry = 1237;
+            var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+            try
+            {
+                return (operations.StartProcess(new(path) { UseShellExecute = false }), false);
+            }
+            catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode is SharingViolation or LockViolation or Retry)
+            {
+                Trace.TraceWarning("Transient Explorer launch failure ({0})", error.NativeErrorCode);
+                return (null, true);
+            }
+        }
+
+        /// <summary>Allows a normal shell handoff before retrying a confirmed early process exit.</summary>
+        /// <param name="operations">Native process and shell checks.</param>
+        /// <param name="explorer">First process started by this recovery attempt.</param>
+        /// <param name="polls">Completed waits since launch.</param>
+        /// <param name="shell">Updated shell window after observing process exit.</param>
+        /// <returns>Whether a second launch is warranted.</returns>
+        private static bool ExitedBeforeReady(RecoveryNativeOperations operations, Process? explorer, int polls, ref nint shell)
+        {
+            const int HandoffPolls = 10;
+            if (explorer is null || polls < HandoffPolls || !operations.WaitForExit(explorer, 0))
+            {
+                return false;
+            }
+
+            shell = operations.ShellWindow();
+            return shell == 0;
+        }
+    }
 }

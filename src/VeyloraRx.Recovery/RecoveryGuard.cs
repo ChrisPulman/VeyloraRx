@@ -73,26 +73,29 @@ public static class RecoveryGuard
         var restored = false;
         try
         {
-            var taskbars = operations.Taskbars();
+            // The host can cancel and close its handles while taskbars are being enumerated.
             release = EventWaitHandle.OpenExisting($"Local\\VeyloraRx.Release.{token}");
             using var ready = EventWaitHandle.OpenExisting($"Local\\VeyloraRx.Ready.{token}");
             using var mapping = MemoryMappedFile.OpenExisting($"Local\\VeyloraRx.Snapshot.{token}");
             snapshot = new(mapping, owner);
             _ = snapshot.Counter(operations.Journal.CounterName);
-            if (taskbars.Length > RecoveryConstants.MaximumTaskbars || !snapshot.Publish(operations.Native.CaptureSnapshot(taskbars)))
+            if (!PublishTaskbars(operations, snapshot))
             {
                 return 1;
             }
 
             completed = new(false, EventResetMode.ManualReset, operations.Journal.CompletionName);
             request = new(false, EventResetMode.ManualReset, operations.Journal.RequestName);
-            if (!operations.ValidateOwner(owner.ProcessId, hostWindow) || !operations.MatchesParent(parent, owner))
+            if (!release.WaitOne(0))
             {
-                return 1;
-            }
+                if (!operations.ValidateOwner(owner.ProcessId, hostWindow) || !operations.MatchesParent(parent, owner))
+                {
+                    return 1;
+                }
 
-            _ = ready.Set();
-            _ = Observe(parent, release, (owner.ProcessId, hostWindow, revealMessage), operations, request, snapshot.Windows);
+                _ = ready.Set();
+                _ = Observe(parent, release, (owner.ProcessId, hostWindow, revealMessage), operations, request, snapshot.Windows);
+            }
         }
         catch (Exception error) when (IsHandshakeFailure(error))
         {
@@ -318,6 +321,16 @@ public static class RecoveryGuard
             && lookup((uint)processId, out uint session)
             && lookup((uint)Environment.ProcessId, out uint ownSession)
             && session == ownSession;
+    }
+
+    /// <summary>Captures taskbars only after the guard owns its handshake handles.</summary>
+    /// <param name="operations">The taskbar discovery boundaries.</param>
+    /// <param name="snapshot">The guard's open view of the handshake.</param>
+    /// <returns>Whether the original taskbar identities fit and were published.</returns>
+    private static bool PublishTaskbars(GuardOperations operations, GuardSnapshot snapshot)
+    {
+        var taskbars = operations.Taskbars();
+        return taskbars.Length <= RecoveryConstants.MaximumTaskbars && snapshot.Publish(operations.Native.CaptureSnapshot(taskbars));
     }
 
     /// <summary>Classifies expected native and shared-object failures during guard setup and observation.</summary>

@@ -168,6 +168,9 @@ internal sealed class GuardScenario : IDisposable
     /// <summary>Gets or sets a simulated owner action after the guard becomes ready.</summary>
     internal Action? OnWait { get; set; }
 
+    /// <summary>Gets a value indicating whether the host cancels during enumeration.</summary>
+    internal bool CancelDiscovery { get; init; }
+
     /// <summary>Gets or sets a real child process lifetime for native exit tests.</summary>
     internal RecoveryOwner? RealOwner { get; set; }
 
@@ -218,6 +221,14 @@ internal sealed class GuardScenario : IDisposable
     /// <returns>The bounded fake snapshot.</returns>
     private nint[] Snapshot()
     {
+        if (CancelDiscovery)
+        {
+            _ = _release.Set();
+            _ready.Dispose();
+            _snapshot.Dispose();
+            _release.Dispose();
+        }
+
         if (DiscoveryFailure is not null)
         {
             throw DiscoveryFailure;
