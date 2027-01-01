@@ -255,7 +255,18 @@ internal sealed partial class Desktop
             read = (int)SendMessage(list, SelectedIndexes, (nuint)count, (nint)indexes);
         }
 
+        const uint GetCaretIndex = 0x19F;
+        const uint GetAnchorIndex = 0x19D;
+        var caret = (int)SendMessage(list, GetCaretIndex, 0, 0);
+        var anchor = (int)SendMessage(list, GetAnchorIndex, 0, 0);
+
+        // SelectFileRow restores both positions for the ordinary single-selection case.
+        var followsSelection = read == 1 && rows[0] == caret && anchor == caret;
         ApplySelection(list, previous, view, rows, read);
+        if (!followsSelection)
+        {
+            RestoreFocus(list, previous, view, caret, anchor);
+        }
     }
 
     /// <summary>Reads a single selected index without relying on the caret.</summary>
@@ -381,6 +392,35 @@ internal sealed partial class Desktop
         }
 
         _ = SendMessage(list, SelectRange, (nuint)first, last);
+    }
+
+    /// <summary>Follows keyboard and range positions independently of the selected rows.</summary>
+    /// <param name="list">Virtual folder list.</param>
+    /// <param name="previous">Prior folder order.</param>
+    /// <param name="view">Current folder order.</param>
+    /// <param name="caret">Previously focused row, possibly unselected.</param>
+    /// <param name="anchor">Starting row for Shift selection.</param>
+    private void RestoreFocus(nint list, FolderView previous, FolderView view, int caret, int anchor)
+    {
+        const uint SetCaretIndex = 0x19E;
+        const uint SetAnchorIndex = 0x19C;
+        var focus = Map(caret);
+        var start = anchor == caret ? focus : Map(anchor);
+        if (focus >= 0)
+        {
+            _ = SendMessage(list, SetCaretIndex, (nuint)focus, 0);
+        }
+
+        if (start >= 0)
+        {
+            _ = SendMessage(list, SetAnchorIndex, (nuint)start, 0);
+        }
+
+        int Map(int index)
+        {
+            Span<int> row = [index];
+            return view.Remap(previous, row, 1, _selectionKeys) == 1 ? row[0] : -1;
+        }
     }
 
     /// <summary>Maps a captured selection into the published folder order.</summary>

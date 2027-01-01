@@ -117,6 +117,7 @@ public sealed partial class DesktopTests
         var keys = new HashSet<(string, bool)>();
         int[] rows = [0];
         await Assert.That(previous.Remap(previous, rows, 0, keys)).IsEqualTo(0);
+        await Assert.That(previous.Remap(previous, [-1], 1, keys)).IsEqualTo(0);
         await Assert.That(previous.Remap(previous, [previous.Count], 1, keys)).IsEqualTo(0);
         await Assert.That(previous.Remap(previous, rows, 1, keys)).IsEqualTo(1);
         await Assert.That(empty.Remap(previous, rows, 1, keys)).IsEqualTo(0);
