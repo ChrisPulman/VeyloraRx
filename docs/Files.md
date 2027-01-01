@@ -89,6 +89,8 @@ The popup checks the selection again after Windows returns the command. Changing
 
 ## View shortcuts
 
+As a folder refreshes, a scrolled list follows its first visible file when items arrive above it. At the beginning of a list, new items remain visible. If the file disappears, the list uses the nearest available row position. Changing the sort order allows the list to follow keyboard focus again.
+
 Each standalone Explorer window keeps its own view across tabs. Right-click the list or press **Shift+F10** and open **View** to choose Details, Compact, Content, List or Tiles. Check marks show the current layout and the settings for **Item check boxes**, **Navigation pane**, **Details pane**, **File name extensions** and **Hidden items**. The toolbar **View** button still cycles through layouts. Changing layouts keeps the current folder, filter and selection.
 
 Press **Alt+Shift+P** to toggle the **Details pane** from the list, address field or search box. The pane appears when the window is wide enough. Holding the shortcut toggles it once. The toolbar and **View** menu share this setting. Windows-key and Ctrl+Alt combinations pass through the Alt shortcut handler.
@@ -120,7 +122,7 @@ Additional supported cache lookups include PDF, DOCX, XLSX, PPTX, ODT, ODS and O
 
 The shared cache holds up to 128 entries across windows. At capacity, a redraw triggered solely by the icon worker uses the images already present. A missing image shows the fallback symbol for that paint. This prevents one completion from starting another round of evictions and loads. A pending ordinary paint, such as a scroll or folder change, can still load missing icons.
 
-Ordinary scrolling uses the least recently used entry by default. If consecutive misses revisit recently evicted items, the cache can retire a completed icon outside the newest 16 entries instead. This helps a repeated scan keep the icons it is about to request. The cache keeps 128 eviction hashes (512 bytes of data) without retaining more paths or native handles. Full file or process identity still determines every hit. A hash collision can only influence which item gets evicted.
+Ordinary scrolling uses the least recently used entry by default. If consecutive misses revisit recently evicted items, the cache can retire a completed icon outside the newest 16 entries instead. This helps a repeated scan keep the icons it is about to request. The cache keeps 2,048 short eviction hints in 16 groups with one cursor per group (4,112 bytes of array data). Each capacity miss checks just one group of 128 hints. Hits from another window can interleave without resetting the scan detector. This retains no extra paths or native handles. Full file or process identity still determines every hit. A hash collision can only influence which item gets evicted.
 
 When a folder update reports a different file size or modification time, standalone Explorer and the compact launcher request the latest cached preview on the next draw. They reuse the folder listing's metadata, so painting requires no additional file reads.
 

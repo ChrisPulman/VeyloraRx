@@ -2,6 +2,7 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using VeyloraRx.Shelf;
 using static VeyloraRx.NativeMethods;
 
 namespace VeyloraRx.Tests;
@@ -16,6 +17,55 @@ public sealed partial class DesktopTests
     {
         var trace = await SessionTrace(CheckWatcherFocus);
         await Assert.That(trace).IsEqualTo("True|True|True|True|True|True|True|True");
+    }
+
+    /// <summary>Confirms the first visible file survives insertion above a scrolled viewport.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task WatcherPreservesScrolledFile()
+    {
+        var trace = await SessionTrace(static () =>
+        {
+            const int Files = 100;
+            const int Top = 30;
+            const uint SetTop = 0x197;
+            const uint GetTop = 0x18E;
+            using var fixture = new FilesFixture();
+            for (var i = 0; i < Files; i++)
+            {
+                File.WriteAllText(Path.Join(fixture.Child, $"scan-{i:D3}.txt"), string.Empty);
+            }
+
+            using var browser = fixture.Host.OpenExplorer(fixture.Child);
+            WaitBrowser(fixture, browser, Files);
+            var list = GetDlgItem(browser.Window, Desktop.FolderList);
+            _ = SendMessage(list, SetTop, Top, 0);
+            var scrolled = SendMessage(list, GetTop, 0, 0) == Top;
+            File.WriteAllText(Path.Join(fixture.Child, "ahead.txt"), string.Empty);
+            WaitBrowser(fixture, browser, Files + 1);
+            return [scrolled.ToString(), (SendMessage(list, GetTop, 0, 0) == Top + 1).ToString()];
+        });
+        await Assert.That(trace).IsEqualTo("True|True");
+    }
+
+    /// <summary>Checks filtered anchors and leaves explicit order changes in charge of scrolling.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task ScrolledFileFallback()
+    {
+        using var root = new SessionRoot();
+        var token = CancellationToken.None;
+        await File.WriteAllTextAsync(Path.Join(root.Path, "left.txt"), string.Empty, token);
+        await File.WriteAllTextAsync(Path.Join(root.Path, "right.txt"), string.Empty, token);
+        var snapshot = FolderSnapshot.Read(root.Path, FolderOrder.Name, token);
+        var previous = new FolderView(snapshot, string.Empty, token);
+        var filtered = new FolderView(snapshot, "left", token);
+        var reverse = new FolderView(snapshot.Reorder(FolderOrder.Name, true, token), string.Empty, token);
+        var bySize = new FolderView(snapshot.Reorder(FolderOrder.Size, false, token), string.Empty, token);
+        await Assert.That(filtered.ScrollAnchor(previous, 1, [])).IsEqualTo(0);
+        await Assert.That(reverse.ScrollAnchor(previous, 1, [])).IsEqualTo(-1);
+        await Assert.That(bySize.ScrollAnchor(previous, 1, [])).IsEqualTo(-1);
+        await Assert.That(previous.ScrollAnchor(filtered, 0, [])).IsEqualTo(0);
     }
 
     /// <summary>Uses a test-owned folder and a native list on a private desktop.</summary>
