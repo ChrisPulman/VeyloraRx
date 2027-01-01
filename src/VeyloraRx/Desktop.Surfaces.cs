@@ -411,7 +411,7 @@ internal sealed partial class Desktop
                 }
 
                 var selected = PreviewRow;
-                _palette.Panel(context, _grid, State.Page, selected, ResultCount, _displayLabel, RowIcon(selected, PreviewPixels));
+                _palette.Panel(context, _grid, State.Page, selected, ResultCount, _displayLabel, RowIcon(selected, PreviewPixels, State.SelectedIndex));
                 return;
             }
 
@@ -435,7 +435,7 @@ internal sealed partial class Desktop
         if (item.Window == ListWindow)
         {
             var row = item.Index < ResultCount ? ResultAt((int)item.Index) : default;
-            _palette.Result(in item, row, selected, RowIcon(row, SmallPixels));
+            _palette.Result(in item, row, selected, RowIcon(row, SmallPixels, (int)item.Index));
             return;
         }
 

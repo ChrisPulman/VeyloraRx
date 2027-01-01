@@ -380,6 +380,7 @@ internal sealed partial class Desktop
         if (part == FilePart.Refresh)
         {
             RememberFolder();
+            _icons.RefreshImages(_files.Directory);
             RefreshLocations();
             RequestFiles(true);
             return;

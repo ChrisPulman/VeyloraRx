@@ -123,9 +123,11 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     /// <param name="path">The application, shortcut or file target.</param>
     /// <param name="pixels">The physical icon size.</param>
     /// <param name="now">The current monotonic clock reading.</param>
+    /// <param name="version">Existing folder metadata for an eligible thumbnail.</param>
     /// <returns>A cached handle or null for the fallback symbol.</returns>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    internal ApplicationIcon? Get(WindowItem? window, string path, int pixels, long now) => Find(window, path, pixels, now)?.Icon;
+    internal ApplicationIcon? Get(WindowItem? window, string path, int pixels, long now, (long Modified, long Size) version = default) =>
+        Find(window, path, pixels, now, version)?.Icon;
 
     /// <summary>Consumes a batch of resolved dock pins.</summary>
     /// <returns>Whether the dock needs to regroup.</returns>
@@ -136,6 +138,35 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     /// <returns>A cached identity, or null until resolved.</returns>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal string? Executable(string path) => Find(null, path, 0, Environment.TickCount64)?.Executable;
+
+    /// <summary>Retries only immediate image previews on an explicit folder refresh.</summary>
+    /// <param name="directory">Open directory, or empty for a virtual list.</param>
+    internal void RefreshImages(string directory)
+    {
+        if (directory.Length == 0)
+        {
+            return;
+        }
+
+        var folder = Path.TrimEndingDirectorySeparator(directory.AsSpan());
+        lock (_gate)
+        {
+            var node = _recent.First;
+            while (node is not null)
+            {
+                var next = node.Next;
+                var key = node.Value.Key;
+                var path = key.Path.AsSpan();
+                if (CachedThumbnail.Eligible(Path.GetExtension(path), default, key.Pixels)
+                    && Path.GetDirectoryName(path).Equals(folder, StringComparison.OrdinalIgnoreCase))
+                {
+                    Remove(node);
+                }
+
+                node = next;
+            }
+        }
+    }
 
     /// <summary>Releases session-specific data and detaches any in-flight lookup.</summary>
     internal void Clear()
@@ -151,12 +182,13 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     /// <param name="path">The application or shortcut path.</param>
     /// <param name="pixels">The icon size, or zero for a shortcut target.</param>
     /// <param name="now">The monotonic clock.</param>
+    /// <param name="version">Thumbnail version from the displayed snapshot.</param>
     /// <returns>A cached entry, or null on a miss.</returns>
-    private Entry? Find(WindowItem? window, string path, int pixels, long now)
+    private Entry? Find(WindowItem? window, string path, int pixels, long now, (long Modified, long Size) version = default)
     {
         var key = window is null
-            ? new Identity(path, pixels, 0, 0, 0, 0)
-            : new Identity(path, pixels, window.Handle, window.ProcessId, window.ProcessStartTime, window.ThreadId);
+            ? new Identity(path, pixels, 0, 0, 0, 0, version)
+            : new Identity(path, pixels, window.Handle, window.ProcessId, window.ProcessStartTime, window.ThreadId, default);
         lock (_gate)
         {
             if (_disposed)
@@ -241,7 +273,8 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     /// <param name="Process">The owner process.</param>
     /// <param name="Started">The process lifetime stamp.</param>
     /// <param name="Thread">The window thread.</param>
-    private readonly record struct Identity(string Path, int Pixels, long Handle, uint Process, long Started, uint Thread);
+    /// <param name="Version">Image content identity from the folder snapshot.</param>
+    private readonly record struct Identity(string Path, int Pixels, long Handle, uint Process, long Started, uint Thread, (long Modified, long Size) Version);
 
     /// <summary>Holds one pending request or one completed result, including a cached failure.</summary>
     /// <param name="key">The cache identity.</param>
