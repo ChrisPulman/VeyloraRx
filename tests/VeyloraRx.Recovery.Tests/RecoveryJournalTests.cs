@@ -58,6 +58,40 @@ public sealed partial class RecoveryJournalTests : IDisposable
     /// <summary>Owns one test-only journal path.</summary>
     private readonly string _path = Path.Combine(Path.GetTempPath(), $"VeyloraRx.Recovery.Tests.{Guid.NewGuid():N}.journal");
 
+    /// <summary>Checks first use separately from a journal path Windows cannot open as a file.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task OnlyMissingIntentAllowsEmptyRecovery()
+    {
+        var platform = new FakeJournalPlatform();
+        var missing = new RecoveryJournal(Path.Combine(_path, "session.journal"));
+        await Assert.That(missing.Recover(platform)).IsTrue();
+        var inaccessible = new RecoveryJournal(Path.GetTempPath().TrimEnd(Path.DirectorySeparatorChar));
+        await Assert.That(() => inaccessible.Recover(platform)).Throws<UnauthorizedAccessException>();
+        await Assert.That(platform.Calls).IsEmpty();
+    }
+
+    /// <summary>Retries after interrupted staging without overwriting the prior file.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task PriorStagingRemainsInert()
+    {
+        var prior = $"{_path}.pending";
+        await File.WriteAllTextAsync(prior, "interrupted");
+        var journal = new RecoveryJournal(_path);
+        var platform = new FakeJournalPlatform();
+        await Assert.That(journal.Prepare(Owner, [Window])).IsTrue();
+        await using (File.Open(_path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await Assert.That(() => journal.Recover(platform)).Throws<IOException>();
+            await Assert.That(platform.Calls).IsEmpty();
+        }
+
+        await Assert.That(journal.Recover(platform)).IsTrue();
+        await Assert.That(platform.Calls).IsEqualTo("R");
+        await Assert.That(await File.ReadAllTextAsync(prior)).IsEqualTo("interrupted");
+    }
+
     /// <summary>Intent is durable before mutation and survives a simulated crash.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]

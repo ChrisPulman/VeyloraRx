@@ -1,5 +1,13 @@
 # Windows x64 preview verification
 
+## Recovery storage and file shortcuts
+
+Release run `7962017d69e047efb6b5f20d69d6c118` resolved ReactiveDB 0.1.0-alpha.2. All 1,732 TUnit tests passed in 16 suites without skips. The verifier reported 100% line and branch coverage across 306 production files without exclusions.
+
+Recovery tests distinguish missing paths from a directory at the journal location and a file locked against reads. After the lock is released, recovery replays the original intent. Fresh staging uses a unique name and exclusive creation so a prior interrupted file remains untouched. Reading the cached host identity and session 1,024 times after warmup allocated zero managed bytes on the test thread. Explorer identity is still verified on each match. The [separate process probe](Recovery-qualification.md#native-aot-process-probe) passed 38 cases.
+
+The compact file list and Explorer resolve Ctrl+A, Ctrl+I, Ctrl+C, Ctrl+X and Ctrl+V from the same constants used to compile the native menu labels. The tests cover assigned and unassigned keys. Physical keyboard layouts and IME use remain to be qualified.
+
 ## NTFS publication under interruption
 
 Release run `05ce6ba842d046948125e306d93fcce3` used ReactiveDB 0.1.0-alpha.2. All 1,727 TUnit tests in 16 suites passed without skips. The verifier confirmed 100% line and branch coverage across 305 production files without exclusions. Both win-x64 Native AOT publishes contained zero DLLs.

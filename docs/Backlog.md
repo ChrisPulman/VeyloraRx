@@ -88,6 +88,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F02. [Interrupt a stalled UI probe](Recovery-qualification.md#interrupting-a-stalled-ui-probe) between bounded null messages. Test the first, middle and last intervals, watchdog reset and an unpumped test window.
 - [x] F02. [Handle Reveal during guard startup](Recovery-qualification.md#reveal-during-taskbar-discovery) and release the lifetime lock between Explorer polls after guard exit. Verify disposal and replacement while a primary taskbar is missing and stop retired callbacks before another poll or journal commit.
 - [x] F02. [Recheck Reveal and guard ownership after takeover](Recovery-qualification.md#reveal-during-takeover). Restore Windows on an interrupted handoff or failed final lease query.
+- [x] F02, F28. Distinguish absent intent from inaccessible storage, preserve interrupted staging files, and reuse the host process identity across recovery calls. Repeat the [38-case native probe](Recovery-qualification.md#native-aot-process-probe).
 - [ ] F02: prove journal intent-before-mutation, owner identity validation, original-value preservation, idempotent replay, Explorer rediscovery and UI/guard loss handling in isolated Windows accounts or VMs.
 - [x] F22–F23. Add [native taskbar focus, ten pinned jump lists, sound output, clock and Quick Assist](Windows-access.md#native-taskbar-and-quick-actions). Show Resume without requesting activation and keep failed Windows handoffs from reopening the panel.
 - [x] F22. Share list selection and transfer shortcuts between compact Files and Explorer. Protect Windows and Alt combinations, leave Ctrl+Shift+X unassigned and ignore repeated actions.
@@ -97,6 +98,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [ ] F23: record every applicable native Windows access matrix row by OS build, edition, device capability and route; an unavailable stock feature and a failed VeyloraRx route are different outcomes.
 - [x] F22, F24. Generate command help from the parsed topic catalogue, dispatch panels by typed topic and support `performance`, `plans` and `pins`. Keep the original aliases.
 - [x] F22–F23. Build all 50 [numbered Windows taskbar actions](Windows-access.md#native-taskbar-and-quick-actions) from five gesture definitions. Verify keyboard order, passive preview and Reveal routing with simulated input.
+- [x] F22. Share the [file shortcut definitions](../src/VeyloraRx/FileGestureBindings.cs) across the compact launcher, Explorer windows and eight native menu hints. Keep unknown keys available to native controls.
 - [ ] F22: consolidate remaining gesture, CLI and keyboard command definitions and qualify physical key handling across input methods. Keep a clickable route to every essential panel.
 
 ## Everyday desktop

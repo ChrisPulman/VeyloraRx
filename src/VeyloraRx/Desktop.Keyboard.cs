@@ -34,19 +34,6 @@ internal sealed partial class Desktop
         return message.Message == MouseWheel ? ScrollResults(in message) : RouteKeyboard(in message, out passThrough);
     }
 
-    /// <summary>Maps Ctrl shortcuts shared by the compact list and every Explorer window.</summary>
-    /// <param name="key">Virtual key with Control held.</param>
-    /// <returns>List action or none for an unassigned chord.</returns>
-    private static FileGesture TransferGesture(int key) => key switch
-    {
-        'A' => FileGesture.Select,
-        'I' => FileGesture.Invert,
-        'C' => FileGesture.Copy,
-        'X' => FileGesture.Cut,
-        'V' => FileGesture.Paste,
-        _ => FileGesture.None,
-    };
-
     /// <summary>Identifies compact file commands with an assigned Shift chord.</summary>
     /// <param name="command">The recognized file shortcut.</param>
     /// <returns>Whether shift belongs to this command.</returns>
@@ -107,7 +94,7 @@ internal sealed partial class Desktop
             return key == EnterKey && KeyState(Shift) < 0 ? FileGesture.OpenWindow : FileGesture.None;
         }
 
-        return key == 'N' && KeyState(Shift) < 0 ? FileGesture.NewFolder : TransferGesture(key);
+        return key == 'N' && KeyState(Shift) < 0 ? FileGesture.NewFolder : FileGestureBindings.FromKey(key);
     }
 
     /// <summary>Handles the shared transfer selection on the window thread.</summary>

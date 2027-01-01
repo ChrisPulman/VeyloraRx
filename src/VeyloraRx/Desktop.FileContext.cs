@@ -173,7 +173,7 @@ internal sealed partial class Desktop
         var folders = view.CountVisibleFolders();
         _ = AppendMenu(menu, folders == view.Count ? 1U : 0U, MarkFiles, "Select files only");
         _ = AppendMenu(menu, folders == 0 ? 1U : 0U, MarkFolders, "Select folders only");
-        _ = AppendMenu(menu, selected == 1 ? 0U : 1U, MarkType, "Select same t&ype\tCtrl+Shift+I");
+        _ = AppendMenu(menu, selected == 1 ? 0U : 1U, MarkType, $"Select same t&ype\tCtrl+Shift+{FileGestureBindings.Invert}");
         var disabled = file ? 0U : 1U;
         _ = AppendMenu(menu, disabled, MarkSize, "Select same size");
         _ = AppendMenu(menu, disabled, MarkAttributes, "Select same attributes");
@@ -304,21 +304,21 @@ internal sealed partial class Desktop
         AppendFolderNavigation(menu, view, rows, browser?.FreeTabs ?? 0);
         if (view.Directory.Length > 0 && _operation is null)
         {
-            _ = AppendMenu(menu, disabled, (nuint)FilePart.Cut, "Cu&t\tCtrl+X");
-            _ = AppendMenu(menu, disabled, (nuint)FilePart.Copy, "&Copy\tCtrl+C");
-            _ = AppendMenu(menu, 0, (nuint)FilePart.Paste, "&Paste here\tCtrl+V");
+            _ = AppendMenu(menu, disabled, (nuint)FilePart.Cut, $"Cu&t\tCtrl+{FileGestureBindings.Cut}");
+            _ = AppendMenu(menu, disabled, (nuint)FilePart.Copy, $"&Copy\tCtrl+{FileGestureBindings.Copy}");
+            _ = AppendMenu(menu, 0, (nuint)FilePart.Paste, $"&Paste here\tCtrl+{FileGestureBindings.Paste}");
             _ = AppendMenu(menu, selected == 1 ? 0U : 1U, (nuint)FilePart.Rename, "Rena&me…");
             _ = AppendMenu(menu, disabled, (nuint)FilePart.Zip, "Compress to &ZIP…");
             _ = AppendMenu(menu, 0, (nuint)FilePart.New, "New &folder…");
             _ = AppendMenu(menu, 0, (nuint)FilePart.NewText, "New te&xt document…");
         }
 
-        _ = AppendMenu(menu, disabled, (nuint)FilePart.CopyPath, "Copy as pat&h\tCtrl+Shift+C");
+        _ = AppendMenu(menu, disabled, (nuint)FilePart.CopyPath, $"Copy as pat&h\tCtrl+Shift+{FileGestureBindings.Copy}");
         _ = AppendMenu(menu, Separator, 0, string.Empty);
-        _ = AppendMenu(menu, 0, MarkAll, "Select &all\tCtrl+A");
-        _ = AppendMenu(menu, 0, MarkNone, "Select &none\tCtrl+Shift+A");
+        _ = AppendMenu(menu, 0, MarkAll, $"Select &all\tCtrl+{FileGestureBindings.Select}");
+        _ = AppendMenu(menu, 0, MarkNone, $"Select &none\tCtrl+Shift+{FileGestureBindings.Select}");
         AppendGroupCommands(menu, view, selected, single.Verb == FileItem);
-        _ = AppendMenu(menu, 0, (nuint)FilePart.Invert, "&Invert selection\tCtrl+I");
+        _ = AppendMenu(menu, 0, (nuint)FilePart.Invert, $"&Invert selection\tCtrl+{FileGestureBindings.Invert}");
         _ = AppendMenu(menu, Separator, 0, string.Empty);
         browser?.AppendPresentationMenus(menu);
         _ = AppendMenu(menu, 0, FolderOptions, "File Explorer &Options…");

@@ -42,14 +42,7 @@ public sealed class WindowsRecoveryJournalPlatform : IRecoveryJournalPlatform, I
     }
 
     /// <summary>Gets the current exact process identity.</summary>
-    public static RecoveryOwner CurrentOwner
-    {
-        get
-        {
-            using var process = Process.GetCurrentProcess();
-            return Identify(process);
-        }
-    }
+    public static RecoveryOwner CurrentOwner { get; } = IdentifyCurrentProcess();
 
     /// <summary>Gets the per-user, per-session journal location.</summary>
     public static string JournalPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VeyloraRx", "recovery", $"session-{CurrentOwner.SessionId}.journal");
@@ -101,6 +94,14 @@ public sealed class WindowsRecoveryJournalPlatform : IRecoveryJournalPlatform, I
     /// <inheritdoc/>
     public bool SetVisible(RecoveryWindowIdentity window, bool visible) =>
         Matches(window) && _setVisible((nint)window.Handle, visible);
+
+    /// <summary>Captures the immutable identity once for this process lifetime.</summary>
+    /// <returns>The host process identity.</returns>
+    private static RecoveryOwner IdentifyCurrentProcess()
+    {
+        using var process = Process.GetCurrentProcess();
+        return Identify(process);
+    }
 
     /// <summary>Reads process creation identity without relying on PID alone.</summary>
     /// <param name="process">The owned process object.</param>
