@@ -160,6 +160,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F17. [Drag physical file and folder icons](Files.md#drag-files-between-apps) from standalone Explorer windows to Windows copy targets. Check private desktop gestures, OLE file-list round trips and source closure during a drag.
 - [x] F17. Offer [item check boxes](Files.md) per standalone Explorer window in Details, Compact and Content. Use native selection for pointer and keyboard toggles. Preserve application icon dragging and column alignment. See `ExplorerCheckTests.cs`.
 - [x] F17. Offer [shortcut creation](Files.md#drag-files-between-apps) with Ctrl+Shift on an Explorer icon. Check the requested effect against the OLE result for both copies and shortcuts.
+- [x] F17, F22. Add [New Folder](Files.md) with Ctrl+Shift+N in both file browsers. In standalone windows, add Alt+D, Ctrl+E, F3 and Ctrl+R and ignore held Ctrl+N repeats.
 - [ ] F17. Qualify physical outbound drags across applications and expand drop effects, Recycle Bin support, shell context menus, thumbnails, cloud activity and additional views. Keep the Windows Explorer button available.
 - [x] F17, F28. [Compact filtered folder rows](Native-AOT-evidence.md#filtered-folder-rows) and allocate display caches on first use. Verify the same logical indexes in both sort directions.
 - [x] F17, F28. [Share metadata across sort directions](Native-AOT-evidence.md#folder-sort-direction) and preserve a cold directory read across sort or filter changes. Provide both directions in compact Files.

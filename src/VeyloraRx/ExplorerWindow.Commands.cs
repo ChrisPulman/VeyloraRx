@@ -148,6 +148,24 @@ internal sealed partial class Desktop
         {
             switch (key)
             {
+                case 'D':
+                {
+                    const int Shift = 0x10;
+                    const int LeftWindows = 0x5B;
+                    const int RightWindows = 0x5C;
+                    ReadOnlySpan<int> modifiers = [ControlKey, Shift, LeftWindows, RightWindows];
+                    foreach (var modifier in modifiers)
+                    {
+                        if (_host.KeyState(modifier) < 0)
+                        {
+                            return false;
+                        }
+                    }
+
+                    Activate(FilePart.Address);
+                    break;
+                }
+
                 case LeftKey:
                 {
                     Activate(FilePart.Back);
@@ -181,6 +199,7 @@ internal sealed partial class Desktop
         /// <returns>Whether consumed.</returns>
         private bool RegularKey(int key, nint focus)
         {
+            const int SearchKey = 0x72;
             const int RenameKey = 0x71;
             const int RefreshKey = 0x74;
             switch (key)
@@ -200,6 +219,12 @@ internal sealed partial class Desktop
                 case EscapeKey:
                 {
                     FinishEntry();
+                    break;
+                }
+
+                case SearchKey:
+                {
+                    _ = SetFocus(_edit);
                     break;
                 }
 
@@ -231,14 +256,43 @@ internal sealed partial class Desktop
         private bool Control(int key, in NativeMessage message)
         {
             const int Tab = 0x09;
-            if (key is Tab or 'T' or 'W' or (>= '1' and <= '9'))
+            return key is Tab or 'T' or 'W' or (>= '1' and <= '9')
+                ? TabShortcut(key, message.Data)
+                : BrowserShortcut(key, message);
+        }
+
+        /// <summary>Routes navigation and folder commands separately from list transfers.</summary>
+        /// <param name="key">Virtual key pressed with Control.</param>
+        /// <param name="message">Original key and focused control.</param>
+        /// <returns>Whether consumed.</returns>
+        private bool BrowserShortcut(int key, in NativeMessage message)
+        {
+            if (key is not ('E' or 'F' or 'L' or 'N' or 'R'))
             {
-                return TabShortcut(key, message.Data);
+                return message.Window == _list && TransferKey(key, message.Data);
             }
 
+            if (_host.ProtectedChord(key, key == 'N'))
+            {
+                return false;
+            }
+
+            if ((message.Data & FileRepeat) != 0)
+            {
+                return true;
+            }
+
+            InvokeShortcut(key);
+            return true;
+        }
+
+        /// <summary>Invokes a validated browser shortcut once per press.</summary>
+        /// <param name="key">Registered navigation or folder key.</param>
+        private void InvokeShortcut(int key)
+        {
             switch (key)
             {
-                case 'F':
+                case 'E' or 'F':
                 {
                     _ = SetFocus(_edit);
                     break;
@@ -252,17 +306,17 @@ internal sealed partial class Desktop
 
                 case 'N':
                 {
-                    Activate(FilePart.Actions);
+                    const int Shift = 0x10;
+                    Activate(_host.KeyState(Shift) < 0 ? FilePart.New : FilePart.Actions);
                     break;
                 }
 
                 default:
                 {
-                    return message.Window == _list && TransferKey(key, message.Data);
+                    Activate(FilePart.Refresh);
+                    break;
                 }
             }
-
-            return true;
         }
 
         /// <summary>Handles tab commands once per press while leaving system chords available.</summary>

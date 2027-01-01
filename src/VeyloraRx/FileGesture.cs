@@ -27,4 +27,7 @@ internal enum FileGesture
 
     /// <summary>Open selected folders in a new window.</summary>
     OpenWindow = 6,
+
+    /// <summary>Enter a new folder name.</summary>
+    NewFolder = 7,
 }
