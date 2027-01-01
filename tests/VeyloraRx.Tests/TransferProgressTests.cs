@@ -25,8 +25,8 @@ public sealed partial class DesktopTests
             using var started = new ManualResetEventSlim();
             using var fixture = new FilesFixture(copy: (source, destination, meter) =>
             {
-                File.WriteAllText(Path.Join(destination, meter.CopyName!), "active");
-                File.WriteAllText(Path.Join(destination, ExplorerFiles.NewCopyName()), "retained");
+                File.WriteAllText(Path.Join(destination, meter.StagingName!), "active");
+                File.WriteAllText(Path.Join(destination, ExplorerFiles.NewStagingName()), "retained");
                 meter.Advance(Bytes);
                 meter.Notify(0);
                 meter.Notify(Environment.TickCount64 + Later);

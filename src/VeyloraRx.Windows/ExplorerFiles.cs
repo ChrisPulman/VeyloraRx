@@ -130,7 +130,7 @@ public static partial class ExplorerFiles
             throw new Win32Exception(AlreadyExists);
         }
 
-        var staging = Path.Join(parent, meter.CopyName ?? NewCopyName());
+        var staging = Path.Join(parent, meter.StagingName ?? NewStagingName());
         var state = GCHandle.Alloc(meter);
         try
         {
@@ -152,8 +152,8 @@ public static partial class ExplorerFiles
     }
 
     /// <summary>Creates a fixed-length sibling name independent of source component length.</summary>
-    /// <returns>A new name reserved by the native copy or directory creation.</returns>
-    internal static string NewCopyName() => $".VeyloraRx-{Guid.NewGuid():N}.partial";
+    /// <returns>A new name reserved when the worker creates its file or directory.</returns>
+    internal static string NewStagingName() => $".VeyloraRx-{Guid.NewGuid():N}.partial";
 
     /// <summary>Publishes one completed root without replacing a destination created during the transfer.</summary>
     /// <param name="staging">Exclusive sibling containing the completed file or tree.</param>

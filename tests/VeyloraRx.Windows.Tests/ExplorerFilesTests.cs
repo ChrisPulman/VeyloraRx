@@ -256,6 +256,30 @@ public sealed class ExplorerFilesTests
         }
     }
 
+    /// <summary>Preserves an existing staging file and never publishes a conflicting archive.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task ZipStagingCollisionPreservesExistingData()
+    {
+        var root = Directory.CreateTempSubdirectory(DirectoryPrefix);
+        try
+        {
+            var source = Path.Join(root.FullName, ItemName);
+            await File.WriteAllTextAsync(source, OriginalBytes);
+            var meter = new TransferMeter(CancellationToken.None) { StagingName = ExplorerFiles.NewStagingName() };
+            var staging = Path.Join(root.FullName, meter.StagingName!);
+            await File.WriteAllTextAsync(staging, PreservedBytes);
+            await Assert.That(() => ExplorerFiles.CreateZipTracked(root.FullName, "archive", [source], meter)).Throws<IOException>();
+            await Assert.That(await File.ReadAllTextAsync(staging)).IsEqualTo(PreservedBytes);
+            await Assert.That(await File.ReadAllTextAsync(source)).IsEqualTo(OriginalBytes);
+            await Assert.That(File.Exists(Path.Join(root.FullName, "archive.zip"))).IsFalse();
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
     /// <summary>Honors pre-start cancellation and the unmanaged callback ABI without touching user data.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]

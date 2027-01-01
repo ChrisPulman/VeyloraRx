@@ -46,7 +46,7 @@ public static partial class ExplorerFiles
         }
 
         ValidateZipSources(root, sources, token);
-        var staging = Path.Join(root, $".{Guid.NewGuid():N}.partial");
+        var staging = Path.Join(root, meter.StagingName ?? NewStagingName());
         WriteZip(staging, target, sources, meter);
     }
 
