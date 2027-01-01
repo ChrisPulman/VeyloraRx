@@ -8,7 +8,7 @@ A read-only inspection of Windows 11 File Explorer on 31 December 2026 used a lo
 | --- | --- | --- |
 | View | Extra large, large, medium and small icons, list, details, tiles, content | The standalone **View** context menu selects Details, Compact, Content, List and Tiles. The toolbar button cycles through the same choices. [Keyboard shortcuts](Files.md#view-shortcuts) select four views directly. Use Windows Explorer for icon grids and multi-column layouts. |
 | Panes | Navigation, details, preview | Places and a responsive details pane with application icons. Content previews remain in Windows Explorer. |
-| Show | Compact view, item check boxes, file name extensions, hidden items | Standalone windows offer **Item check boxes** beside **View**. Density and hidden items are selectable. Extensions are shown. |
+| Show | Compact view, item check boxes, file name extensions, hidden items | Standalone windows offer **Item check boxes** beside **View**. Density and hidden items are selectable. **View → File name extensions** can shorten common document and media names in this window. Extensions are visible by default. |
 | Sort | Name, date modified, type, more, ascending, descending | In standalone folders use **Sort by** to choose a field and direction. Click name, date modified, type or size. Click again to reverse. In compact Files, choose the same sort field again in View. |
 | Group by | Name, date modified, type, size, date created, authors, tags, title | Use Windows Explorer for groups and additional properties. |
 | New | Folder, shortcut, bitmap, text, compressed folder and registered templates | New folders, empty text documents and [ZIP archives](Files.md#zip-archives) in both file surfaces. Windows Explorer supplies the other templates. |

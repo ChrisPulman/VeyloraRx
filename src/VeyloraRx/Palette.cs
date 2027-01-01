@@ -409,14 +409,21 @@ internal sealed partial class Palette : IDisposable
     private static void Text(nint dc, string label, NativeRect bounds, nint font, uint color, uint format) =>
         _ = DrawLabel(dc, label, bounds, font, color, format);
 
-    /// <inheritdoc cref="Text"/>
+    /// <summary>Draws a complete label or its visible prefix.</summary>
+    /// <param name="dc">Device context.</param>
+    /// <param name="label">Original text.</param>
+    /// <param name="bounds">Destination rectangle.</param>
+    /// <param name="font">Selected font.</param>
+    /// <param name="color">Foreground colour.</param>
+    /// <param name="format">Native drawing flags.</param>
+    /// <param name="length">Optional visible prefix length for file names.</param>
     /// <returns>Height drawn in device pixels, for positioning following text without a second measurement.</returns>
-    private static int DrawLabel(nint dc, string label, NativeRect bounds, nint font, uint color, uint format)
+    private static int DrawLabel(nint dc, string label, NativeRect bounds, nint font, uint color, uint format, int? length = null)
     {
         _ = SetTextColor(dc, color);
         _ = SetBkMode(dc, 1);
         var previous = SelectObject(dc, font);
-        var height = DrawText(dc, label, label.Length, ref bounds, format);
+        var height = DrawText(dc, label, length ?? label.Length, ref bounds, format);
         _ = SelectObject(dc, previous);
         return height;
     }

@@ -82,7 +82,9 @@ The popup checks the selection again after Windows returns the command. Changing
 
 ## View shortcuts
 
-Each standalone Explorer window keeps its own view across tabs. Right-click the list or press **Shift+F10** and open **View** to choose Details, Compact, Content, List or Tiles. Check marks show the current layout and the settings for **Item check boxes**, **Details pane** and **Hidden items**. The toolbar **View** button still cycles through layouts. Changing layouts keeps the current folder, filter and selection.
+Each standalone Explorer window keeps its own view across tabs. Right-click the list or press **Shift+F10** and open **View** to choose Details, Compact, Content, List or Tiles. Check marks show the current layout and the settings for **Item check boxes**, **Details pane**, **File name extensions** and **Hidden items**. The toolbar **View** button still cycles through layouts. Changing layouts keeps the current folder, filter and selection.
+
+**File name extensions** starts on in every new window. Turn it off to shorten the name column for [common documents, images, music and video](../src/VeyloraRx/ExplorerFileName.cs). For example, `Agenda.pdf` appears as `Agenda`. Folders, dotfiles, unfamiliar suffixes and names such as `Agenda.pdf.exe` stay intact. The details pane, full paths, searches and file operations still use the original name. The setting applies to all tabs in the current window.
 
 In a folder, use **Sort by** to choose Name, Date modified, Type or Size, then choose Ascending or Descending. Name and Type start in ascending order. Date modified and Size start with the newest or largest item. Selecting a checked sort option leaves the order unchanged. The drive overview and indexed search keep their own result order.
 
@@ -180,6 +182,8 @@ Select up to 1,024 items in a folder in either surface for a batch. Open, Open w
 Drag from the icon at the left of a row in any view. Select multiple items with check boxes, Ctrl or Shift first, then release the modifier before starting the drag. Clicking a selected icon without dragging leaves just that row selected. Dragging outside the icon area keeps the list’s normal selection behavior. Start in a loaded folder after finishing any edits. The drive overview and all-drive search results do not start drags.
 
 For shortcuts, hold **Ctrl+Shift** before pressing a selected icon and drag to a Windows destination that supports links. The initial press chooses the operation for the entire drag. A plain drag offers only a copy. A shortcut drag offers only links. Neither offers a move. To change the operation, press **Esc** and start again.
+
+Revealing Windows, locking the session or quitting releases a pending icon press. VeyloraRx also checks for a pending recovery request before passing the selection to Windows. Once the Windows drag loop starts, press **Esc** to cancel.
 
 When the pointer crosses the system drag threshold, VeyloraRx sends up to 1,024 paths in a single Unicode file list of up to 1 MiB. It uses a [Windows data object](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shcreatedataobject) and the [shell drag loop](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shdodragdrop). Preparing the offer reads no file contents and leaves the clipboard and pending paste selection alone. Press **Esc** to cancel the Windows drag. The destination controls any subsequent copy or shortcut creation, including conflict prompts, cloud downloads and completion. **Drop accepted** and **Shortcut drop accepted** report acceptance only. If the destination returns a different effect, VeyloraRx reports **Drag cancelled**.
 

@@ -31,6 +31,9 @@ internal sealed partial class Desktop
     /// <summary>Order from high to low.</summary>
     internal const int SortDescending = 14;
 
+    /// <summary>Toggle file suffixes for common document and media types.</summary>
+    internal const int ViewExtensions = 15;
+
     /// <summary>Attaches a child to the root menu or releases it immediately on failure.</summary>
     /// <param name="parent">Menu that owns all attached children until tracking ends.</param>
     /// <param name="child">Newly allocated popup or zero.</param>
@@ -56,6 +59,9 @@ internal sealed partial class Desktop
     /// <summary>Builds the menu from the current window's presentation state.</summary>
     internal sealed partial class ExplorerWindow
     {
+        /// <summary>Whether common file extensions are visible in this window.</summary>
+        private bool _showExtensions = true;
+
         /// <summary>Gets the number of additional folders that fit in this window.</summary>
         internal int FreeTabs => ExplorerTabs.TabLimit - _tabs.Count;
 
@@ -117,6 +123,7 @@ internal sealed partial class Desktop
             _ = AppendMenu(menu, Separator, 0, string.Empty);
             Choice(menu, (int)FilePart.Checks, "&Item check boxes", _checks);
             Choice(menu, (int)FilePart.Details, "Details &pane", _details);
+            Choice(menu, ViewExtensions, "File name &extensions", _showExtensions);
             Choice(menu, Exposure, "&Hidden items", _hidden);
         }
 
@@ -156,6 +163,11 @@ internal sealed partial class Desktop
                 {
                     Sort(SortColumn);
                 }
+            }
+            else if (command == ViewExtensions)
+            {
+                _showExtensions = !_showExtensions;
+                _ = InvalidateRect(_list, 0, 0);
             }
             else if (command != (int)SortColumn)
             {
