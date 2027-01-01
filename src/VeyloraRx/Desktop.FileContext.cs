@@ -49,6 +49,28 @@ internal sealed partial class Desktop
     /// <summary>Gets a value indicating whether a stable folder projection owns the launcher list.</summary>
     private bool CompactMenuReady => State.Page == ShellPage.Files && !_folderPending && _fileMode.Length == 0;
 
+    /// <summary>Offers open commands only for a single valid target.</summary>
+    /// <param name="menu">Owned menu.</param>
+    /// <param name="single">Single selected row or default.</param>
+    private static void AppendOpenCommands(nint menu, in Tile single)
+    {
+        if (!CanShowProperties(single))
+        {
+            return;
+        }
+
+        _ = AppendMenu(menu, 0, OpenItem, "&Open\tEnter");
+        if (!Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(single.Target.AsSpan())).IsEmpty)
+        {
+            _ = AppendMenu(menu, 0, OpenLocation, "Open file &location");
+        }
+
+        if (single.Verb == FileItem)
+        {
+            _ = AppendMenu(menu, 0, (nuint)FilePart.OpenWith, "Open &with…");
+        }
+    }
+
     /// <summary>Offers only navigation commands that can open the entire selection.</summary>
     /// <param name="menu">Native context menu.</param>
     /// <param name="view">Stable projection.</param>
@@ -178,9 +200,9 @@ internal sealed partial class Desktop
     /// <param name="list">File list.</param>
     /// <param name="data">Context position.</param>
     /// <param name="view">Displayed folder snapshot.</param>
-    /// <param name="freeTabs">Remaining tab slots, zero in compact Files.</param>
+    /// <param name="browser">Standalone window for view and sort options.</param>
     /// <returns>Chosen command or zero.</returns>
-    private int FilePopup(nint owner, nint list, nint data, FolderView view, int freeTabs = 0)
+    private int FilePopup(nint owner, nint list, nint data, FolderView view, ExplorerWindow? browser = null)
     {
         const uint ReturnCommand = 0x182;
         const uint Unavailable = 0x3;
@@ -201,7 +223,7 @@ internal sealed partial class Desktop
             var selected = SelectedFileCount(list);
             Span<int> before = stackalloc int[Math.Clamp(selected, 0, MaximumItems)];
             var captured = ReadIndexes(list, before);
-            BuildFileMenu(menu, view, selected, captured, freeTabs);
+            BuildFileMenu(menu, view, selected, captured, browser);
             _fileMenuCancelled = false;
             _trackingFileMenu = true;
             var command = TrackFileMenu(menu, ReturnCommand, x, y, owner, 0);
@@ -225,27 +247,15 @@ internal sealed partial class Desktop
     /// <param name="view">Captured projection.</param>
     /// <param name="selected">Native selection count.</param>
     /// <param name="rows">Bounded selected indexes.</param>
-    /// <param name="freeTabs">Remaining slots in the invoking window.</param>
-    private void BuildFileMenu(nint menu, FolderView view, int selected, ReadOnlySpan<int> rows, int freeTabs)
+    /// <param name="browser">Standalone window for presentation commands.</param>
+    private void BuildFileMenu(nint menu, FolderView view, int selected, ReadOnlySpan<int> rows, ExplorerWindow? browser)
     {
         const uint Separator = 0x800;
         var single = rows.Length == 1 ? view.Row(rows[0], true) : default;
         var disabled = selected is < 1 or > MaximumItems ? 1U : 0U;
-        if (CanShowProperties(single))
-        {
-            _ = AppendMenu(menu, 0, OpenItem, "&Open\tEnter");
-            if (!Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(single.Target.AsSpan())).IsEmpty)
-            {
-                _ = AppendMenu(menu, 0, OpenLocation, "Open file &location");
-            }
+        AppendOpenCommands(menu, single);
 
-            if (single.Verb == FileItem)
-            {
-                _ = AppendMenu(menu, 0, (nuint)FilePart.OpenWith, "Open &with…");
-            }
-        }
-
-        AppendFolderNavigation(menu, view, rows, freeTabs);
+        AppendFolderNavigation(menu, view, rows, browser?.FreeTabs ?? 0);
         if (view.Directory.Length > 0 && _operation is null)
         {
             _ = AppendMenu(menu, disabled, (nuint)FilePart.Cut, "Cu&t\tCtrl+X");
@@ -264,6 +274,7 @@ internal sealed partial class Desktop
         AppendGroupCommands(menu, view, selected);
         _ = AppendMenu(menu, 0, (nuint)FilePart.Invert, "&Invert selection\tCtrl+I");
         _ = AppendMenu(menu, Separator, 0, string.Empty);
+        browser?.AppendPresentationMenus(menu);
         _ = AppendMenu(menu, 0, (nuint)FilePart.Refresh, "&Refresh");
         _ = AppendMenu(menu, 0, (nuint)FilePart.Windows, "Show in Windows &Explorer");
         _ = AppendMenu(menu, disabled, (nuint)FilePart.Properties, "P&roperties\tAlt+Enter");
@@ -416,7 +427,7 @@ internal sealed partial class Desktop
             }
 
             var view = _view;
-            var command = _host.FilePopup(Window, _list, data, view, ExplorerTabs.TabLimit - _tabs.Count);
+            var command = _host.FilePopup(Window, _list, data, view, this);
             if (!BrowserMenuReady || !ReferenceEquals(view, _view))
             {
                 return;
@@ -436,7 +447,7 @@ internal sealed partial class Desktop
             }
             else if (command > OpenItem && command != (int)FilePart.Invert)
             {
-                Activate((FilePart)command);
+                ApplyPopupCommand(command);
             }
         }
     }

@@ -82,7 +82,9 @@ The popup checks the selection again after Windows returns the command. Changing
 
 ## View shortcuts
 
-Each standalone Explorer window keeps its own view across tabs. Use **View** to cycle through all five presentations, including Compact, or press a shortcut to jump to a specific layout. Switching keeps the current folder, filter and selection.
+Each standalone Explorer window keeps its own view across tabs. Right-click the list or press **Shift+F10** and open **View** to choose Details, Compact, Content, List or Tiles. Check marks show the current layout and the settings for **Item check boxes**, **Details pane** and **Hidden items**. The toolbar **View** button still cycles through layouts. Changing layouts keeps the current folder, filter and selection.
+
+In a folder, use **Sort by** to choose Name, Date modified, Type or Size, then choose Ascending or Descending. Name and Type start in ascending order. Date modified and Size start with the newest or largest item. Selecting a checked sort option leaves the order unchanged. The drive overview and indexed search keep their own result order.
 
 | Shortcut | View | What the row shows |
 | --- | --- | --- |
