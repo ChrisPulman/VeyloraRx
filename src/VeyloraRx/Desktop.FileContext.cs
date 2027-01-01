@@ -46,6 +46,9 @@ internal sealed partial class Desktop
     /// <summary>Open the registered Windows Indexing Options.</summary>
     internal const int IndexingOptions = 35;
 
+    /// <summary>Create a native shortcut alongside the selected file or folder.</summary>
+    internal const int CreateShortcut = 36;
+
     /// <summary>Prevents a second context request from changing selection during native tracking.</summary>
     private bool _trackingFileMenu;
 
@@ -307,7 +310,9 @@ internal sealed partial class Desktop
             _ = AppendMenu(menu, disabled, (nuint)FilePart.Cut, $"Cu&t\tCtrl+{FileGestureBindings.Cut}");
             _ = AppendMenu(menu, disabled, (nuint)FilePart.Copy, $"&Copy\tCtrl+{FileGestureBindings.Copy}");
             _ = AppendMenu(menu, 0, (nuint)FilePart.Paste, $"&Paste here\tCtrl+{FileGestureBindings.Paste}");
-            _ = AppendMenu(menu, selected == 1 ? 0U : 1U, (nuint)FilePart.Rename, "Rena&me…");
+            var singleOnly = rows.Length == 1 ? 0U : 1U;
+            _ = AppendMenu(menu, singleOnly, (nuint)FilePart.Rename, "Rena&me…");
+            _ = AppendMenu(menu, singleOnly, CreateShortcut, "Create shortcut");
             _ = AppendMenu(menu, disabled, (nuint)FilePart.Zip, "Compress to &ZIP…");
             _ = AppendMenu(menu, 0, (nuint)FilePart.New, "New &folder…");
             _ = AppendMenu(menu, 0, (nuint)FilePart.NewText, "New te&xt document…");
@@ -394,7 +399,11 @@ internal sealed partial class Desktop
         ReadCompactSelection();
         try
         {
-            if (command == OpenItem)
+            if (command == CreateShortcut)
+            {
+                StartTransfer(ShortcutAction, [CurrentRow.Target], view.Directory, string.Empty);
+            }
+            else if (command == OpenItem)
             {
                 ActivateFileRow(CurrentRow);
             }
@@ -495,7 +504,11 @@ internal sealed partial class Desktop
             _host.ApplyMarks(_list, command, view);
             ReadSelection();
             Repaint();
-            if (command == OpenItem)
+            if (command == CreateShortcut)
+            {
+                _host.StartTransfer(ShortcutAction, [Selected.Target], view.Directory, string.Empty);
+            }
+            else if (command == OpenItem)
             {
                 OpenSelected();
             }

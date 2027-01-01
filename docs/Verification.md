@@ -1,5 +1,11 @@
 # Windows x64 preview verification
 
+## Windows shortcut creation
+
+Release run `6cc5fab658ef412088cc6047dca565ad` on base `d6985f1` used ReactiveDB 0.1.0-alpha.2. All 1,746 TUnit tests in 16 suites passed without skips. The combined verifier confirmed 100% line and branch coverage across 307 production files without exclusions.
+
+Both the compact and standalone file menus created shell links for a file and a folder on isolated desktops. The tests checked the persisted header, preservation of the target and unchanged shortcut bytes on a second attempt. A separate Windows test read back the executable target without invoking it and exercised pre-cancellation, a missing source and a rejected shell status. These tests do not simulate power loss during shell serialization.
+
 ## Explorer wheel input and media previews
 
 Release run `aab4c161fa8a49299513db936df20740` with ReactiveDB 0.1.0-alpha.2 passed all 1,737 TUnit tests in 16 suites without skips. Combined line and branch coverage reached 100% across 306 production files without exclusions. The shell and client win-x64 Native AOT distributions contained zero DLLs.

@@ -44,6 +44,12 @@ Folder navigation accepts up to eight folders or drives. If the selection includ
 
 Properties asks Windows for the selected path’s [registered property sheet](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/ns-shellapi-shellexecuteinfow). Windows chooses the tabs for the file type and installed extensions. If Windows rejects the request, VeyloraRx reports the error and leaves the file unopened.
 
+## Create shortcut
+
+In the compact file list or a standalone Explorer window, select one file or folder, press **Shift+F10** and choose **Create shortcut**. For example, selecting `Guide.pdf` creates `Guide.pdf - Shortcut.lnk` in the same folder. The command requires a loaded folder and an idle transfer worker. It does not launch the item or replace an existing shortcut. Rename the existing shortcut first if you want another one.
+
+The worker saves the link to a new sibling `.partial` file through a [Windows file stream](https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/nf-shlwapi-shcreatestreamonfileex). It closes the stream and checks cancellation before publishing the final name. A crash or a competing write can leave a partial file. The original target stays in place.
+
 ## ZIP archives
 
 Choose **ZIP** in the standalone toolbar or **Actions → Compress to ZIP…** in compact Files. With no selection the compact command is **New ZIP archive…**. Enter a single name. VeyloraRx adds `.zip` unless the name already includes that extension. The archive appears alongside the selected items. The operation leaves the originals and any existing destination untouched.
@@ -70,7 +76,7 @@ Right-click a file or folder in either view, or use **Shift+F10** or the **Menu*
 
 | Selection | Commands |
 | --- | --- |
-| One file or folder | **Open**, **Rename** and **Properties**. **Open file location** opens the containing folder in a new VeyloraRx window and selects the item. **Open with** is available for a file. |
+| One file or folder | **Open**, **Rename** and **Properties**. In a folder, **Create shortcut** writes a [Windows shortcut](#create-shortcut) beside the item. **Open file location** opens the containing folder in a new VeyloraRx window and selects the item. **Open with** is available for a file. |
 | 1–8 folders or drives | **Open in new window** opens one tab per folder in display order. Standalone Explorer also offers **Open in new tabs** when every folder fits in the current window. Including a file removes both commands. |
 | Up to 1,024 items in a folder | **Cut**, **Copy**, **Copy as path** and **Compress to ZIP**. Cut stages a move within VeyloraRx. It leaves the originals in place until you paste. |
 | Folder list | **Select files only** and **Select folders only** act on all visible results, including rows outside the viewport. **Select same type** requires one selected item. **Select same size** and **Select same attributes** require one file. They match the exact byte length or the full Windows attribute flags across the filtered folder. Neither command reads file contents or identifies duplicates. |
