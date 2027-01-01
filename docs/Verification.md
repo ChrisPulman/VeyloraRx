@@ -1,5 +1,13 @@
 # Windows x64 preview verification
 
+## Windows Settings handoffs and Explorer view shortcuts
+
+Release run `bb6bf25d2d7d47678ab776865fbdc06e` based on `a7cccb8` passed 1,778 TUnit tests across 16 suites with no skips. Combined coverage reached 100% of lines and branches for 309 production files without exclusions. Both Windows x64 Native AOT output directories contained zero DLLs.
+
+The published client listed `settings-page` in help. Missing IDs, `ms-settings:taskbar`, `display extra` and `Taskbar` each returned `invalid_usage` with exit code 2. The host test used a recording adapter for all catalogue entries. It verifies routing independently of page availability on any particular Windows installation.
+
+The private desktop test inspected the native Details pane menu check mark after Alt+Shift+P, a held key, protected combinations and a second press from Search. A warmed loop of 10,000 view and Settings lookups allocated zero managed bytes on its thread. This measurement excludes initialisation, UI rendering, IPC and Windows activation. Physical keyboard layouts and live Settings launches remain separate qualification work.
+
 ## Appbar removal and reentrant recovery
 
 Release run `0d629c9ea7004fb7962f870fb966f894` on the changes based on `25363b2` passed all 1,774 TUnit tests across 16 suites with no skips. All 309 production files reached 100% combined line and branch coverage without exclusions. The desktop project covered 7,455 lines and 5,125 branches.

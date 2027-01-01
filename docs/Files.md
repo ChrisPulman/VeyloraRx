@@ -91,6 +91,8 @@ The popup checks the selection again after Windows returns the command. Changing
 
 Each standalone Explorer window keeps its own view across tabs. Right-click the list or press **Shift+F10** and open **View** to choose Details, Compact, Content, List or Tiles. Check marks show the current layout and the settings for **Item check boxes**, **Navigation pane**, **Details pane**, **File name extensions** and **Hidden items**. The toolbar **View** button still cycles through layouts. Changing layouts keeps the current folder, filter and selection.
 
+Press **Alt+Shift+P** to toggle the **Details pane** from the list, address field or search box. The pane appears when the window is wide enough. Holding the shortcut toggles it once. The toolbar and **View** menu share this setting. Windows-key and Ctrl+Alt combinations pass through the Alt shortcut handler.
+
 With focus in the file list, hold **Ctrl** and scroll up to advance through Details, Compact, Content, List and Tiles. Scroll down to go back. Precision wheels accumulate partial steps separately in each window. The list reuses the current folder snapshot.
 
 Use **View → Navigation pane** to hide the places list and give the file list more room. Turn it back on to show places when the window is wide enough. Other windows keep their own settings.

@@ -308,6 +308,12 @@ public static class SystemControls
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public static string? Shortcut(string id) => ById.GetValueOrDefault(id).Label;
 
+    /// <summary>Restricts direct Settings requests to registered Windows Settings targets.</summary>
+    /// <param name="id">Exact catalogue identifier.</param>
+    /// <returns>Whether the identifier opens a Settings page.</returns>
+    public static bool IsSettingsPage(string id) =>
+        ById.TryGetValue(id, out var entry) && entry.Control.Target.StartsWith("ms-settings:", StringComparison.Ordinal);
+
     /// <summary>Matches a trimmed access filter against metadata or a displayed or compact chord.</summary>
     /// <param name="control">The catalogue action.</param>
     /// <param name="query">The search text, such as Win+Space.</param>

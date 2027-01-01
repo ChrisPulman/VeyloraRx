@@ -65,6 +65,10 @@ Automated write tests use simulated devices. For hardware validation, check exte
 
 ## Direct Settings pages
 
+Run `VeyloraRxCtl settings-page taskbar` to open Windows taskbar preferences. For a structured reply, use `VeyloraRxCtl settings-page network-wifi --json`. A `handed_off` response means Windows accepted the request. Edition, device support and policy determine which controls appear.
+
+The command accepts one exact, lower-case [catalogue ID](../src/VeyloraRx.Controls/SystemControls.cs) registered with an `ms-settings:` target. Raw URIs, arguments, keyboard commands, folders and Control Panel items are rejected. Use `VeyloraRxCtl settings` for VeyloraRx preferences. Use `VeyloraRxCtl access ms-settings:` to browse Windows pages without launching one. The filters below include partial matches. Only complete identifiers work with `settings-page`.
+
 Type a filter in **Windows shortcuts and settings** or prefix it with a comma in the launcher to search only Windows controls. For example, `,sound-defaultinputproperties` finds the default microphone properties. From a terminal, `VeyloraRxCtl access "optional updates"` shows the matching row. Select it to open the Windows page. These filters cannot supply arbitrary launch arguments.
 
 | Filter | Destination |

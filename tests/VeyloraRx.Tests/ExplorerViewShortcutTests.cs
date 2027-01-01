@@ -18,6 +18,71 @@ public sealed partial class DesktopTests
         await Assert.That(trace).IsEqualTo("True:34:38|True:38:38|True:74:38|True:62:38|True:62:38|False:62:38|False:62:38|False:62:38|False:62:38|True|True|62:38");
     }
 
+    /// <summary>Checks warmed menu, gesture and catalogue lookups on the calling thread.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task ExplorerViewLookupsDoNotAllocate()
+    {
+        const int Iterations = 10_000;
+        const string Page = "taskbar";
+        var view = ExplorerRows.FromKey('6')!;
+        await Assert.That(view.Menu).IsEqualTo("&Details\tCtrl+Shift+6");
+        await Assert.That(Controls.SystemControls.IsSettingsPage(Page)).IsTrue();
+        var matches = 0;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < Iterations; i++)
+        {
+            var rows = ExplorerRows.FromCommand(view.Command);
+            if (rows.Next.Previous == ExplorerRows.FromKey(rows.Menu[^1]) && Controls.SystemControls.IsSettingsPage(Page))
+            {
+                matches++;
+            }
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        await Assert.That(matches).IsEqualTo(Iterations);
+        await Assert.That(allocated).IsEqualTo(0L);
+    }
+
+    /// <summary>Pairs pane visibility with its native menu and preserves reserved combinations.</summary>
+    /// <returns>The asynchronous assertion.</returns>
+    [Test]
+    public async Task ExplorerViewPaneGesture()
+    {
+        var trace = await SessionTrace(static () =>
+        {
+            const int Repeat = 1 << 30;
+            using var fixture = new FilesFixture { ShiftDown = true };
+            using var browser = fixture.Host.OpenExplorer(fixture.Data);
+            WaitBrowser(fixture, browser, InitialFileCount);
+            var list = GetDlgItem(browser.Window, Desktop.FolderList);
+            var key = new NativeMessage { Window = list, Message = 0x104, Word = 'P' };
+            var visible = new List<string>();
+            fixture.Popup = (menu, _, _, _) =>
+            {
+                visible.Add(Checked(menu, (int)FilePart.Details).ToString());
+                return 0;
+            };
+            void Inspect() => _ = SendMessage(browser.Window, Desktop.FileContextMessage, (nuint)list, -1);
+
+            Inspect();
+            visible.Add(browser.Key(key).ToString());
+            visible.Add(browser.Key(key with { Data = Repeat }).ToString());
+            Inspect();
+            visible.Add(browser.Key(key with { Word = 'D' }).ToString());
+            fixture.WindowsDown = true;
+            visible.Add(browser.Key(key).ToString());
+            fixture.WindowsDown = false;
+            fixture.ControlDown = true;
+            visible.Add(browser.Key(key with { Word = SubmitKey }).ToString());
+            fixture.ControlDown = false;
+            visible.Add(browser.Key(key with { Window = GetDlgItem(browser.Window, BrowserSearch) }).ToString());
+            Inspect();
+            return visible;
+        });
+        await Assert.That(trace).IsEqualTo("True|True|True|False|False|False|False|True|True");
+    }
+
     /// <summary>Routes modified digits to two independent Explorer windows.</summary>
     /// <returns>View, pass-through and tab selection observations.</returns>
     private static unsafe List<string> CheckExplorerViewShortcuts()

@@ -88,4 +88,7 @@ public enum CommandTopic
 
     /// <summary>Opens a registered Windows Control Panel item.</summary>
     Panel = 37,
+
+    /// <summary>Opens one registered Windows Settings page by its catalogue identifier.</summary>
+    SettingsPage = 38,
 }
