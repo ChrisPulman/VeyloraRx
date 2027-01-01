@@ -163,9 +163,14 @@ internal sealed partial class Desktop
         _ = AppendMenu(menu, selected == 1 ? 0U : 1U, MarkType, "Select same t&ype\tCtrl+Shift+I");
     }
 
-    /// <summary>Withdraws an active file menu before yielding Windows input or clearing session data.</summary>
-    private void CancelFileMenu()
+    /// <summary>Cancels pending drags and file menus before yielding Windows input or clearing session data.</summary>
+    private void CancelFileInput()
     {
+        foreach (var browser in _explorers.Values)
+        {
+            browser.CancelDrag();
+        }
+
         if (!_trackingFileMenu || _fileMenuCancelled)
         {
             return;
@@ -178,13 +183,13 @@ internal sealed partial class Desktop
     /// <summary>Ends modal input before posting shutdown to the outer message pump.</summary>
     private void QuitDesktop()
     {
-        CancelFileMenu();
+        CancelFileInput();
         PostQuitMessage(0);
     }
 
-    /// <summary>Honours a guard request even when its window notification is behind the menu result.</summary>
+    /// <summary>Honours a guard request even when its window notification is behind the input event.</summary>
     /// <returns>Whether the pending action must be discarded.</returns>
-    private bool CheckMenuReveal()
+    private bool CheckFileReveal()
     {
         if (!RevealPending)
         {
@@ -206,7 +211,7 @@ internal sealed partial class Desktop
     {
         const uint ReturnCommand = 0x182;
         const uint Unavailable = 0x3;
-        if (_trackingFileMenu || CheckMenuReveal())
+        if (_trackingFileMenu || CheckFileReveal())
         {
             return 0;
         }
@@ -227,7 +232,7 @@ internal sealed partial class Desktop
             _fileMenuCancelled = false;
             _trackingFileMenu = true;
             var command = TrackFileMenu(menu, ReturnCommand, x, y, owner, 0);
-            if (CheckMenuReveal() || _fileMenuCancelled || (GetMenuState(menu, (uint)command, 0) & Unavailable) != 0)
+            if (CheckFileReveal() || _fileMenuCancelled || (GetMenuState(menu, (uint)command, 0) & Unavailable) != 0)
             {
                 return 0;
             }

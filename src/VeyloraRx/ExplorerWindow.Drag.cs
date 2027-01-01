@@ -24,6 +24,18 @@ internal sealed partial class Desktop
         /// <summary>Origin in frame coordinates.</summary>
         private long _dragOrigin;
 
+        /// <summary>Releases only capture held for this file gesture.</summary>
+        internal void CancelDrag()
+        {
+            if (_dragRow < 0)
+            {
+                return;
+            }
+
+            _dragRow = -1;
+            _ = ReleaseCapture();
+        }
+
         /// <summary>Expands signed mouse message coordinates into a native POINT.</summary>
         /// <param name="data">Packed signed shorts.</param>
         /// <returns>Two signed client coordinates.</returns>
@@ -67,18 +79,6 @@ internal sealed partial class Desktop
             _dragRow = row;
             _ = SetCapture(Window);
             return true;
-        }
-
-        /// <summary>Releases only capture held for this file gesture.</summary>
-        private void CancelDrag()
-        {
-            if (_dragRow < 0)
-            {
-                return;
-            }
-
-            _dragRow = -1;
-            _ = ReleaseCapture();
         }
 
         /// <summary>Handles the frame's capture until the gesture ends.</summary>
@@ -146,6 +146,11 @@ internal sealed partial class Desktop
             }
 
             CancelDrag();
+            if (_host.CheckFileReveal())
+            {
+                return;
+            }
+
             var paths = CapturePaths(_list, _view, SelectionCount);
             var status = _host.DragFiles(paths, _dragLink);
             if (_owner.IsClosed)

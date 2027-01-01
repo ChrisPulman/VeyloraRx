@@ -465,7 +465,7 @@ internal sealed partial class Desktop : IDisposable
     {
         _ = Interlocked.Increment(ref _revealGeneration);
         _revealed = true;
-        CancelFileMenu();
+        CancelFileInput();
 
         // The owner now holds the latch. A later independent signal must remain
         // distinguishable from this one, even if its window message is delayed.

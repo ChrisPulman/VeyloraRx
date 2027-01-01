@@ -23,7 +23,7 @@ internal sealed partial class Desktop
     /// <param name="reason">The Windows session event.</param>
     private void SessionChanged(nuint reason)
     {
-        CancelFileMenu();
+        CancelFileInput();
         _consumed = 0;
         _removal = null;
         _sessions!.HandleSessionChange(reason);

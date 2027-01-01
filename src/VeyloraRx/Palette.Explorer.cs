@@ -90,7 +90,7 @@ internal sealed partial class Palette
     /// <param name="columns">Cached display values.</param>
     /// <param name="icon">Installed file type icon.</param>
     /// <param name="rows">Row layout and icon size.</param>
-    /// <param name="checks">Show an item checkbox for the native selection state.</param>
+    /// <param name="display">Window checkbox and extension preferences.</param>
     internal void ExplorerRow(
         in DrawRequest item,
         ExplorerLayout layout,
@@ -98,8 +98,10 @@ internal sealed partial class Palette
         (string Date, string Kind, string Size) columns,
         Windows.ApplicationIcon? icon,
         ExplorerRows rows,
-        bool checks = false)
+        (bool Checks, bool Extensions) display)
     {
+        var checks = display.Checks;
+        var titleLength = ExplorerFileName.Length(row, display.Extensions);
         var dc = item.Context;
         var rect = item.Bounds;
         var selected = (item.State & 1) != 0;
@@ -120,7 +122,7 @@ internal sealed partial class Palette
 
         if (rows.Wide)
         {
-            WideRow(dc, rect with { Left = image.Right + Scale(Gutter) }, row, content);
+            WideRow(dc, rect with { Left = image.Right + Scale(Gutter) }, row, content, titleLength);
             return;
         }
 
@@ -132,17 +134,17 @@ internal sealed partial class Palette
             rect = rect with { Top = rect.Top + Scale(DotSize), Bottom = middle };
         }
 
-        void Column(FilePart part, string value, int inset, uint color, nint font)
+        void Column(FilePart part, string value, int inset, uint color, nint font, int? length = null)
         {
             var cell = layout[part].Bounds;
             var left = cell.Left - layout.Results.Left + inset;
             var right = Math.Min(rect.Right, cell.Right - layout.Results.Left) - Scale(Padding);
-            Text(dc, value, rect with { Left = left, Right = right }, font, color, SingleLine);
+            _ = DrawLabel(dc, value, rect with { Left = left, Right = right }, font, color, SingleLine, length);
         }
 
         var status = layout.Status;
         DrawSync(dc, rect with { Left = status.Left - layout.Results.Left, Right = status.Right - layout.Results.Left }, row.Sync);
-        Column(FilePart.Name, row.Title, Scale(size + Inset) + checkWidth, Foreground, content ? Strong : Small);
+        Column(FilePart.Name, row.Title, Scale(size + Inset) + checkWidth, Foreground, content ? Strong : Small, titleLength);
         Column(FilePart.Modified, columns.Date, Scale(Gutter), Muted, Small);
         Column(FilePart.Type, columns.Kind, Scale(Gutter), Muted, Small);
         Column(FilePart.Size, columns.Size, Scale(Gutter), Muted, Small);
@@ -241,17 +243,18 @@ internal sealed partial class Palette
     /// <param name="rect">Text and status area after the icon.</param>
     /// <param name="row">Visible entry.</param>
     /// <param name="tile">Include the cached metadata subtitle.</param>
-    private void WideRow(nint dc, NativeRect rect, in Tile row, bool tile)
+    /// <param name="titleLength">Number of visible title characters.</param>
+    private void WideRow(nint dc, NativeRect rect, in Tile row, bool tile, int titleLength)
     {
         rect.Right = DrawResultSync(dc, rect, row.Sync) - Scale(Padding);
         if (!tile)
         {
-            Text(dc, row.Title, rect, Font, Foreground, SingleLine);
+            _ = DrawLabel(dc, row.Title, rect, Font, Foreground, SingleLine, titleLength);
             return;
         }
 
         var middle = rect.Top + ((rect.Bottom - rect.Top) / Half);
-        Text(dc, row.Title, rect with { Top = rect.Top + Scale(Gutter), Bottom = middle }, Strong, Foreground, SingleLine);
+        _ = DrawLabel(dc, row.Title, rect with { Top = rect.Top + Scale(Gutter), Bottom = middle }, Strong, Foreground, SingleLine, titleLength);
         Text(dc, row.Metadata ?? row.Target, rect with { Top = middle, Bottom = rect.Bottom - Scale(Gutter) }, Small, Muted, SingleLine | PathEllipsis);
     }
 

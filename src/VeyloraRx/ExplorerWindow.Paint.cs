@@ -24,7 +24,7 @@ internal sealed partial class Desktop
                     var row = _view.Row(index, _rows != ExplorerRows.Tiles);
                     var columns = _rows.Wide ? default : _view.Columns(index);
                     var icon = Icon(row, _rows.Large ? PreviewPixels : SmallPixels);
-                    _colors.ExplorerRow(item, _layout, row, columns, icon, _rows, _checks);
+                    _colors.ExplorerRow(item, _layout, row, columns, icon, _rows, (_checks, _showExtensions));
                 }
 
                 return;

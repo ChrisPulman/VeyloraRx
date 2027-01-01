@@ -1,5 +1,13 @@
 # Windows x64 preview verification
 
+## Explorer extension display and drag cancellation
+
+Release run `ce43229cdd9e40a2a01cbb81a070f6cd` used ReactiveDB 0.1.0-alpha.2. All 1,667 TUnit tests across 16 suites passed with zero skips. The verifier measured 100% line and branch coverage across 304 production files without exclusions. Both Windows x64 Native AOT publishes contained zero DLLs.
+
+Private desktop tests checked all five layouts, independent windows, selection retention, unchanged folder request count and full clipboard paths. After warmup, 1,024 prefix length calculations for a Unicode document name allocated zero managed bytes on the calling thread. This measurement excludes painting and initialization.
+
+An isolated drag test interrupted pending icon gestures with session lock, Windows reveal and a pending guard signal. The simulated drag handler received no files until a fresh gesture. Physical cross-application dragging and interruption after OLE takes control remain unqualified.
+
 ## Explorer view and sort menus
 
 Release run `e9d5acf86787445d813561c04dd07efa` used ReactiveDB 0.1.0-alpha.2. All 1,664 TUnit tests across 16 suites passed with zero skips. The repository verifier measured 100% line and branch coverage across 303 production files without exclusions. The Windows x64 Native AOT desktop and client publishes contained zero DLLs.
