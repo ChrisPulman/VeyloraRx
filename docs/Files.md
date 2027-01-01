@@ -118,6 +118,8 @@ Additional supported cache lookups include PDF, DOCX, XLSX, PPTX, ODT, ODS and O
 
 The shared cache holds up to 128 entries across windows. At capacity, a redraw triggered solely by the icon worker uses the images already present. A missing image shows the fallback symbol for that paint. This prevents one completion from starting another round of evictions and loads. A pending ordinary paint, such as a scroll or folder change, can still load missing icons.
 
+Ordinary scrolling uses the least recently used entry by default. If consecutive misses revisit recently evicted items, the cache can retire a completed icon outside the newest 16 entries instead. This helps a repeated scan keep the icons it is about to request. The cache keeps 128 eviction hashes (512 bytes of data) without retaining more paths or native handles. Full file or process identity still determines every hit. A hash collision can only influence which item gets evicted.
+
 When a folder update reports a different file size or modification time, standalone Explorer and the compact launcher request the latest cached preview on the next draw. They reuse the folder listing's metadata, so painting requires no additional file reads.
 
 Use Refresh in the folder to retry supported file previews immediately, even if the file size and timestamp stayed the same. This also retries previous cache misses. Small icons, subfolders and other folders keep their entries. Indexed search results without folder metadata and unchanged files otherwise use the two-minute expiry, checked on the next lookup.
