@@ -354,7 +354,12 @@ internal sealed partial class Desktop
                 var cell = _layout[part];
                 ref var button = ref _buttons[part - FilePart.Back];
                 var bounds = cell.Bounds;
-                var label = part == FilePart.View ? _rows.Caption : cell.Title ?? string.Empty;
+                var label = part switch
+                {
+                    FilePart.View => _rows.Caption,
+                    FilePart.Checks => CheckCaption,
+                    _ => cell.Title ?? string.Empty,
+                };
                 if (button.Handle == 0)
                 {
                     if (bounds.Right > bounds.Left)

@@ -21,10 +21,9 @@ internal sealed partial class Desktop
         /// <returns>Whether the browser handled it.</returns>
         internal bool Key(in NativeMessage message)
         {
-            const uint LeftDown = 0x0201;
-            if (message.Message == LeftDown)
+            if (ListInput(message))
             {
-                return ArmDrag(in message);
+                return true;
             }
 
             const int AltDown = 0x104;
@@ -66,6 +65,12 @@ internal sealed partial class Desktop
             _status = string.Empty;
             switch (part)
             {
+                case FilePart.Checks:
+                {
+                    ToggleChecks();
+                    break;
+                }
+
                 case >= FilePart.Name and <= FilePart.Size:
                 {
                     Sort(part);

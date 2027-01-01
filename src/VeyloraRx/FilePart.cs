@@ -55,111 +55,114 @@ internal enum FilePart
     /// <summary>View control.</summary>
     View = 239,
 
+    /// <summary>Show check boxes for row selection.</summary>
+    Checks = 240,
+
     /// <summary>Open selected folders in tabs.</summary>
-    FolderTabs = 240,
+    FolderTabs = 241,
 
     /// <summary>Open selected folders in an independent window.</summary>
-    FolderWindow = 241,
+    FolderWindow = 242,
 
     /// <summary>Actions control.</summary>
-    Actions = 242,
+    Actions = 243,
 
     /// <summary>Details control.</summary>
-    Details = 243,
+    Details = 244,
 
     /// <summary>Windows control.</summary>
-    Windows = 244,
+    Windows = 245,
 
     /// <summary>Native properties for the selected item.</summary>
-    Properties = 245,
+    Properties = 246,
 
     /// <summary>Home control.</summary>
-    Home = 246,
+    Home = 247,
 
     /// <summary>Desktop control.</summary>
-    Desktop = 247,
+    Desktop = 248,
 
     /// <summary>Documents control.</summary>
-    Documents = 248,
+    Documents = 249,
 
     /// <summary>Downloads control.</summary>
-    Downloads = 249,
+    Downloads = 250,
 
     /// <summary>Pictures control.</summary>
-    Pictures = 250,
+    Pictures = 251,
 
     /// <summary>Music control.</summary>
-    Music = 251,
+    Music = 252,
 
     /// <summary>Videos control.</summary>
-    Videos = 252,
+    Videos = 253,
 
     /// <summary>Computer control.</summary>
-    Computer = 253,
+    Computer = 254,
 
     /// <summary>Drives control.</summary>
-    Drives = 254,
+    Drives = 255,
 
     /// <summary>Name control.</summary>
-    Name = 255,
+    Name = 256,
 
     /// <summary>Modified control.</summary>
-    Modified = 256,
+    Modified = 257,
 
     /// <summary>Type control.</summary>
-    Type = 257,
+    Type = 258,
 
     /// <summary>Size control.</summary>
-    Size = 258,
+    Size = 259,
 
     /// <summary>New Tab control.</summary>
-    NewTab = 259,
+    NewTab = 260,
 
     /// <summary>Close Tab control.</summary>
-    CloseTab = 260,
+    CloseTab = 261,
 
     /// <summary>Tab 1 control.</summary>
-    Tab1 = 261,
+    Tab1 = 262,
 
     /// <summary>Tab 2 control.</summary>
-    Tab2 = 262,
+    Tab2 = 263,
 
     /// <summary>Tab 3 control.</summary>
-    Tab3 = 263,
+    Tab3 = 264,
 
     /// <summary>Tab 4 control.</summary>
-    Tab4 = 264,
+    Tab4 = 265,
 
     /// <summary>Tab 5 control.</summary>
-    Tab5 = 265,
+    Tab5 = 266,
 
     /// <summary>Tab 6 control.</summary>
-    Tab6 = 266,
+    Tab6 = 267,
 
     /// <summary>Tab 7 control.</summary>
-    Tab7 = 267,
+    Tab7 = 268,
 
     /// <summary>Tab 8 control.</summary>
-    Tab8 = 268,
+    Tab8 = 269,
 
     /// <summary>Windows network browser.</summary>
-    Network = 269,
+    Network = 270,
 
     /// <summary>Windows Recycle Bin.</summary>
-    RecycleBin = 270,
+    RecycleBin = 271,
 
     /// <summary>First OneDrive shortcut.</summary>
-    Cloud1 = 271,
+    Cloud1 = 272,
 
     /// <summary>Second OneDrive shortcut.</summary>
-    Cloud2 = 272,
+    Cloud2 = 273,
 
     /// <summary>Third OneDrive shortcut.</summary>
-    Cloud3 = 273,
+    Cloud3 = 274,
 
     /// <summary>Fourth OneDrive shortcut.</summary>
-    Cloud4 = 274,
+    Cloud4 = 275,
 
     /// <summary>End control.</summary>
-    End = 275,
+    End = 276,
 }
