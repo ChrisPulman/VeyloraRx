@@ -35,6 +35,9 @@ public sealed partial class NtfsIndex(NtfsFeed feed, ulong root)
     /// <summary>Exclusive position of a successfully reconciled generation.</summary>
     private Position? _position;
 
+    /// <summary>Unpublished replay progress. Keep the original lower bound for wrap detection.</summary>
+    private (Position Start, long Next)? _paused;
+
     /// <summary>Sum of retained name lengths.</summary>
     private int _characters;
 
@@ -61,7 +64,7 @@ public sealed partial class NtfsIndex(NtfsFeed feed, ulong root)
     internal Position RefreshForPublication(CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var warm = _position.HasValue;
+        var warm = _position.HasValue || _paused.HasValue;
         if (TryRefresh(true, token) is { } end)
         {
             return end;
@@ -184,8 +187,9 @@ public sealed partial class NtfsIndex(NtfsFeed feed, ulong root)
     /// <returns>Validated position or null when a full scan is needed.</returns>
     private Position? TryRefresh(bool followRename, CancellationToken token)
     {
-        var previous = _position;
+        var previous = _position ?? _paused?.Start;
         _position = null;
+        token.ThrowIfCancellationRequested();
         if (previous is null)
         {
             _entries.Clear();
@@ -213,9 +217,18 @@ public sealed partial class NtfsIndex(NtfsFeed feed, ulong root)
     private Position? Advance(Position start, CancellationToken token)
     {
         _linksChanged = false;
-        var end = feed.TryReplay(start, _apply ??= Change, token);
-
-        return _linksChanged ? null : end;
+        try
+        {
+            var end = feed.TryReplay(start, _apply ??= Change, token, ref _paused);
+            return _linksChanged ? null : end;
+        }
+        finally
+        {
+            if (_linksChanged)
+            {
+                _paused = null;
+            }
+        }
     }
 
     /// <summary>Stages only accepted candidates in original order.</summary>

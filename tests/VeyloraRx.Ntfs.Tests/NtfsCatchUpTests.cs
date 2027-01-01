@@ -12,6 +12,9 @@ namespace VeyloraRx.Ntfs.Tests;
 /// <summary>Checks recovery before publication and persistence.</summary>
 public sealed partial class NtfsLinkTests
 {
+    /// <summary>Interrupt the fresh-name half of a rename.</summary>
+    private const string CancelReplay = "cancel";
+
     /// <summary>Recovers a warm volume without requiring another client request.</summary>
     /// <param name="mode">Change between requests.</param>
     /// <param name="scans">Expected total baseline count.</param>
@@ -22,6 +25,7 @@ public sealed partial class NtfsLinkTests
     [Arguments("reset", 2)]
     [Arguments("link", 2)]
     [Arguments("split", 1)]
+    [Arguments(CancelReplay, 1)]
     [Arguments("pending", 2)]
     public async Task RecoversBeforePublication(string mode, int scans)
     {
@@ -47,7 +51,14 @@ public sealed partial class NtfsLinkTests
             File.Move(file, last);
             source.Files.Clear();
             Populate(source, nested, root.Reference, false, last);
-            Interrupt(source, mode, identity.Reference, parent.Reference);
+            using var stop = new CancellationTokenSource();
+            Interrupt(source, mode, identity.Reference, parent.Reference, stop);
+            if (mode == CancelReplay)
+            {
+                await Assert.That(() => publisher.Build(drive, stop.Token)).Throws<OperationCanceledException>();
+                await VerifyReopenedAsync(folder, initial!, file, token);
+            }
+
             var image = publisher.Build(drive, token)!;
             await Assert.That(source.Scans).IsEqualTo(scans);
             await Assert.That(image.Cursor == (source.Id, source.End)).IsTrue();
@@ -164,7 +175,8 @@ public sealed partial class NtfsLinkTests
     /// <param name="mode">Mutation type.</param>
     /// <param name="file">File reference.</param>
     /// <param name="parent">Directory reference.</param>
-    private static void Interrupt(NtfsTableSource source, string mode, ulong file, ulong parent)
+    /// <param name="stop">Interrupts the follow-up read after the old name was applied.</param>
+    private static void Interrupt(NtfsTableSource source, string mode, ulong file, ulong parent, CancellationTokenSource stop)
     {
         const uint OldName = 0x1000;
         const uint NewName = 0x2000;
@@ -194,10 +206,18 @@ public sealed partial class NtfsLinkTests
                 throw new Win32Exception(JournalEntryDeleted);
             }
 
-            if (mode == "split")
+            if (mode is "split" or CancelReplay)
             {
                 source.Changes.Add(NtfsTableSource.Record(file, parent, "after.txt", source.End, NewName));
                 source.End++;
+                if (mode == CancelReplay)
+                {
+                    source.AfterBlock = () =>
+                    {
+                        source.AfterBlock = null;
+                        stop.Cancel();
+                    };
+                }
             }
         };
     }

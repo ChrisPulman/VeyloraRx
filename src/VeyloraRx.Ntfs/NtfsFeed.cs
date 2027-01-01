@@ -5,6 +5,7 @@
 using System.Buffers;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using CheckpointRange = ((long JournalId, long Next) Start, long Next);
 using ReadBlock = System.Func<uint, System.ReadOnlySpan<byte>, System.Span<byte>, int>;
 using VisitRecord = System.Action<ulong, ulong, long, uint, System.IO.FileAttributes, System.ReadOnlySpan<char>>;
 
@@ -59,36 +60,35 @@ public sealed partial class NtfsFeed
     /// <param name="token">Cancellation lifetime.</param>
     /// <returns>Next position to persist with the updated generation.</returns>
     /// <exception cref="InvalidDataException">Journal reset, truncation or invalid cursor.</exception>
-    public (long JournalId, long Next) Replay((long JournalId, long Next) cursor, VisitRecord visit, CancellationToken token) =>
-        TryReplay(cursor, visit, token) ?? throw new InvalidDataException("The NTFS journal no longer covers this index generation.");
+    public (long JournalId, long Next) Replay((long JournalId, long Next) cursor, VisitRecord visit, CancellationToken token)
+    {
+        CheckpointRange? paused = null;
+        return TryReplay(cursor, visit, token, ref paused) ?? throw new InvalidDataException("The NTFS journal no longer covers this index generation.");
+    }
 
     /// <summary>Distinguishes journal discontinuity from malformed records so a publisher can rebuild safely.</summary>
     /// <param name="cursor">Last accepted checkpoint.</param>
     /// <param name="visit">Borrowed record consumer. Discard the whole result on discontinuity.</param>
     /// <param name="token">Worker lifetime.</param>
+    /// <param name="paused">Unpublished continuation consumed on entry and saved only on cancellation between whole blocks.</param>
     /// <returns>The retained checkpoint or null if a new baseline is required.</returns>
-    internal (long JournalId, long Next)? TryReplay((long JournalId, long Next) cursor, VisitRecord visit, CancellationToken token)
+    internal (long JournalId, long Next)? TryReplay((long JournalId, long Next) cursor, VisitRecord visit, CancellationToken token, ref CheckpointRange? paused)
     {
-        var end = Position(token);
-        if (cursor.JournalId != end.Id || cursor.Next < end.First || cursor.Next > end.Next)
+        var resume = paused?.Next ?? cursor.Next;
+        paused = null;
+        try
         {
-            return null;
+            return ReplayInterval(cursor, visit, token, ref resume);
         }
-
-        if (cursor.Next == end.Next)
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
         {
-            return cursor;
-        }
+            if (resume >= cursor.Next)
+            {
+                paused = (cursor, resume);
+            }
 
-        const long VersionRange = 0x00020002;
-        Span<long> request = [cursor.Next, uint.MaxValue, 0, 0, cursor.JournalId, VersionRange];
-        if (Stream(Journal, request, end.Next, visit, token) is not { } next)
-        {
-            return null;
+            throw;
         }
-
-        var after = Position(token);
-        return after.Id != end.Id || after.First > cursor.Next || after.Next < next ? null : (end.Id, next);
     }
 
     /// <summary>Reads every MFT record without treating its reason flags as journal events.</summary>
@@ -97,7 +97,38 @@ public sealed partial class NtfsFeed
     internal void Baseline(VisitRecord visit, CancellationToken token)
     {
         Span<long> request = [0, 0, long.MaxValue];
-        _ = Stream(Enumerate, request, long.MaxValue, visit, token);
+        var unused = 0L;
+        _ = Stream(Enumerate, request, long.MaxValue, visit, token, ref unused);
+    }
+
+    /// <summary>Checks the original lower bound even when a retry begins at a later block.</summary>
+    /// <param name="cursor">Original committed checkpoint.</param>
+    /// <param name="visit">Record consumer.</param>
+    /// <param name="token">Worker lifetime.</param>
+    /// <param name="resume">Next whole block, invalidated during record application.</param>
+    /// <returns>The new checkpoint or null for lost continuity.</returns>
+    private (long JournalId, long Next)? ReplayInterval((long JournalId, long Next) cursor, VisitRecord visit, CancellationToken token, ref long resume)
+    {
+        var end = Position(token);
+        if (cursor.JournalId != end.Id || cursor.Next < end.First || resume > end.Next)
+        {
+            return null;
+        }
+
+        if (resume == end.Next)
+        {
+            return (end.Id, resume);
+        }
+
+        const long VersionRange = 0x00020002;
+        Span<long> request = [resume, uint.MaxValue, 0, 0, cursor.JournalId, VersionRange];
+        if (Stream(Journal, request, end.Next, visit, token, ref resume) is not { } next)
+        {
+            return null;
+        }
+
+        var after = Position(token);
+        return after.Id != end.Id || after.First > cursor.Next || after.Next < next ? null : (end.Id, next);
     }
 
     /// <summary>Reads the common journal header from Windows.</summary>
@@ -150,9 +181,10 @@ public sealed partial class NtfsFeed
     /// <param name="end">Lower bound for completion of journal replay.</param>
     /// <param name="visit">Borrowed record consumer.</param>
     /// <param name="token">Cancellation lifetime.</param>
+    /// <param name="resume">Last fully applied block boundary. Partial blocks cannot be resumed.</param>
     /// <returns>Continuation position or null for a lost journal interval.</returns>
     /// <exception cref="InvalidDataException">The volume returned an incomplete sequence.</exception>
-    private long? Stream(uint control, Span<long> request, long end, VisitRecord visit, CancellationToken token)
+    private long? Stream(uint control, Span<long> request, long end, VisitRecord visit, CancellationToken token, ref long resume)
     {
         var buffer = ArrayPool<byte>.Shared.Rent(Capacity);
         try
@@ -180,6 +212,9 @@ public sealed partial class NtfsFeed
                     return null;
                 }
 
+                // An interrupted read has not changed the table. A visitor may have applied a prefix.
+                token.ThrowIfCancellationRequested();
+                resume = -1;
                 var next = NtfsRecords.Visit(block[..count], visit, control == Journal ? request[0] : null, token);
                 if (next <= request[0])
                 {
@@ -187,6 +222,7 @@ public sealed partial class NtfsFeed
                 }
 
                 request[0] = next;
+                resume = next;
             }
             while (request[0] < end);
 

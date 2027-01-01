@@ -25,6 +25,16 @@ var log = Console.Out;
 
 var high = First;
 
+var scans = 0;
+
+var reads = 0;
+
+var interrupted = 0L;
+
+var firstRetry = 0L;
+
+using var stop = new CancellationTokenSource();
+
 var index = new NtfsIndex(new NtfsFeed(Read), Root);
 
 var start = Stopwatch.GetTimestamp();
@@ -71,7 +81,42 @@ log.WriteLine($"Synthetic journal {Updates} same-name writes in {replay.TotalMil
 
 log.WriteLine($"Synthetic journal {Passes} unchanged checks in {idle.TotalMilliseconds:F2} ms, {idleAllocated} allocated thread bytes.");
 
-return position.Next == high ? 0 : 1;
+if (position.Next != high)
+{
+    return 1;
+}
+
+const int InterruptRead = 3;
+
+interrupted = high;
+
+high += Updates;
+
+reads = 0;
+
+try
+{
+    _ = index.Refresh(stop.Token);
+    return 1;
+}
+catch (OperationCanceledException) when (stop.IsCancellationRequested)
+{
+    log.WriteLine($"Interrupted native journal read {reads} at {interrupted}.");
+}
+
+start = Stopwatch.GetTimestamp();
+
+before = GC.GetAllocatedBytesForCurrentThread();
+
+var resumed = index.Refresh(CancellationToken.None);
+
+var resumedBytes = GC.GetAllocatedBytesForCurrentThread() - before;
+
+var duration = Stopwatch.GetElapsedTime(start);
+
+log.WriteLine($"Retry from {firstRetry} to {resumed.Next} in {duration.TotalMilliseconds:F2} ms, {resumedBytes} allocated thread bytes, {scans} total baseline scans.");
+
+return resumed.Next == high && firstRetry == interrupted && firstRetry > position.Next && scans == 1 ? 0 : 1;
 
 int Read(uint code, ReadOnlySpan<byte> input, Span<byte> output)
 {
@@ -90,6 +135,7 @@ int Read(uint code, ReadOnlySpan<byte> input, Span<byte> output)
     }
 
     var cursor = BinaryPrimitives.ReadInt64LittleEndian(input);
+    Observe(code == Mft, cursor);
     var end = code == Mft ? Files : high;
     if (cursor >= end)
     {
@@ -107,6 +153,30 @@ int Read(uint code, ReadOnlySpan<byte> input, Span<byte> output)
 
     BinaryPrimitives.WriteInt64LittleEndian(output, cursor);
     return size;
+}
+
+void Observe(bool baselineRead, long cursor)
+{
+    if (baselineRead && cursor == 0)
+    {
+        scans++;
+    }
+
+    if (baselineRead || interrupted == 0)
+    {
+        return;
+    }
+
+    reads++;
+    if (reads == InterruptRead)
+    {
+        interrupted = cursor;
+        stop.Cancel();
+    }
+    else if (reads == InterruptRead + 1)
+    {
+        firstRetry = cursor;
+    }
 }
 
 static void Fill(Span<byte> record, long number, long usn)
