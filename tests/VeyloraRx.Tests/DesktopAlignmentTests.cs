@@ -11,8 +11,20 @@ namespace VeyloraRx.Tests;
 /// <summary>Checks alignment changes on the isolated native desktop.</summary>
 public sealed partial class DesktopTests
 {
+    /// <summary>Light Windows theme for the search layout checks.</summary>
+    private const string SearchTheme = "Windows11Light";
+
     /// <summary>Independent taskbar alignment command.</summary>
     private const string AlignmentVerb = "windows-alignment";
+
+    /// <summary>Cycles independent search widths and checks that other families keep their launcher.</summary>
+    /// <returns>The test task.</returns>
+    [Test]
+    public async Task TaskbarSearchPreference()
+    {
+        var trace = await SessionTrace(ExerciseSearchDisplay);
+        await Assert.That(trace).IsEqualTo("Box|Label|Icon|Hidden|Box|True|True|True");
+    }
 
     /// <summary>The Settings toggle persists independently and displays both choices.</summary>
     /// <returns>The test task.</returns>
@@ -47,7 +59,7 @@ public sealed partial class DesktopTests
     {
         using var fixture = new RoutingFixture();
         var trace = new List<string>();
-        fixture.Invoke(new(string.Empty, ThemeText, "Windows11Light"));
+        fixture.Invoke(new(string.Empty, ThemeText, SearchTheme));
         var dock = FindWindow(HostClass, "VeyloraRx Dock");
         NativeRect Bounds(ShellPage page)
         {
@@ -140,5 +152,50 @@ public sealed partial class DesktopTests
         {
             root.Delete(true);
         }
+    }
+
+    /// <summary>Projects and invokes each choice on an isolated desktop.</summary>
+    /// <returns>Saved modes, width ordering and family isolation.</returns>
+    private static List<string> ExerciseSearchDisplay()
+    {
+        using var fixture = new RoutingFixture();
+        fixture.Invoke(new(string.Empty, ThemeText, SearchTheme));
+        var model = fixture.Model;
+        var dock = FindWindow(HostClass, "VeyloraRx Dock");
+        var trace = new List<string>();
+        int SearchWidth()
+        {
+            var button = GetDlgItem(dock, (int)ShellPage.Search);
+            _ = GetWindowRect(button, out var bounds);
+            var width = bounds.Right - bounds.Left;
+            return (width == 0) == (IsWindowVisible(button) == 0) ? width : -1;
+        }
+
+        var widths = new List<int>();
+        trace.Add(model.Settings.WindowsSearch);
+        widths.Add(SearchWidth());
+        foreach (var mode in new[] { "Label", "Icon", "Hidden", "Box" })
+        {
+            model.State.Open(ShellPage.Settings);
+            model.Project();
+            fixture.Invoke(model.Rows.Find(static row => row.Verb == "windows-search"));
+            model.Reload();
+            trace.Add(model.Settings.WindowsSearch);
+            widths.Add(SearchWidth());
+            DrawThemedControls(dock, fixture.Host.Panel);
+            if (mode != "Hidden")
+            {
+                continue;
+            }
+
+            fixture.Invoke(new(string.Empty, ThemeText, "Plasma45Light"));
+            widths.Add(SearchWidth());
+            fixture.Invoke(new(string.Empty, ThemeText, SearchTheme));
+        }
+
+        trace.Add((widths[0] > widths[1] && widths[1] > widths[2] && widths[2] > widths[3]).ToString());
+        trace.Add((widths[3] == 0 && widths[4] > 0).ToString());
+        trace.Add((widths[0] == widths[^1] && widths[0] > 0).ToString());
+        return trace;
     }
 }

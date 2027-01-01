@@ -28,6 +28,7 @@ internal sealed partial class Desktop
     {
         const int Threshold = 720;
         const int SearchBox = 220;
+        const int LabelWidth = 112;
         const int Launcher = 48;
         const int Quick = 46;
         const int Clock = 90;
@@ -36,7 +37,14 @@ internal sealed partial class Desktop
             return default;
         }
 
-        return (colors.Scale(colors.Family == Settings.ThemeFamily.Windows ? SearchBox : Launcher), colors.Scale(Quick), colors.Scale(Clock));
+        var search = colors.Family == Settings.ThemeFamily.Windows ? colors.WindowsSearch switch
+        {
+            "Label" => colors.Scale(LabelWidth),
+            "Icon" => colors.Scale(Launcher),
+            "Hidden" => 0,
+            _ => colors.Scale(SearchBox),
+        } : colors.Scale(Launcher);
+        return (search, colors.Scale(Quick), colors.Scale(Clock));
     }
 
     /// <summary>Places secondary controls within the existing appbar grant.</summary>
@@ -48,7 +56,7 @@ internal sealed partial class Desktop
     /// <param name="tools">Allocated widths, zero for a compact dock.</param>
     private static void ArrangePanelTools(nint dock, int start, int end, int top, int height, (int Search, int Control, int Clock) tools)
     {
-        Place(GetDlgItem(dock, (int)ShellPage.Search), start, top, tools.Search, height);
+        MoveControl(GetDlgItem(dock, (int)ShellPage.Search), new() { Left = start, Top = top, Right = start + tools.Search, Bottom = top + height });
         Place(GetDlgItem(dock, (int)ShellPage.Controls), end - tools.Clock - tools.Control, top, tools.Control, height);
         Place(GetDlgItem(dock, (int)ShellPage.Calendar), end - tools.Clock, top, tools.Clock, height);
     }

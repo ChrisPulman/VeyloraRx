@@ -21,7 +21,7 @@ These are VeyloraRx interpretations of familiar desktop controls. Each pair show
 
 ### Windows 11
 
-The edge-to-edge taskbar centres the application group by default. Choose **Windows taskbar alignment** in VeyloraRx Settings to switch between **Left** and **Centred**. Windows keeps its own settings. The launcher has an underlined search field and a blue selection marker. A wider underline distinguishes the active application.
+The edge-to-edge taskbar centres the application group by default. Choose **Windows taskbar alignment** in VeyloraRx Settings to switch between **Left** and **Centred**. Choose **Windows taskbar search** to cycle between **Search box**, **Icon and label**, **Icon only** and **Hidden**. These choices affect only the Windows theme in VeyloraRx. Windows keeps its own settings. The launcher has an underlined search field and a blue selection marker. A wider underline distinguishes the active application.
 
 <p>
   <img src="Windows11Light.png" width="49%" alt="Windows 11 light with a blue selection marker">

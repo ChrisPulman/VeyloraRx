@@ -169,6 +169,9 @@ internal sealed partial class Palette : IDisposable
     /// <summary>Gets or sets the Windows taskbar preference sampled when rebuilding display resources.</summary>
     internal bool LeftAligned { get; set; }
 
+    /// <summary>Gets or sets the search style for Windows panels.</summary>
+    internal string WindowsSearch { get; set; } = "Box";
+
     /// <summary>Gets the Windows preference sampled when the palette was created.</summary>
     internal bool SystemDark { get; }
 

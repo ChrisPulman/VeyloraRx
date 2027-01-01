@@ -113,6 +113,7 @@ internal sealed partial class Desktop
         "reserve" => settings with { DockReserve = !settings.DockReserve },
         "autohide" => settings with { DockAutoHide = !settings.DockAutoHide },
         "windows-alignment" => settings with { WindowsLeftAligned = !settings.WindowsLeftAligned },
+        "windows-search" => settings with { WindowsSearch = settings.WindowsSearch switch { "Box" => "Label", "Label" => "Icon", "Icon" => "Hidden", _ => "Box" } },
         "edge" => settings with { DockEdge = settings.DockEdge == "top" ? "bottom" : "top", BarEdge = settings.DockEdge },
         "theme" => settings with { Theme = row.Target },
         _ => null,

@@ -199,7 +199,7 @@ internal sealed partial class Desktop
         const uint ListStyle = 0x50010151;
         const uint LimitText = 0xC5;
         ReconcileDisplays();
-        _palette = new(_model.Settings.Theme, _active.Dpi) { LeftAligned = _model.Settings.WindowsLeftAligned };
+        _palette = new(_model.Settings.Theme, _active.Dpi) { LeftAligned = _model.Settings.WindowsLeftAligned, WindowsSearch = _model.Settings.WindowsSearch };
         _panelOwner = new(Surface("VeyloraRx", false, Bar));
         _resumeOwner = new(Surface("Windows controls", false, 0));
         Edit = Child(Panel, EditId, string.Empty, "Edit", InputStyle);

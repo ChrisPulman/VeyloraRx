@@ -94,7 +94,7 @@ internal sealed partial class Palette
     /// <param name="selected">Pressed or focused state.</param>
     private void DockSearch(nint dc, NativeRect tile, bool selected)
     {
-        if (Family == ThemeFamily.Windows)
+        if (Family == ThemeFamily.Windows && WindowsSearch != "Icon")
         {
             var box = tile with { Top = tile.Top + Scale(DotSize), Bottom = tile.Bottom - Scale(DotSize) };
             Round(dc, box, Surface, selected ? Accent : Line, Scale(PillCorner));

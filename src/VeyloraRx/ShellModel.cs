@@ -542,6 +542,14 @@ internal sealed partial class ShellModel : IDisposable
         Add(new(Settings.ShowClock ? "Show clock    On" : "Show clock    Off", "clock", string.Empty), query);
         Add(new("Appearance and themes", "prefix", "#"), query);
         Add(new(Settings.WindowsLeftAligned ? "Windows taskbar alignment    Left" : "Windows taskbar alignment    Centred", "windows-alignment", string.Empty), query);
+        var searchLabel = Settings.WindowsSearch switch
+        {
+            "Label" => "Windows taskbar search    Icon and label",
+            "Icon" => "Windows taskbar search    Icon only",
+            "Hidden" => "Windows taskbar search    Hidden",
+            _ => "Windows taskbar search    Search box",
+        };
+        Add(new(searchLabel, "windows-search", string.Empty), query);
         Add(new(Settings.ClipboardHistory ? "Clipboard history    On" : "Clipboard history    Off", "history", string.Empty), query);
         Add(new($"Dock position    {Settings.DockEdge}", "edge", string.Empty), query);
         Add(new(Settings.DockAutoHide ? "Auto-hide dock    On" : "Auto-hide dock    Off", "autohide", string.Empty), query);

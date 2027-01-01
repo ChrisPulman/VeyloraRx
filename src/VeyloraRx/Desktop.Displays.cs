@@ -94,6 +94,7 @@ internal sealed partial class Desktop
             }
 
             _strips[i].Colors.LeftAligned = _model.Settings.WindowsLeftAligned;
+            _strips[i].Colors.WindowsSearch = _model.Settings.WindowsSearch;
         }
     }
 
@@ -210,7 +211,7 @@ internal sealed partial class Desktop
         }
 
         using var old = _palette;
-        _palette = new(_model.Settings.Theme, screen.Dpi) { LeftAligned = _model.Settings.WindowsLeftAligned };
+        _palette = new(_model.Settings.Theme, screen.Dpi) { LeftAligned = _model.Settings.WindowsLeftAligned, WindowsSearch = _model.Settings.WindowsSearch };
         ArrangePopups();
     }
 
@@ -384,7 +385,7 @@ internal sealed partial class Desktop
 
             ReconcileDisplays();
             using var prior = _palette;
-            _palette = new(_model.Settings.Theme, _active.Dpi) { LeftAligned = _model.Settings.WindowsLeftAligned };
+            _palette = new(_model.Settings.Theme, _active.Dpi) { LeftAligned = _model.Settings.WindowsLeftAligned, WindowsSearch = _model.Settings.WindowsSearch };
             Arrange();
             if (_recovery.IsActive)
             {

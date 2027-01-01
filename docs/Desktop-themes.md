@@ -15,11 +15,13 @@ Measurements are VeyloraRx design choices in logical pixels at 96 DPI. The deskt
 
 ## Windows 11
 
-A read-only inspection of a Windows 11 taskbar and available Explorer personalisation controls informed the taskbar height, icon scale, search capsule and status grouping. The inventory included alignment, grouping on primary and secondary monitors, animation, widgets, show desktop and tablet auto-hide. Some settings vary by build and policy. A registry value alone does not establish that a feature is enabled or supported.
+A read-only inspection of available Explorer personalisation controls informed the taskbar height, icon scale, search capsule and status grouping. The Windows theme files on the reference machine include light and dark app modes. Installed themes vary by device. The inventory included alignment, grouping on primary and secondary monitors, animation, widgets, show desktop and tablet auto-hide. Some settings vary by build and policy. A registry value alone does not establish that a feature is enabled or supported.
 
 [Microsoft's taskbar guide](https://support.microsoft.com/en-us/windows/experience/personalization/customize-the-taskbar-in-windows) distinguishes alignment, search display, pinning, tray visibility, badges and multi-display options. [Windows geometry guidance](https://learn.microsoft.com/en-us/windows/apps/design/signature-experiences/geometry) distinguishes square screen edges from rounded flyouts and smaller controls.
 
-VeyloraRx uses a 48-unit minimum panel, 8-unit popup corners and 4-unit control corners. The leading window command precedes the search capsule. Applications centre within the available space, shifting away from the clock when necessary. **Windows taskbar alignment** in VeyloraRx Settings stores an independent left-alignment flag, off by default. No personal taskbar layout, pin list or accent is imported. Automatic colour follows the Windows app colour preference. Use **Show Windows controls** for Windows-specific widgets, notification area extensions and native taskbar settings.
+VeyloraRx uses a 48-unit minimum panel, 8-unit popup corners and 4-unit control corners. The leading window command precedes the optional search button. Applications centre within the available space, shifting away from the clock when necessary. **Windows taskbar alignment** in VeyloraRx Settings stores an independent left-alignment flag, off by default. No personal taskbar layout, pin list or accent is imported. Automatic colour follows the Windows app colour preference. Use **Show Windows controls** for Windows-specific widgets, notification area extensions and native taskbar settings.
+
+**Windows taskbar search** cycles through **Search box**, **Icon and label**, **Icon only** and **Hidden**. The corresponding `windowsSearch` values are `Box`, `Label`, `Icon` and `Hidden`. Existing profiles default to `Box`. The four choices reserve 220, 112, 48 and 0 logical pixels respectively. The dock uses the same width calculation for task capacity and placement. Below 720 logical pixels the dock omits the search, controls and clock group to preserve space for applications. This does not change the saved preference.
 
 ### Windows options and their equivalents
 
@@ -28,7 +30,7 @@ Use **Settings → Personalisation → Taskbar** in Windows to explore the choic
 | Windows capability | Where to use it |
 | --- | --- |
 | Centre or left alignment | Choose independently in VeyloraRx. A change in Explorer does not move the VeyloraRx dock. |
-| Search box, icon with label, icon alone or hidden | Windows controls its own search presentation. The VeyloraRx capsule opens the launcher. Use **Win+S** for Windows Search. |
+| Search box, icon with label, icon alone or hidden | Cycle **Windows taskbar search** in VeyloraRx Settings. Visible search buttons open the launcher. Use **Win+S** for Windows Search. |
 | Taskbar across displays and automatic hiding | Configure Windows taskbar behaviour in Windows. VeyloraRx has separate display and dock auto-hide controls. |
 | App badges, tray overflow, privacy indicators and touch keyboard | Reveal Windows controls to use the live system tray and taskbar. A running indicator in the theme reports window activity only. |
 
