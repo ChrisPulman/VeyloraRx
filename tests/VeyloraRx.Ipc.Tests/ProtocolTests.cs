@@ -140,7 +140,7 @@ public sealed class ProtocolTests
         }
     }
 
-    /// <summary>Rejects a denied native identity and reports an unexpected host failure promptly.</summary>
+    /// <summary>Rejects a denied native identity and contains an unexpected host failure.</summary>
     /// <returns>The verification task.</returns>
     [Test]
     public async Task RejectsSessionAndSurfacesHandlerFailure()
@@ -173,10 +173,20 @@ public sealed class ProtocolTests
         using var failedCancellation = new CancellationTokenSource(TimeSpan.FromSeconds(DeadlineSeconds));
         var failing = new IpcServer(static (_, _) => ValueTask.FromException<IpcResponse>(new InvalidOperationException("Handler failed."))) { IsolatedEndpoint = name };
         var failed = failing.RunAsync(failedCancellation.Token);
-        await using var failingClient = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
-        await failingClient.ConnectAsync(failedCancellation.Token);
-        await IpcProtocol.WriteFrameAsync(failingClient, IpcJson.SerializeRequest(new(1, "failure", StatusCommand, [])), failedCancellation.Token);
-        await Assert.That(async () => await failed.WaitAsync(failedCancellation.Token)).Throws<InvalidOperationException>();
+        try
+        {
+            await using var failingClient = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
+            await failingClient.ConnectAsync(failedCancellation.Token);
+            await IpcProtocol.WriteFrameAsync(failingClient, IpcJson.SerializeRequest(new(1, "failure", StatusCommand, [])), failedCancellation.Token);
+            var response = IpcClient.ReadResponse(await IpcProtocol.ReadFrameAsync(failingClient, failedCancellation.Token), "failure");
+            await Assert.That(response.Error?.Code).IsEqualTo("handler_failed");
+            await Assert.That(failed.IsCompleted).IsFalse();
+        }
+        finally
+        {
+            await failedCancellation.CancelAsync();
+            await failed;
+        }
     }
 
     /// <summary>Allows a host to omit a delivery observer.</summary>

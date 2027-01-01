@@ -259,8 +259,9 @@ internal sealed class FolderView
     /// <summary>Collects matching visible indexes directly from sorted metadata without formatting rows.</summary>
     /// <param name="index">Single selected row.</param>
     /// <param name="rows">Scratch storage sized for the visible projection.</param>
-    /// <returns>Number of matching folders or files with the same final extension.</returns>
-    internal int MatchingType(int index, Span<int> rows)
+    /// <param name="command">File property to match.</param>
+    /// <returns>Number of matching files or folders.</returns>
+    internal int MatchingFiles(int index, Span<int> rows, int command)
     {
         if (_snapshot is null || (uint)index >= (uint)Count)
         {
@@ -273,8 +274,19 @@ internal sealed class FolderView
         for (var i = 0; i < Count; i++)
         {
             var item = _snapshot[_matches[i]];
-            if (item.IsDirectory != source.IsDirectory
-                || (!source.IsDirectory && !extension.Equals(Path.GetExtension(item.Name.AsSpan()), StringComparison.OrdinalIgnoreCase)))
+            if (item.IsDirectory != source.IsDirectory)
+            {
+                continue;
+            }
+
+            var matches = command switch
+            {
+                Desktop.MarkSize => item.Size == source.Size,
+                Desktop.MarkAttributes => item.Attributes == source.Attributes,
+                _ => source.IsDirectory || extension.Equals(Path.GetExtension(item.Name.AsSpan()), StringComparison.OrdinalIgnoreCase),
+            };
+
+            if (!matches)
             {
                 continue;
             }

@@ -34,6 +34,12 @@ internal sealed partial class Desktop
     /// <summary>Open the parent in an independent Explorer window.</summary>
     internal const int OpenLocation = 7;
 
+    /// <summary>Select files of the same byte length.</summary>
+    internal const int MarkSize = 32;
+
+    /// <summary>Select files with matching Windows attributes.</summary>
+    internal const int MarkAttributes = 33;
+
     /// <summary>Prevents a second context request from changing selection during native tracking.</summary>
     private bool _trackingFileMenu;
 
@@ -150,7 +156,8 @@ internal sealed partial class Desktop
     /// <param name="menu">Native context menu.</param>
     /// <param name="view">Current projection.</param>
     /// <param name="selected">Selected row count.</param>
-    private static void AppendGroupCommands(nint menu, FolderView view, int selected)
+    /// <param name="file">Whether a single file is selected.</param>
+    private static void AppendGroupCommands(nint menu, FolderView view, int selected, bool file)
     {
         if (view.Directory.Length == 0)
         {
@@ -161,6 +168,34 @@ internal sealed partial class Desktop
         _ = AppendMenu(menu, folders == view.Count ? 1U : 0U, MarkFiles, "Select files only");
         _ = AppendMenu(menu, folders == 0 ? 1U : 0U, MarkFolders, "Select folders only");
         _ = AppendMenu(menu, selected == 1 ? 0U : 1U, MarkType, "Select same t&ype\tCtrl+Shift+I");
+        var disabled = file ? 0U : 1U;
+        _ = AppendMenu(menu, disabled, MarkSize, "Select same size");
+        _ = AppendMenu(menu, disabled, MarkAttributes, "Select same attributes");
+    }
+
+    /// <summary>Determines whether the popup command still needs dispatch after selection handling.</summary>
+    /// <param name="command">Validated menu command.</param>
+    /// <returns>Whether the action belongs to the active surface.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static bool IsFileAction(int command) =>
+        command > OpenItem && command is not (MarkSize or MarkAttributes or (int)FilePart.Invert);
+
+    /// <summary>Marks a contiguous group using the sorted folder boundary.</summary>
+    /// <param name="list">File list.</param>
+    /// <param name="command">Folder or file selection.</param>
+    /// <param name="view">Revalidated projection.</param>
+    private static void SelectGroup(nint list, int command, FolderView view)
+    {
+        var boundary = view.CountVisibleFolders();
+        _ = SendMessage(list, SetSelection, 0, -1);
+        if (command == MarkFiles)
+        {
+            SelectRun(list, boundary, view.Count - 1);
+        }
+        else
+        {
+            SelectRun(list, 0, boundary - 1);
+        }
     }
 
     /// <summary>Cancels pending drags and file menus before yielding Windows input or clearing session data.</summary>
@@ -276,7 +311,7 @@ internal sealed partial class Desktop
         _ = AppendMenu(menu, Separator, 0, string.Empty);
         _ = AppendMenu(menu, 0, MarkAll, "Select &all\tCtrl+A");
         _ = AppendMenu(menu, 0, MarkNone, "Select &none\tCtrl+Shift+A");
-        AppendGroupCommands(menu, view, selected);
+        AppendGroupCommands(menu, view, selected, single.Verb == FileItem);
         _ = AppendMenu(menu, 0, (nuint)FilePart.Invert, "&Invert selection\tCtrl+I");
         _ = AppendMenu(menu, Separator, 0, string.Empty);
         browser?.AppendPresentationMenus(menu);
@@ -307,20 +342,11 @@ internal sealed partial class Desktop
         }
         else if (command is MarkFiles or MarkFolders)
         {
-            var boundary = view.CountVisibleFolders();
-            _ = SendMessage(list, SetSelection, 0, -1);
-            if (command == MarkFiles)
-            {
-                SelectRun(list, boundary, view.Count - 1);
-            }
-            else
-            {
-                SelectRun(list, 0, boundary - 1);
-            }
+            SelectGroup(list, command, view);
         }
-        else if (command == MarkType)
+        else if (command is MarkType or MarkSize or MarkAttributes)
         {
-            SelectMatchingType(list, view);
+            SelectMatchingFiles(list, view, command);
         }
         else if (command == (int)FilePart.Invert)
         {
@@ -356,7 +382,7 @@ internal sealed partial class Desktop
             {
                 CompleteHandoff(ShowLocation(CurrentRow, _hidden));
             }
-            else if (command > OpenItem && command != (int)FilePart.Invert)
+            else if (IsFileAction(command))
             {
                 CompactPopupAction((FilePart)command);
             }
@@ -451,7 +477,7 @@ internal sealed partial class Desktop
                 _status = _host.ShowLocation(Selected, _hidden);
                 Repaint();
             }
-            else if (command > OpenItem && command != (int)FilePart.Invert)
+            else if (IsFileAction(command))
             {
                 ApplyPopupCommand(command);
             }

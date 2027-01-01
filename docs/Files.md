@@ -72,7 +72,7 @@ Right-click a file or folder in either view, or use **Shift+F10** or the **Menu*
 | One file or folder | **Open**, **Rename** and **Properties**. **Open file location** opens the containing folder in a new VeyloraRx window and selects the item. **Open with** is available for a file. |
 | 1–8 folders or drives | **Open in new window** opens one tab per folder in display order. Standalone Explorer also offers **Open in new tabs** when every folder fits in the current window. Including a file removes both commands. |
 | Up to 1,024 items in a folder | **Cut**, **Copy**, **Copy as path** and **Compress to ZIP**. Cut stages a move within VeyloraRx. It leaves the originals in place until you paste. |
-| Folder list | **Select files only** and **Select folders only** act on all visible results, including rows outside the viewport. **Select same type** requires one selected item. |
+| Folder list | **Select files only** and **Select folders only** act on all visible results, including rows outside the viewport. **Select same type** requires one selected item. **Select same size** and **Select same attributes** require one file. They match the exact byte length or the full Windows attribute flags across the filtered folder. Neither command reads file contents or identifies duplicates. |
 | Folder background | **Paste here**, **New folder** and **New text document**. Paste targets the open directory, even when another folder is selected. |
 | Any list | **Refresh**, **Select all**, **Select none**, **Invert selection** and **Show in Windows Explorer**. Use Windows Explorer for sharing, deletion, provider commands and installed extensions. |
 
@@ -82,7 +82,11 @@ The popup checks the selection again after Windows returns the command. Changing
 
 ## View shortcuts
 
-Each standalone Explorer window keeps its own view across tabs. Right-click the list or press **Shift+F10** and open **View** to choose Details, Compact, Content, List or Tiles. Check marks show the current layout and the settings for **Item check boxes**, **Details pane**, **File name extensions** and **Hidden items**. The toolbar **View** button still cycles through layouts. Changing layouts keeps the current folder, filter and selection.
+Each standalone Explorer window keeps its own view across tabs. Right-click the list or press **Shift+F10** and open **View** to choose Details, Compact, Content, List or Tiles. Check marks show the current layout and the settings for **Item check boxes**, **Navigation pane**, **Details pane**, **File name extensions** and **Hidden items**. The toolbar **View** button still cycles through layouts. Changing layouts keeps the current folder, filter and selection.
+
+Use **View → Navigation pane** to hide the places list and give the file list more room. Turn it back on to show places when the window is wide enough. Other windows keep their own settings.
+
+In an open folder, choose **Filter** in the context menu to replace the search field with a [Windows attribute filter](#search-metadata-and-text). Choose **Clear search** to see the folder again. For hidden or system files, first turn on **View → Hidden items**.
 
 **File name extensions** starts on in every new window. Turn it off to shorten the name column for [common documents, images, music and video](../src/VeyloraRx/ExplorerFileName.cs). For example, `Agenda.pdf` appears as `Agenda`. Folders, dotfiles, unfamiliar suffixes and names such as `Agenda.pdf.exe` stay intact. The details pane, full paths, searches and file operations still use the original name. The setting applies to all tabs in the current window.
 

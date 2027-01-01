@@ -465,13 +465,14 @@ internal sealed partial class Desktop
             return;
         }
 
-        SelectMatchingType(list, view);
+        SelectMatchingFiles(list, view, MarkType);
     }
 
     /// <summary>Extends a single selection using the current filtered metadata.</summary>
     /// <param name="list">Active list.</param>
     /// <param name="view">Displayed folder projection.</param>
-    private void SelectMatchingType(nint list, FolderView view)
+    /// <param name="command">File property to match.</param>
+    private void SelectMatchingFiles(nint list, FolderView view, int command)
     {
         var selected = SingleIndex(list);
         var folders = view.CountVisibleFolders();
@@ -482,7 +483,7 @@ internal sealed partial class Desktop
         }
 
         Span<int> rows = view.Count <= MaximumItems ? stackalloc int[view.Count] : SelectionBuffer(view.Count);
-        var count = view.MatchingType(selected, rows);
+        var count = view.MatchingFiles(selected, rows, command);
         RestoreRanges(list, rows[..count]);
     }
 

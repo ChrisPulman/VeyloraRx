@@ -248,10 +248,22 @@ public sealed class DrivePage
     /// <param name="limit">Maximum total results.</param>
     /// <param name="seen">Optional ordinal path set shared with earlier results. Accepted paths are added to it.</param>
     /// <param name="updates">Optional file and subtree changes since indexing.</param>
-    public void Search(string query, List<string> matches, int limit, HashSet<string>? seen, DriveUpdates? updates)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public void Search(string query, List<string> matches, int limit, HashSet<string>? seen, DriveUpdates? updates) =>
+        Search(query, matches, limit, seen, updates, CancellationToken.None);
+
+    /// <summary>Counts only eligible paths while observing superseded searches between packed entries.</summary>
+    /// <param name="query">Literal filename text.</param>
+    /// <param name="matches">Reusable output buffer.</param>
+    /// <param name="limit">Maximum total results.</param>
+    /// <param name="seen">Optional ordinal path set shared with earlier results.</param>
+    /// <param name="updates">Optional file and subtree changes since indexing.</param>
+    /// <param name="token">Search lifetime, checked even for candidates that do not match.</param>
+    public void Search(string query, List<string> matches, int limit, HashSet<string>? seen, DriveUpdates? updates, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(matches);
+        token.ThrowIfCancellationRequested();
         if (updates?.LostEvents == true || matches.Count >= limit)
         {
             return;
@@ -270,6 +282,7 @@ public sealed class DrivePage
             var (start, end) = TakeGroup(ref candidates);
             for (var i = start; i < end; i++)
             {
+                token.ThrowIfCancellationRequested();
                 var record = records.Slice(i * EntryFields, EntryFields);
                 var name = MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[NameOffsetField], record[NameLengthField] * sizeof(char)));
                 if (!name.Contains(query.AsSpan(), comparison))
@@ -290,10 +303,18 @@ public sealed class DrivePage
     /// <summary>Visits matching packed paths without allocating a result list or limiting candidates.</summary>
     /// <param name="query">Mandatory filename fragment, possibly empty.</param>
     /// <param name="visit">Receives the directory and filename. Return false to stop.</param>
-    public void Visit(string query, Func<ReadOnlySpan<char>, ReadOnlySpan<char>, bool> visit)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public void Visit(string query, Func<ReadOnlySpan<char>, ReadOnlySpan<char>, bool> visit) => Visit(query, visit, CancellationToken.None);
+
+    /// <summary>Visits matching paths while checking cancellation even for names rejected by the exact comparison.</summary>
+    /// <param name="query">Mandatory filename fragment, possibly empty.</param>
+    /// <param name="visit">Receives the directory and filename. Return false to stop.</param>
+    /// <param name="token">Search lifetime, checked before filtering and between packed candidates.</param>
+    public void Visit(string query, Func<ReadOnlySpan<char>, ReadOnlySpan<char>, bool> visit, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(visit);
+        token.ThrowIfCancellationRequested();
         var candidates = Candidates(query);
         if (candidates == 0)
         {
@@ -307,6 +328,7 @@ public sealed class DrivePage
             var (start, end) = TakeGroup(ref candidates);
             for (var i = start; i < end; i++)
             {
+                token.ThrowIfCancellationRequested();
                 var record = records.Slice(i * EntryFields, EntryFields);
                 var name = MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[NameOffsetField], record[NameLengthField] * sizeof(char)));
                 if (name.Contains(query.AsSpan(), comparison)

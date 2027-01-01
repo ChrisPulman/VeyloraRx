@@ -185,7 +185,14 @@ public sealed partial class IpcServer
         // to close its end after reading the response, bounded by the original deadline.
         if (await pipe.ReadAsync(payload.AsMemory(0, 1), cancellationToken).ConfigureAwait(false) == 0)
         {
-            _delivered?.Invoke(response);
+            try
+            {
+                _delivered?.Invoke(response);
+            }
+            catch (Exception exception)
+            {
+                Trace.TraceWarning("Command delivery observer failed ({0}).", exception.HResult);
+            }
         }
     }
 
@@ -301,6 +308,11 @@ public sealed partial class IpcServer
         try
         {
             return await _handler(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            Trace.TraceWarning("Command handler failed ({0}).", exception.HResult);
+            return new(request.RequestId, ErrorStatus, Error: new("handler_failed", "The command outcome could not be confirmed. Check its state before retrying."));
         }
         finally
         {

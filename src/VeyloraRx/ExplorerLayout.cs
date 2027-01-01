@@ -162,11 +162,12 @@ internal sealed class ExplorerLayout
     /// <param name="grid">Window size.</param>
     /// <param name="palette">Scale provider.</param>
     /// <param name="details">Show the inspector when space allows.</param>
-    internal ExplorerLayout(in PanelGrid grid, Palette palette, bool details)
+    /// <param name="navigation">Show places when space allows.</param>
+    internal ExplorerLayout(in PanelGrid grid, Palette palette, bool details, bool navigation = true)
     {
         _palette = palette;
         _width = grid.Width;
-        var split = _width >= Px(WithPlaces) ? Px(Rail) : 0;
+        var split = navigation && _width >= Px(WithPlaces) ? Px(Rail) : 0;
         var right = details && _width >= Px(WithDetails) ? _width - Px(Inspector) : _width;
         const int CancelWidth = 104;
         const int Margin = 4;
@@ -261,7 +262,11 @@ internal sealed class ExplorerLayout
     {
         HasStatus = status;
         Navigation(tabs);
-        Locations(tabs.Path, places);
+        if (RailEdge > 0)
+        {
+            Locations(tabs.Path, places);
+        }
+
         Columns(order, reverse, drives);
     }
 

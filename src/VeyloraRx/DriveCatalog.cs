@@ -448,10 +448,11 @@ internal sealed partial class DriveCatalog
     /// <param name="matches">Scratch buffer.</param>
     /// <param name="seen">Already ranked results.</param>
     /// <param name="results">Target list.</param>
-    private static void Append(DrivePage page, string term, DriveUpdates? live, List<string> matches, HashSet<string> seen, List<SearchResult> results)
+    /// <param name="token">Lifetime of the current search.</param>
+    private static void Append(DrivePage page, string term, DriveUpdates? live, List<string> matches, HashSet<string> seen, List<SearchResult> results, CancellationToken token)
     {
         matches.Clear();
-        page.Search(term, matches, Limit - results.Count, seen, live);
+        page.Search(term, matches, Limit - results.Count, seen, live, token);
         foreach (var path in matches)
         {
             results.Add(new(Path.GetFileName(path), path, SearchResultKind.File));
