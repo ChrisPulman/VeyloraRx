@@ -29,6 +29,9 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     /// <summary>Indexes pending and completed requests by source lifetime and pixel size.</summary>
     private readonly Dictionary<Identity, LinkedListNode<Entry>> _entries = [];
 
+    /// <summary>Recent eviction hashes for scan detection. These never identify an icon for drawing.</summary>
+    private readonly int[] _evicted = new int[Limit];
+
     /// <summary>Loads owned copies on the worker.</summary>
     private readonly Func<WindowItem?, string, int, ApplicationIcon?> _load;
 
@@ -37,6 +40,12 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
 
     /// <summary>Most recently drawn pending request in the same eviction list.</summary>
     private LinkedListNode<Entry>? _next;
+
+    /// <summary>Next eviction history slot.</summary>
+    private int _cursor;
+
+    /// <summary>Whether the preceding miss also revisited a recently displaced key.</summary>
+    private bool _revisited;
 
     /// <summary>Limits concurrency to one shell lookup at a time.</summary>
     private bool _running;
@@ -181,6 +190,7 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
         var folder = Path.TrimEndingDirectorySeparator(directory.AsSpan());
         lock (_gate)
         {
+            ResetHistory();
             var node = _recent.First;
             while (node is not null)
             {
@@ -239,6 +249,7 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
             {
                 if (node.Value.Expires > now)
                 {
+                    _revisited = false;
                     if (node != _recent.First)
                     {
                         _recent.Remove(node);
@@ -257,10 +268,11 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
 
             if (_entries.Count == Limit)
             {
-                Remove(_recent.Last!);
+                node = Victim(key);
+                Remove(node);
             }
 
-            _next = _recent.AddFirst(new Entry(key, window));
+            _next = Enqueue(node, key, window);
             _entries.Add(key, _next);
             if (!_running)
             {
@@ -269,6 +281,66 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
 
             return null;
         }
+    }
+
+    /// <summary>Interrupts sequential eviction of the next visible item on repeated scans.</summary>
+    /// <param name="key">Incoming identity.</param>
+    /// <returns>The normal tail or a completed image outside the newest group.</returns>
+    private LinkedListNode<Entry> Victim(in Identity key)
+    {
+        const int Protected = 16;
+        var recent = _evicted.AsSpan().Contains(key.GetHashCode() | 1);
+        var victim = _recent.Last!;
+        if (_revisited && recent)
+        {
+            var candidate = _recent.First!;
+            for (var index = 0; index < Protected; index++)
+            {
+                candidate = candidate.Next!;
+            }
+
+            if (candidate.Value.Icon is not null)
+            {
+                victim = candidate;
+            }
+        }
+
+        _revisited = recent;
+        _evicted[_cursor] = victim.Value.Key.GetHashCode() | 1;
+        _cursor = (_cursor + 1) % Limit;
+        return victim;
+    }
+
+    /// <summary>Reuses retired storage unless a worker still owns the detached node.</summary>
+    /// <param name="node">Expired or displaced entry.</param>
+    /// <param name="key">New cache identity.</param>
+    /// <param name="window">Application snapshot for discovery.</param>
+    /// <returns>The newly queued request.</returns>
+    private LinkedListNode<Entry> Enqueue(LinkedListNode<Entry>? node, in Identity key, WindowItem? window)
+    {
+        // A worker publishes through the original node. Never reattach one it has taken.
+        if (node is null || (!node.Value.Pending && node.Value.Expires == long.MaxValue))
+        {
+            return _recent.AddFirst(new Entry(key, window));
+        }
+
+        var entry = node.Value;
+        entry.Key = key;
+        entry.Window = window;
+        entry.Icon = null;
+        entry.Executable = null;
+        entry.Expires = long.MaxValue;
+        entry.Pending = true;
+        _recent.AddFirst(node);
+        return node;
+    }
+
+    /// <summary>Discards scan hints across explicit folder refresh and desktop teardown.</summary>
+    private void ResetHistory()
+    {
+        Array.Clear(_evicted);
+        _cursor = 0;
+        _revisited = false;
     }
 
     /// <summary>Chooses recent visible work first. Evicted requests disappear before dispatch.</summary>
@@ -323,6 +395,7 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
             entry.Icon?.Dispose();
         }
 
+        ResetHistory();
         _next = null;
         _recent.Clear();
         _entries.Clear();
@@ -343,8 +416,8 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     /// <param name="window">A snapshot needed only during loading.</param>
     private sealed class Entry(Identity key, WindowItem? window)
     {
-        /// <summary>Gets the request identity.</summary>
-        internal Identity Key { get; } = key;
+        /// <summary>Gets or sets the request identity.</summary>
+        internal Identity Key { get; set; } = key;
 
         /// <summary>Gets or sets the source for discovery.</summary>
         internal WindowItem? Window { get; set; } = window;

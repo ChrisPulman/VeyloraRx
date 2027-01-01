@@ -1,5 +1,41 @@
 # Windows x64 preview verification
 
+## Ordinary icon scans and native scrolling
+
+Release verification `fbf68749efdf498cbb9c87d392828d3a` on `d41edfc` passed all 1,770 TUnit tests in 16 suites. No tests were skipped. Combined line and branch coverage reached 100% across 309 production files without exclusions.
+
+The [original pressure probe](#thumbnail-lookup-and-icon-pressure) and this follow-up used the same ordinary demand calls on every pass. Each cold pass requested distinct 48-pixel targets in order. A fake loader completed each miss before the next request. The table records loads on the four following passes. The [completion-only path](#bounded-icon-redraws) was not used.
+
+| Distinct keys | Pass 1 | Pass 2 | Pass 3 | Pass 4 |
+| ---: | ---: | ---: | ---: | ---: |
+| 128 | 0 | 0 | 0 | 0 |
+| 129 | 4 | 2 | 2 | 2 |
+| 144 | 33 | 18 | 17 | 17 |
+| 160 | 49 | 49 | 34 | 33 |
+| 192 | 81 | 81 | 81 | 81 |
+| 256 | 145 | 145 | 145 | 145 |
+| 320 | 320 | 320 | 320 | 320 |
+
+At 129 keys the four warm passes required 10 loads, down from 516. At 320 keys the scan outlasted the bounded eviction history. There is no general hit-rate guarantee. The TUnit scan checks handle accounting and at least 75% warm hits for the 129- and 144-key cases. With a deliberately stalled worker, eight additional 129-key scans reused pending storage with zero managed bytes allocated on the requesting thread. The displaced in-flight result was released separately and the worker processed the remaining 128 requests newest first.
+
+### Two-window measurements
+
+Run the following command on Windows from the repository root.
+
+```cmd
+dotnet run -c Release --project tests\VeyloraRx.Tests -- --treenode-filter /*/*/*/RepeatedNativeIconScrolling --output Detailed --show-test-results all --show-stdout All
+```
+
+Each run used an isolated desktop, two real native lists and 120 new text files per folder. Three round trips of 80 lines per direction per list produced 960 alternating line-scroll commands. A test observer counted WM_PAINT messages across the two lists. The loop serviced up to one coalesced icon notification before each input. Elapsed time includes that work. The 95th percentile measures only dispatch of WM_VSCROLL through the immediate UpdateWindow call.
+
+| Release run | List paints | Elapsed (ms) | 95th percentile (ms) |
+| --- | ---: | ---: | ---: |
+| 1 | 1,691 | 2,838.5 | 2.952 |
+| 2 | 1,689 | 3,009.3 | 2.900 |
+| 3 | 1,691 | 2,801.3 | 2.797 |
+
+Every input moved the requested list by one row. These short local samples exclude physical device input and compositor presentation. They do not establish a comparison with Windows Explorer or performance during sustained external changes.
+
 ## Bounded icon redraws
 
 Release run `ce2ff1594ca04fd3bc98cad35aec763d` on `10e060a` passed all 1,766 TUnit tests in 16 suites with no skips. Combined line and branch coverage reached 100% across 309 production files without exclusions. The 16 warm cache-only passes allocated zero managed bytes on the calling thread.
