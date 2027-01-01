@@ -9,6 +9,10 @@ namespace VeyloraRx.Ntfs;
 /// <summary>Builds an authorized packed generation for a single connected client.</summary>
 public sealed partial class NtfsIndex
 {
+    /// <summary>Gets the current volume and root identity for the requested drive letter.</summary>
+    internal Func<char, (uint Serial, ulong Reference)?> ResolveRoot { get; init; } =
+        static letter => NtfsAccess.ResolveDirectory(letter, @"\");
+
     /// <summary>Expands verified aliases and packs them under the current thread identity.</summary>
     /// <param name="drive">Trusted NTFS drive.</param>
     /// <param name="serial">Expected volume serial.</param>
@@ -18,11 +22,7 @@ public sealed partial class NtfsIndex
     /// <exception cref="InvalidDataException">The root or journal changed during generation.</exception>
     public NtfsImage BuildImage(char drive, uint serial, Func<IReadOnlyList<string>, byte[]> pack, CancellationToken token)
     {
-        token.ThrowIfCancellationRequested();
-        if (!Nullable.Equals<(uint, ulong)>(NtfsAccess.ResolveDirectory(drive, @"\"), (serial, root)))
-        {
-            throw new InvalidDataException("The indexed NTFS root is no longer available.");
-        }
+        CheckRoot(drive, serial, token);
 
         var writer = new NtfsPageWriter(pack);
         var prefix = $"{drive}:";
@@ -30,7 +30,9 @@ public sealed partial class NtfsIndex
         var position = VisitAuthorized(drive, serial, Add, Recover, token);
         var pages = writer.Finish();
         NtfsImage.Validate(serial, position.Next, pages.Length);
-        return new(serial, Confirm(position, token), pages);
+        var cursor = Confirm(position, token);
+        CheckRoot(drive, serial, token);
+        return new(serial, cursor, pages);
 
         void Recover(ulong reference)
         {
@@ -132,5 +134,21 @@ public sealed partial class NtfsIndex
         {
             ArrayPool<char>.Shared.Return(buffer, true);
         }
+    }
+
+    /// <summary>Confirms that the current drive letter still refers to the indexed root.</summary>
+    /// <param name="drive">Configured drive letter.</param>
+    /// <param name="serial">Expected volume serial.</param>
+    /// <param name="token">Request lifetime.</param>
+    /// <exception cref="InvalidDataException">The drive changed or became inaccessible.</exception>
+    private void CheckRoot(char drive, uint serial, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!Nullable.Equals<(uint, ulong)>(ResolveRoot(drive), (serial, root)))
+        {
+            throw new InvalidDataException("The indexed NTFS root is no longer available.");
+        }
+
+        token.ThrowIfCancellationRequested();
     }
 }

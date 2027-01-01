@@ -68,6 +68,40 @@ public sealed partial class NtfsLinkTests
         }
     }
 
+    /// <summary>Rejects drive removal or reassignment after staging, even with an unchanged journal.</summary>
+    /// <param name="removed">Simulate removal instead of a different serial number.</param>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task RechecksRootBeforePublication(bool removed)
+    {
+        const uint Serial = 31;
+        const ulong Root = 5;
+        const int BothChecks = 2;
+        var source = new NtfsTableSource();
+        var checks = 0;
+        (uint, ulong)? Resolve(char _)
+        {
+            checks++;
+            if (checks == BothChecks)
+            {
+                return removed ? null : (Serial + 1, Root);
+            }
+
+            return (Serial, Root);
+        }
+
+        var index = new NtfsIndex(source.Feed, Root) { ResolveRoot = Resolve };
+        var token = CancellationToken.None;
+        var start = index.Refresh(token);
+        await Assert.That(() => index.BuildImage('R', Serial, static _ => [1], token)).Throws<InvalidDataException>();
+        await Assert.That(checks).IsEqualTo(BothChecks);
+        var recovered = index.BuildImage('R', Serial, static _ => [1], token);
+        await Assert.That(recovered.Cursor).IsEqualTo(start);
+        await Assert.That(recovered.Serial).IsEqualTo(Serial);
+    }
+
     /// <summary>Splits at both record and byte bounds and refuses overflow.</summary>
     /// <returns>Assertion completion.</returns>
     [Test]

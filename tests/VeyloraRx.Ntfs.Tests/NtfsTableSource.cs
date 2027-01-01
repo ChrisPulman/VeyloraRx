@@ -33,6 +33,9 @@ internal sealed class NtfsTableSource
     /// <summary>Gets or sets the callback after returning each simulated journal block.</summary>
     internal Action? AfterBlock { get; set; }
 
+    /// <summary>Gets or sets a callback during the journal position read.</summary>
+    internal Action? DuringQuery { get; set; }
+
     /// <summary>Gets the number of complete baseline requests.</summary>
     internal int Scans { get; private set; }
 
@@ -92,6 +95,7 @@ internal sealed class NtfsTableSource
             fields[0] = Id;
             fields[1] = First;
             fields[Next] = End;
+            DuringQuery?.Invoke();
             return Header;
         }
 
