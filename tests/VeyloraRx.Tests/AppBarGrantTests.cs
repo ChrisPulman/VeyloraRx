@@ -97,12 +97,12 @@ public sealed partial class DesktopTests
         var trace = new List<string>
         {
             (reveal.Right - bar.Left == Narrow).ToString(),
-            InsideGrant(dock, display.Left, width, top).ToString(),
+            InsideGrant(dock, display.Left, width, top, DockStyle.For(Settings.ThemePresets.Family(theme)).Inset).ToString(),
             DockLabel(dock).StartsWith("More", StringComparison.Ordinal).ToString(),
         };
         width = Wide;
         _ = SendMessage(dock, AppBarChangedMessage, 1, 0);
-        trace.Add(InsideGrant(dock, display.Left, width, top).ToString());
+        trace.Add(InsideGrant(dock, display.Left, width, top, DockStyle.For(Settings.ThemePresets.Family(theme)).Inset).ToString());
         trace.Add((DockLabel(dock) == "Windows").ToString());
         probe.Grant = static (_, bounds) => bounds with { Left = bounds.Left - 1 };
         _ = SendMessage(dock, AppBarChangedMessage, 1, 0);
@@ -118,11 +118,12 @@ public sealed partial class DesktopTests
     /// <param name="left">Granted left edge.</param>
     /// <param name="width">Available span.</param>
     /// <param name="top">Whether the dock is above the work area.</param>
+    /// <param name="inset">Theme edge spacing.</param>
     /// <returns>Whether the entire dock fits.</returns>
-    private static bool InsideGrant(nint dock, int left, int width, bool top)
+    private static bool InsideGrant(nint dock, int left, int width, bool top, int inset)
     {
         _ = GetWindowRect(dock, out var bounds);
         var distance = top ? bounds.Top : GrantHeight - bounds.Bottom;
-        return bounds.Left >= left && bounds.Right <= left + width && distance == GrantInset + DockStyle.Edge;
+        return bounds.Left >= left && bounds.Right <= left + width && distance == GrantInset + inset;
     }
 }

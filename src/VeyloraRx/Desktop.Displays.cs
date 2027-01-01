@@ -92,6 +92,8 @@ internal sealed partial class Desktop
             {
                 _strips[i].Reset(monitor, _model.Settings.Theme);
             }
+
+            _strips[i].Colors.LeftAligned = _model.Settings.WindowsLeftAligned;
         }
     }
 
@@ -208,7 +210,7 @@ internal sealed partial class Desktop
         }
 
         using var old = _palette;
-        _palette = new(_model.Settings.Theme, screen.Dpi);
+        _palette = new(_model.Settings.Theme, screen.Dpi) { LeftAligned = _model.Settings.WindowsLeftAligned };
         ArrangePopups();
     }
 
@@ -277,7 +279,7 @@ internal sealed partial class Desktop
         var family = strip.Colors.Family;
         var reserve = family == Settings.ThemeFamily.VeyloraRx
             ? size
-            : strip.Colors.Scale(Math.Max(Metrics.Strip, DockStyle.For(family).Height)) + strip.Colors.Scale(DockStyle.Edge);
+            : strip.Colors.Scale(Math.Max(Metrics.Strip, DockStyle.For(family).Height)) + strip.Colors.Scale(DockStyle.For(family).Inset);
         strip.Lower = new(_layout, strip.Footer, AppBarMessage, top ? AppBarEdge.Top : AppBarEdge.Bottom, reserve, display);
         if (!CanReserveEdges())
         {
@@ -362,6 +364,7 @@ internal sealed partial class Desktop
     /// <summary>Recreates DPI and palette resources and renegotiates the work area.</summary>
     private void Reposition()
     {
+        StopPanelMotion();
         if (Interlocked.Exchange(ref _arranging, 1) != 0)
         {
             return;
@@ -381,7 +384,7 @@ internal sealed partial class Desktop
 
             ReconcileDisplays();
             using var prior = _palette;
-            _palette = new(_model.Settings.Theme, _active.Dpi);
+            _palette = new(_model.Settings.Theme, _active.Dpi) { LeftAligned = _model.Settings.WindowsLeftAligned };
             Arrange();
             if (_recovery.IsActive)
             {

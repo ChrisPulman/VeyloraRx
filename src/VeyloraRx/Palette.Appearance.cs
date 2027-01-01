@@ -11,6 +11,21 @@ namespace VeyloraRx;
 /// <summary>Renders the theme picker and its small desktop illustrations without image files.</summary>
 internal sealed partial class Palette
 {
+    /// <summary>Preview sky blend percentage.</summary>
+    private const int SkyStrength = 52;
+
+    /// <summary>Preview shadow blend percentage.</summary>
+    private const int ShadowStrength = 20;
+
+    /// <summary>Preview line blend percentage.</summary>
+    private const int LineStrength = 45;
+
+    /// <summary>Preview faint blend percentage.</summary>
+    private const int FaintStrength = 24;
+
+    /// <summary>Preview icon blend percentage.</summary>
+    private const int IconStrength = 55;
+
     /// <summary>Draws the area around the native gallery controls.</summary>
     /// <param name="dc">Panel device context.</param>
     /// <param name="grid">Scaled layout.</param>
@@ -25,7 +40,7 @@ internal sealed partial class Palette
         var left = grid.Search.Left;
         Brand(dc, left, Scale(LogoTop), Scale(BrandSize));
         var heading = Box(Scale(Caption), grid.Close.Top, grid.Desktops.Left, grid.Close.Bottom);
-        Text(dc, "Appearance", heading, Heading, Foreground, SingleLine);
+        Text(dc, "VeyloraRx appearance", heading, Heading, Foreground, SingleLine);
         SearchField(dc, grid.Search);
         Text(dc, TileText.Search, grid.Search with { Right = left + Scale(IconEnd) }, Symbols, Accent, Center);
         Text(dc, "Type to filter themes", grid.Search with { Right = grid.Input.Right }, Font, Muted, Right);
@@ -37,9 +52,9 @@ internal sealed partial class Palette
         var description = ThemePresets.Family(Appearance.Choices[selected].Choice.Target) switch
         {
             ThemeFamily.Mac => "macOS 27   ·   Floating dock",
-            ThemeFamily.Windows => "Windows 11   ·   Centred apps",
+            ThemeFamily.Windows => LeftAligned ? "Windows 11   ·   Left-aligned apps" : "Windows 11   ·   Centred apps",
             ThemeFamily.Plasma => "Fedora 45 KDE Plasma   ·   Left-aligned apps",
-            _ => "VeyloraRx   ·   Classic desktop",
+            _ => "VeyloraRx   ·   Original desktop styles",
         };
         Text(dc, description, footer, Small, Muted, Right);
     }
@@ -92,6 +107,21 @@ internal sealed partial class Palette
         Text(dc, "\uE73E", mark, Symbols, ink.Base, Center);
     }
 
+    /// <summary>Chooses the preview panel edge gap.</summary>
+    /// <param name="family">Preview family.</param>
+    /// <returns>Horizontal inset.</returns>
+    private static int MiniatureMargin(ThemeFamily family)
+    {
+        const int Compact = 22;
+        const int Floating = 4;
+        return family switch
+        {
+            ThemeFamily.Windows => 0,
+            ThemeFamily.Mac => Compact,
+            _ => Floating,
+        };
+    }
+
     /// <summary>Paints a family title, mode and a miniature window on its desktop.</summary>
     /// <param name="dc">Button device context.</param>
     /// <param name="bounds">Text bounds.</param>
@@ -128,23 +158,13 @@ internal sealed partial class Palette
     private void Miniature(nint dc, NativeRect area, ThemeFamily family, Appearance.Swatches ink)
     {
         const int Units = 100;
-        const int SkyStrength = 52;
-        const int ShadowStrength = 20;
-        const int LineStrength = 45;
-        const int FaintStrength = 24;
-        const int IconStrength = 55;
         const int DockTop = 80;
         const int WideEdge = 4;
-        const int LeftStart = 9;
-        const int CenterStart = 30;
         const int AppSpan = 40;
         const int Slot = 11;
         const int IconTop = 83;
         const int IconWidth = 7;
         const int IconBottom = 93;
-        const int BarTop = 5;
-        const int BarBottom = 13;
-        const int MarkEnd = 18;
         const int StatusStart = 73;
         const int StatusEnd = 90;
         const int WindowLeft = 17;
@@ -164,23 +184,44 @@ internal sealed partial class Palette
             Round(dc, Box(X(x), Y(y), X(right), Y(bottom)), color, color, Scale(radius));
         var corner = family == ThemeFamily.Plasma ? 1 : DotSize;
         var mac = family == ThemeFamily.Mac;
+        var windows = family == ThemeFamily.Windows;
         var sky = Mix(ink.Base, ink.Highlight, SkyStrength);
         Round(dc, area, sky, sky, Scale(Padding));
-        Block(WideEdge, BarTop, Units - WideEdge, BarBottom, ink.Base, corner);
-        Block(BarTop + Half, BarTop + Half, MarkEnd, BarBottom - Half, ink.Highlight, 1);
-        Block(StatusStart, BarTop + Half, StatusEnd, BarBottom - Half, ink.Ink, 1);
+        if (mac)
+        {
+            Block(0, 0, Units, RowStep, ink.Base, 0);
+            Block(WideEdge, WideEdge, Slot, RowStep - WideEdge, ink.Ink, 1);
+            Block(RowLeft, WideEdge, RowLeft + IconWidth, RowStep - WideEdge, ink.Ink, 1);
+            Block(StatusStart, WideEdge, StatusEnd, RowStep - WideEdge, ink.Ink, 1);
+        }
+
         Block(WindowLeft + Half, WindowTop + Half, WindowRight + Half, WindowBottom + DotSize, Mix(sky, ink.Ink, ShadowStrength), corner);
         Block(WindowLeft, WindowTop, WindowRight, WindowBottom, ink.Base, corner);
         Block(RowLeft, RowTop, HeadingEnd, RowTop + RowHeight, ink.Highlight, 1);
         Block(RowLeft, RowTop + RowStep, TextEnd, RowTop + RowStep + RowHeight, Mix(ink.Base, ink.Ink, LineStrength), 1);
         Block(RowLeft, RowTop + (Half * RowStep), LastEnd, RowTop + (Half * RowStep) + RowHeight, Mix(ink.Base, ink.Ink, FaintStrength), 1);
-        var start = family == ThemeFamily.Plasma ? LeftStart : CenterStart;
-        var margin = mac ? RowLeft : WideEdge;
-        Block(margin, DockTop, Units - margin, Units - WideEdge, ink.Base, corner);
+        var margin = MiniatureMargin(family);
+        Block(margin, DockTop, Units - margin, windows ? Units : Units - WideEdge, ink.Base, windows ? 0 : corner);
+        if (!mac)
+        {
+            Block(StatusStart + WideEdge, IconTop + WideEdge, StatusEnd + WideEdge, IconBottom - Half, ink.Ink, 1);
+        }
+
+        var start = MiniatureStart(family);
         for (var i = start; i < start + AppSpan; i += Slot)
         {
             var color = i == start ? ink.Highlight : Mix(ink.Base, ink.Ink, IconStrength);
             Block(i, IconTop, i + IconWidth, IconBottom, color, corner);
         }
+    }
+
+    /// <summary>Positions miniature application groups using the gallery preference.</summary>
+    /// <param name="family">Preview family.</param>
+    /// <returns>Start of the icon group.</returns>
+    private int MiniatureStart(ThemeFamily family)
+    {
+        const int LeftStart = 9;
+        const int CenterStart = 30;
+        return family == ThemeFamily.Plasma || (family == ThemeFamily.Windows && LeftAligned) ? LeftStart : CenterStart;
     }
 }

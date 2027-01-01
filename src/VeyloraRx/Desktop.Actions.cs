@@ -112,6 +112,7 @@ internal sealed partial class Desktop
         "clock" => settings with { ShowClock = !settings.ShowClock },
         "reserve" => settings with { DockReserve = !settings.DockReserve },
         "autohide" => settings with { DockAutoHide = !settings.DockAutoHide },
+        "windows-alignment" => settings with { WindowsLeftAligned = !settings.WindowsLeftAligned },
         "edge" => settings with { DockEdge = settings.DockEdge == "top" ? "bottom" : "top", BarEdge = settings.DockEdge },
         "theme" => settings with { Theme = row.Target },
         _ => null,
@@ -144,6 +145,7 @@ internal sealed partial class Desktop
 
         if (page == ShellPage.Closed)
         {
+            StopPanelMotion();
             HidePreview();
             _ = ShowWindow(Panel, Hide);
             return;
@@ -152,7 +154,7 @@ internal sealed partial class Desktop
         _ = SetWindowText(Panel, $"VeyloraRx  /  {page}");
         _ = SendText(Edit, 0x1501, 1, page == ShellPage.Search ? "Search apps, files and commands" : $"Filter {page}");
         Refresh();
-        _ = ShowWindow(Panel, ShowNormal);
+        ShowPanel();
     }
 
     /// <summary>Replaces the search input and moves the caret to its end.</summary>

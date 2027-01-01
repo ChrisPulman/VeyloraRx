@@ -53,8 +53,9 @@ public sealed partial class DesktopTests
             _ = GetWindowRect(dock, out var compact);
             var family = ThemePresets.Family(theme);
             var style = DockStyle.For(family);
-            trace.Add((compact.Right - compact.Left == ((DockStyle.Commands + 1) * style.Tile) + (style.Padding * ThemedTwice)).ToString());
-            trace.Add((family == ThemeFamily.Plasma ? compact.Left == DockStyle.Edge : compact.Left == (ThemedScreenWidth - compact.Right)).ToString());
+            var expected = family == ThemeFamily.Mac ? ((DockStyle.Commands + 1) * style.Tile) + (style.Padding * ThemedTwice) : ThemedScreenWidth - (style.Inset * ThemedTwice);
+            trace.Add((compact.Right - compact.Left == expected).ToString());
+            trace.Add((compact.Left == (ThemedScreenWidth - compact.Right)).ToString());
             var button = GetDlgItem(dock, ThemedTask);
             _ = GetWindowRect(button, out var tile);
             trace.Add((tile.Right - tile.Left == style.Tile && tile.Left > compact.Left && tile.Right < compact.Right).ToString());
@@ -62,7 +63,7 @@ public sealed partial class DesktopTests
             DrawThemedControls(dock, fixture.Host.Panel);
             fixture.Invoke(new(string.Empty, "edge", string.Empty));
             _ = GetWindowRect(dock, out var top);
-            trace.Add((top.Top == DockStyle.Edge).ToString());
+            trace.Add((top.Top == style.Inset).ToString());
             fixture.Invoke(new(string.Empty, "autohide", string.Empty));
             trace.Add((DockHeight(dock) == ThemedCollapsedHeight).ToString());
             _ = SendMessage(dock, PointerMove, 0, 0);
@@ -144,7 +145,9 @@ public sealed partial class DesktopTests
         var context = NativeMethods.GetDC(dock);
         try
         {
-            ReadOnlySpan<uint> commands = [(uint)ShellPage.Windows, (uint)Desktop.DesktopsButton, (uint)ShellPage.Pins, (uint)ShellPage.Shelf, ThemedTask, OutsideTask];
+            ReadOnlySpan<uint> commands =
+                [(uint)ShellPage.Calendar, (uint)ShellPage.Search, (uint)ShellPage.Controls, (uint)ShellPage.Windows,
+                 (uint)Desktop.DesktopsButton, (uint)ShellPage.Pins, (uint)ShellPage.Shelf, ThemedTask, OutsideTask];
             foreach (var id in commands)
             {
                 var item = new DrawRequest { Id = id, Window = GetDlgItem(dock, (int)id), Context = context, Bounds = new() { Right = Width, Bottom = Height } };

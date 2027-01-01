@@ -140,7 +140,7 @@ internal sealed partial class Desktop
     private static void ArrangeBar(DisplayStrip strip, int width, int height)
     {
         const int MinimumIslandWidth = 1240;
-        if (strip.Colors.Family == Settings.ThemeFamily.Mac && width >= strip.Colors.Scale(MinimumIslandWidth))
+        if (strip.Colors.Family == Settings.ThemeFamily.VeyloraRx && width >= strip.Colors.Scale(MinimumIslandWidth))
         {
             ArrangeGroups(strip, width, height);
             return;
@@ -199,7 +199,7 @@ internal sealed partial class Desktop
         const uint ListStyle = 0x50010151;
         const uint LimitText = 0xC5;
         ReconcileDisplays();
-        _palette = new(_model.Settings.Theme, _active.Dpi);
+        _palette = new(_model.Settings.Theme, _active.Dpi) { LeftAligned = _model.Settings.WindowsLeftAligned };
         _panelOwner = new(Surface("VeyloraRx", false, Bar));
         _resumeOwner = new(Surface("Windows controls", false, 0));
         Edit = Child(Panel, EditId, string.Empty, "Edit", InputStyle);
@@ -232,7 +232,10 @@ internal sealed partial class Desktop
         _ = Child(bar, (int)ShellPage.Notifications, "Alerts");
         _ = Child(bar, (int)ShellPage.Settings, "Settings");
         _ = Child(bar, RevealButton, "Show Windows controls");
-        _ = Child(bar, StatusButton, "Calendar");
+        _ = Child(bar, StatusButton, nameof(ShellPage.Calendar));
+        _ = Child(dock, (int)ShellPage.Search, "Search");
+        _ = Child(dock, (int)ShellPage.Controls, "Quick settings");
+        _ = Child(dock, (int)ShellPage.Calendar, nameof(ShellPage.Calendar));
         _ = Child(dock, (int)ShellPage.Windows, "Windows");
         _ = Child(dock, DesktopsButton, "Task View");
         _ = Child(dock, (int)ShellPage.Pins, "Pins");
@@ -343,6 +346,7 @@ internal sealed partial class Desktop
             return;
         }
 
+        ArrangePanelTools(strip.Footer, 0, 0, 0, 0, default);
         const int GroupWidth = 116;
         const int GroupCount = 4;
         var start = Math.Min(strip.Colors.Scale(GroupWidth), width / GroupCount);
@@ -379,7 +383,7 @@ internal sealed partial class Desktop
         }
         catch (Win32Exception)
         {
-            UpdateStatus("Calendar");
+            UpdateStatus(nameof(ShellPage.Calendar));
         }
     }
 
@@ -390,6 +394,7 @@ internal sealed partial class Desktop
         foreach (var strip in _strips)
         {
             Caption(GetDlgItem(strip.Header, StatusButton), text);
+            Caption(GetDlgItem(strip.Footer, (int)ShellPage.Calendar), _status.Clock);
         }
     }
 

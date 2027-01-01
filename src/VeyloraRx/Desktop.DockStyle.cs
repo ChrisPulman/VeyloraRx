@@ -20,6 +20,39 @@ internal sealed partial class Desktop
         return slot is >= 0 and < DisplayStrip.Capacity && strip is not null ? strip.Tasks[slot] : default;
     }
 
+    /// <summary>Reserves toolbar space without displacing the last task on narrow monitors.</summary>
+    /// <param name="colors">Monitor palette and scale.</param>
+    /// <param name="width">Granted panel width.</param>
+    /// <returns>Search, controls and clock widths.</returns>
+    private static (int Search, int Control, int Clock) PanelTools(Palette colors, int width)
+    {
+        const int Threshold = 720;
+        const int SearchBox = 220;
+        const int Launcher = 48;
+        const int Quick = 46;
+        const int Clock = 90;
+        if (width < colors.Scale(Threshold) || colors.Family == Settings.ThemeFamily.Mac)
+        {
+            return default;
+        }
+
+        return (colors.Scale(colors.Family == Settings.ThemeFamily.Windows ? SearchBox : Launcher), colors.Scale(Quick), colors.Scale(Clock));
+    }
+
+    /// <summary>Places secondary controls within the existing appbar grant.</summary>
+    /// <param name="dock">Panel handle.</param>
+    /// <param name="start">Task group start.</param>
+    /// <param name="end">Tray end.</param>
+    /// <param name="top">Vertical offset.</param>
+    /// <param name="height">Height of one button.</param>
+    /// <param name="tools">Allocated widths, zero for a compact dock.</param>
+    private static void ArrangePanelTools(nint dock, int start, int end, int top, int height, (int Search, int Control, int Clock) tools)
+    {
+        Place(GetDlgItem(dock, (int)ShellPage.Search), start, top, tools.Search, height);
+        Place(GetDlgItem(dock, (int)ShellPage.Controls), end - tools.Clock - tools.Control, top, tools.Control, height);
+        Place(GetDlgItem(dock, (int)ShellPage.Calendar), end - tools.Clock, top, tools.Clock, height);
+    }
+
     /// <summary>Places four utility shortcuts around the visible application tiles.</summary>
     /// <param name="strip">The display dock.</param>
     /// <param name="width">Dock width in pixels.</param>
@@ -31,15 +64,22 @@ internal sealed partial class Desktop
         var padding = Math.Min(colors.Scale(style.Padding), width / (DockStyle.Commands * Two));
         var count = Math.Min(strip.Slots, DockStyle.Populated(strip.Tasks));
         var tiles = count + DockStyle.Commands;
-        var span = Math.Max(0, width - (padding * Two));
         var top = strip.Collapsed ? height : 0;
         var dock = strip.Footer;
+        var (search, control, clock) = PanelTools(colors, width);
+        var available = width - (padding * Two) - search - control - clock;
+        var span = Math.Min(available, colors.Scale(style.Tile) * tiles);
+        var centered = colors.Family == Settings.ThemeFamily.Windows && !colors.LeftAligned;
+        var start = centered ? padding + Math.Min((available - span + control + clock) / Two, available - span) : padding;
+        ArrangePanelTools(dock, start + (span / tiles), width - padding, top, height, (search, control, clock));
+        padding = start + search;
         ReadOnlySpan<int> commands = [(int)ShellPage.Windows, DesktopsButton, (int)ShellPage.Pins, (int)ShellPage.Shelf];
         for (var index = 0; index < commands.Length; index++)
         {
             var position = index < Two ? index : count + index;
             var left = padding + (span * position / tiles);
-            Place(GetDlgItem(dock, commands[index]), left, top, padding + (span * (position + 1) / tiles) - left, height);
+            var tile = padding + (span * (position + 1) / tiles) - left;
+            Place(GetDlgItem(dock, commands[index]), index == 0 ? start : left, top, tile, height);
         }
 
         for (var index = 0; index < count; index++)
@@ -95,12 +135,15 @@ internal sealed partial class Desktop
         const int EdgeHeight = 3;
         var colors = strip.Colors;
         var style = DockStyle.For(colors.Family);
-        var edge = Math.Min(colors.Scale(DockStyle.Edge), (area.Right - area.Left - 1) / Two);
+        var edge = Math.Min(colors.Scale(style.Inset), (area.Right - area.Left - 1) / Two);
         var available = Math.Max(1, area.Right - area.Left - (edge * Two));
-        strip.Slots = DockStyle.Capacity(available, colors.Scale(style.Tile), colors.Scale(style.Padding));
+        var (search, control, clock) = PanelTools(colors, available);
+        strip.Slots = DockStyle.Capacity(available - search - control - clock, colors.Scale(style.Tile), colors.Scale(style.Padding));
         var count = Math.Min(strip.Slots, DockStyle.Populated(strip.Tasks));
-        var width = Math.Min(available, colors.Scale(((count + DockStyle.Commands) * style.Tile) + (style.Padding * Two)));
-        var left = area.Left + (colors.Family == Settings.ThemeFamily.Plasma ? edge : (area.Right - area.Left - width) / Two);
+        var width = colors.Family == Settings.ThemeFamily.Mac
+            ? Math.Min(available, colors.Scale(((count + DockStyle.Commands) * style.Tile) + (style.Padding * Two)))
+            : available;
+        var left = area.Left + ((area.Right - area.Left - width) / Two);
         var height = colors.Scale(collapse ? EdgeHeight : Math.Max(Metrics.Strip, style.Height));
         var inset = collapse ? 0 : edge;
         var y = _model.Settings.DockEdge == "top" ? area.Top + inset : area.Bottom - height - inset;

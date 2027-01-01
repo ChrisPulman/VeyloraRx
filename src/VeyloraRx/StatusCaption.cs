@@ -16,6 +16,9 @@ internal sealed class StatusCaption
     /// <summary>Caption corresponding to the cached key.</summary>
     private string _caption = string.Empty;
 
+    /// <summary>Gets the short clock label shared across taskbars.</summary>
+    internal string Clock { get; private set; } = "Calendar";
+
     /// <summary>Updates the caption only when a visible component changes.</summary>
     /// <param name="cpu">Processor utilization percentage.</param>
     /// <param name="memory">Physical memory load percentage.</param>
@@ -28,6 +31,11 @@ internal sealed class StatusCaption
         if (_key.Equals(key))
         {
             return _caption;
+        }
+
+        if (_key.Minute != minute)
+        {
+            Clock = time?.ToString("t", CultureInfo.CurrentCulture) ?? "Calendar";
         }
 
         _key = key;

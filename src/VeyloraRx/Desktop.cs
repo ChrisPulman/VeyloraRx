@@ -238,6 +238,7 @@ internal sealed partial class Desktop : IDisposable
             _ = RemoveClipboardFormatListener(Bar);
         }
 
+        StopPanelMotion();
         _panelOwner?.Dispose();
         _resumeOwner?.Dispose();
         RetireStrips(0);
@@ -692,7 +693,7 @@ internal sealed partial class Desktop : IDisposable
         {
             case 0x0113:
             {
-                OnTick();
+                DispatchTimer(word);
                 break;
             }
 

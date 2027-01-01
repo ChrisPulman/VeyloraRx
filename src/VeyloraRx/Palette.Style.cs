@@ -11,7 +11,7 @@ namespace VeyloraRx;
 internal sealed partial class Palette
 {
     /// <summary>Outer corner for the floating style.</summary>
-    private const int GlassCorner = 24;
+    private const int GlassCorner = 18;
 
     /// <summary>Inner corner for a pill-shaped button.</summary>
     private const int PillCorner = 18;
@@ -20,13 +20,13 @@ internal sealed partial class Palette
     private const int SoftCorner = 6;
 
     /// <summary>Smallest rounded control radius.</summary>
-    private const int FineCorner = 3;
+    private const int FineCorner = 5;
 
     /// <summary>Gets the radius of the visible window and hit-test region.</summary>
     internal int OuterRadius => Scale(Family switch
     {
         ThemeFamily.Mac => GlassCorner,
-        ThemeFamily.Windows => Gutter,
+        ThemeFamily.Windows => Padding,
         ThemeFamily.Plasma => SoftCorner,
         _ => 0,
     });
@@ -35,7 +35,7 @@ internal sealed partial class Palette
     private int ControlRadius => Scale(Family switch
     {
         ThemeFamily.Mac => PillCorner,
-        ThemeFamily.Windows => SoftCorner,
+        ThemeFamily.Windows => DotSize,
         ThemeFamily.Plasma => FineCorner,
         _ => Corner,
     });
@@ -54,11 +54,22 @@ internal sealed partial class Palette
         const uint DaySurface = 68;
         const uint NightTint = 22;
         const uint DayTint = 12;
+        const uint MacBorder = 31;
+        const uint MacNight = 12;
+        const uint PlasmaTint = 28;
+        var glass = Family == ThemeFamily.Mac;
+        var tint = dark ? NightTint : DayTint;
+        if (Family == ThemeFamily.Plasma)
+        {
+            tint = PlasmaTint;
+        }
+
+        var raised = glass ? MacNight : NightSurface;
         return (
             Mix(Background, Foreground, SecondaryStrength),
-            Mix(Background, Foreground, BorderStrength),
-            Mix(Background, 0xFFFFFF, dark ? NightSurface : DaySurface),
-            Mix(Background, Accent, dark ? NightTint : DayTint));
+            Mix(Background, Foreground, glass ? MacBorder : BorderStrength),
+            Mix(Background, 0xFFFFFF, dark ? raised : DaySurface),
+            Mix(Background, Accent, tint));
     }
 
     /// <summary>Draws the native edit surround and optional underlined focus cue.</summary>
@@ -72,6 +83,12 @@ internal sealed partial class Palette
             ThemeFamily.VeyloraRx => Scale(Gutter),
             _ => ControlRadius,
         };
+        if (Family == ThemeFamily.Mac)
+        {
+            GlassRim(dc, bounds, Surface, radius);
+            return;
+        }
+
         Round(dc, bounds, Surface, Line, radius);
         if (Family != ThemeFamily.Windows)
         {
@@ -81,6 +98,21 @@ internal sealed partial class Palette
         var inset = Scale(DotSize);
         var stripe = Box(bounds.Left + inset, bounds.Bottom - Scale(Half), bounds.Right - inset, bounds.Bottom);
         Round(dc, stripe, Accent, Accent, Scale(Half));
+    }
+
+    /// <summary>Frames a tinted surface with a bright upper lip and darker outer keyline.</summary>
+    /// <param name="dc">Target device context.</param>
+    /// <param name="box">Surface bounds.</param>
+    /// <param name="fill">Interior colour.</param>
+    /// <param name="radius">Scaled corner radius.</param>
+    private void GlassRim(nint dc, NativeRect box, uint fill, int radius)
+    {
+        const uint Glint = 38;
+        Round(dc, box, fill, Line, radius);
+        var inset = Scale(1);
+        var inside = Box(box.Left + inset, box.Top + inset, box.Right - inset, box.Bottom - inset);
+        Round(dc, inside, fill, Mix(fill, 0xFFFFFF, Glint), radius - inset);
+        Round(dc, inside with { Top = inside.Top + inset }, fill, fill, radius - inset);
     }
 
     /// <summary>Draws the family-specific selection indicator.</summary>

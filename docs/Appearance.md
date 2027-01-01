@@ -2,7 +2,12 @@
 
 Press **Ctrl+Alt+Space** and type `#`, or choose **Appearance and themes** in Settings. Click a tile to apply it immediately. The outline follows the arrow keys and the checkmark shows the applied preset. Press **Enter** to apply the highlighted tile. **Esc** clears the filter.
 
-![The VeyloraRx gallery with macOS 27 Dark selected](AppearanceDark.png)
+<p>
+  <img src="ThemeGalleryLight.png" width="49%" alt="Light appearance gallery">
+  <img src="ThemeGalleryDark.png" width="49%" alt="Dark appearance gallery">
+</p>
+
+These compact previews use the shell's drawing code offscreen. Native input and window controls appear in the live gallery.
 
 Type a name after `#` to search. For example, `# Fedora` finds the three Plasma choices. When the launcher has less space, it automatically uses the list with the same options.
 
@@ -10,11 +15,13 @@ Type a name after `#` to search. For example, `# Fedora` finds the three Plasma 
 
 ## Compare the styles
 
+The screenshots below show the earlier launcher layout. See [desktop research, current dimensions and motion](Desktop-themes.md) for the latest styling. The live gallery renders each miniature from the current palette.
+
 These are VeyloraRx interpretations of familiar desktop controls. Each pair shows the same Windows access query in an isolated preview profile. Windows continues to supply the installed application icons, shortcuts, security controls and native dialogs. The presets leave your wallpaper, Windows theme, app windows and keyboard shortcuts unchanged.
 
 ### Windows 11
 
-Blue focus indicators, an underlined search field and a centred compact dock. Running apps have a line beneath them. The active line is wider.
+The edge-to-edge taskbar centres the application group by default. Choose **Windows taskbar alignment** in VeyloraRx Settings to switch between **Left** and **Centred**. Windows keeps its own settings. The launcher has an underlined search field and a blue selection marker. A wider underline distinguishes the active application.
 
 <p>
   <img src="Windows11Light.png" width="49%" alt="Windows 11 light with a blue selection marker">
@@ -23,7 +30,7 @@ Blue focus indicators, an underlined search field and a centred compact dock. Ru
 
 ### macOS 27
 
-Rounded controls, violet highlights and a floating dock with larger app icons and running dots. At a bar width of 1,240 logical pixels or more, the top controls form three separate groups. At smaller widths they use a continuous bar. The surfaces use solid native fills.
+The continuous menu strip accompanies a floating dock with larger app icons and running dots. Blue selection accents, a pill-shaped search field and bright inner edges use opaque Windows drawing primitives.
 
 <p>
   <img src="macOS27Light.png" width="49%" alt="macOS 27 light with a pill-shaped search field">
@@ -32,12 +39,18 @@ Rounded controls, violet highlights and a floating dock with larger app icons an
 
 ### Fedora 45 KDE Plasma
 
-A left-aligned dock, small corner radii and a cyan selection outline. The preview sits to the left of the results. Running apps have an indicator above the icon.
+A floating panel groups applications on the left and system controls on the right. Breeze colours distinguish the selected row with a rounded outline. The preview sits to the left of the results. Running apps have an indicator above the icon.
 
 <p>
   <img src="Plasma45Light.png" width="49%" alt="KDE Plasma light with the preview on the left">
   <img src="Plasma45Dark.png" width="49%" alt="KDE Plasma dark with a cyan selection outline">
 </p>
+
+### VeyloraRx
+
+The original family keeps its full-width labelled dock. At 1,240 logical pixels or more, three separate groups organise the top controls. Narrower displays use one continuous bar.
+
+Windows and Plasma show additional search, quick settings and calendar buttons when their panel has at least 720 logical pixels of usable width. If the panel is narrower, use the top bar or launcher. Turning off the clock leaves Calendar available.
 
 ## Command line
 
