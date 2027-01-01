@@ -16,6 +16,9 @@ internal sealed partial class Desktop
         /// <summary>Tracks whether the shell can target this frame.</summary>
         private bool _acceptsDrops;
 
+        /// <summary>Tracks file sources separately from writable destinations.</summary>
+        private bool _canDrag;
+
         /// <summary>Maps fixed-height virtual rows without truncating the index to a 16-bit word.</summary>
         /// <param name="point">Signed list client coordinates packed into a POINT.</param>
         /// <param name="client">Visible client area excluding scroll bars.</param>
@@ -35,7 +38,9 @@ internal sealed partial class Desktop
         /// <summary>Advertises a target only while the displayed folder is usable.</summary>
         private void UpdateDropTarget()
         {
-            var enabled = !_pending && _mode.Length == 0 && _view.Directory.Length > 0;
+            var ready = !_pending && _mode.Length == 0;
+            var enabled = ready && _view.Directory.Length > 0;
+            _canDrag = enabled || (ready && _view.IsIndexed);
             if (_acceptsDrops == enabled)
             {
                 return;

@@ -51,9 +51,10 @@ internal sealed partial class Desktop
         /// <returns>Whether the browser owns the gesture.</returns>
         private bool ArmDrag(in NativeMessage message)
         {
+            const int Alt = 0x12;
             const uint GetSelected = 0x187;
             const nuint LeftControlShift = 0x0001 | 0x0008 | 0x0004;
-            if (message.Window != _list || message.Word is not (1 or LeftControlShift) || !_acceptsDrops)
+            if (message.Window != _list || message.Word is not (1 or LeftControlShift) || !_canDrag)
             {
                 return false;
             }
@@ -74,7 +75,7 @@ internal sealed partial class Desktop
             }
 
             _ = MapWindowPoints(_list, Window, ref point, 1);
-            _dragLink = message.Word == LeftControlShift;
+            _dragLink = message.Word == LeftControlShift || _host.KeyState(Alt) < 0;
             _dragOrigin = point;
             _dragRow = row;
             _ = SetCapture(Window);
@@ -132,7 +133,7 @@ internal sealed partial class Desktop
             const int Horizontal = 68;
             const int Vertical = 69;
             const int CoordinateBits = 32;
-            if ((word & 1) == 0 || !_acceptsDrops)
+            if ((word & 1) == 0 || !_canDrag)
             {
                 CancelDrag();
                 return;
@@ -151,7 +152,7 @@ internal sealed partial class Desktop
                 return;
             }
 
-            var paths = CapturePaths(_list, _view, SelectionCount);
+            var paths = CapturePaths(_list, _view, SelectionCount, _view.IsIndexed);
             var status = _host.DragFiles(paths, _dragLink);
             if (_owner.IsClosed)
             {

@@ -69,6 +69,9 @@ internal sealed class FolderView
     /// <summary>Gets the first volume after filtered sync locations, or null outside This PC.</summary>
     internal int? FirstDrive { get; init; }
 
+    /// <summary>Gets whether this projection consists of file hits from the shared drive index.</summary>
+    internal bool IsIndexed { get; init; }
+
     /// <summary>Gets or sets the desktop-owned drive detail cache.</summary>
     internal DriveStorage? Storage { get; set; }
 
@@ -333,7 +336,7 @@ internal sealed class FolderView
 
     /// <summary>Captures transfer targets without formatting columns or scheduling sync badge reads.</summary>
     /// <param name="indexes">Selected visible rows.</param>
-    /// <param name="includeLocations">Allow drive and search result rows for text copying only.</param>
+    /// <param name="includeLocations">Allow validated locations for read-only exports.</param>
     /// <returns>All paths or an empty batch when any row is unsupported.</returns>
     internal string[] TransferPaths(ReadOnlySpan<int> indexes, bool includeLocations = false)
     {

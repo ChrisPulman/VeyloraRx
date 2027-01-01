@@ -429,7 +429,7 @@ public sealed partial class DesktopTests
                 },
                 Drives = catalog,
                 CloudFolders = cloud ?? (static () => []),
-                KeyState = key => (ControlDown && key == 0x11) || (ShiftDown && key == 0x10) || (WindowsDown && key == 0x5B) ? (short)-1 : (short)0,
+                KeyState = key => (ControlDown && key == 0x11) || (ShiftDown && key == 0x10) || (AltDown && key == 0x12) || (WindowsDown && key == 0x5B) ? (short)-1 : (short)0,
                 CreateFeed = publish => FailFeed ? throw FeedFailure : new((revision, view) =>
                 {
                     _ = Interlocked.Exchange(ref _revision, revision);
@@ -505,6 +505,9 @@ public sealed partial class DesktopTests
 
         /// <summary>Gets or sets whether the Windows key is held.</summary>
         internal bool WindowsDown { get; set; }
+
+        /// <summary>Gets or sets the Alt state at the start of a drag.</summary>
+        internal bool AltDown { get; set; }
 
         /// <summary>Gets the virtual folders sent to Windows.</summary>
         internal List<string> PlaceRequests { get; } = [];
