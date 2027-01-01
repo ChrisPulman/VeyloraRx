@@ -58,7 +58,16 @@ public sealed class DrivePage
     /// <summary>The first two characters select a word. The third selects a bit.</summary>
     private const int WordCount = 1 << (LetterBits * 2);
 
-    /// <summary>One bit per ordered group in the second half of the filter.</summary>
+    /// <summary>Remove the ASCII case bit and keep digits distinct from letters.</summary>
+    private const int CaseMask = 0x5F;
+
+    /// <summary>Groups containing non-ASCII names follow the single-character masks.</summary>
+    private const int UnicodeGroups = WordCount + CaseMask + 1;
+
+    /// <summary>Start of the variable-length table of hashed triple masks.</summary>
+    private const int BucketStart = UnicodeGroups + 1;
+
+    /// <summary>One bit per ordered group in each mask.</summary>
     private const int Groups = sizeof(uint) * 8;
 
     /// <summary>Characters forbidden in a filename.</summary>
@@ -451,7 +460,32 @@ public sealed class DrivePage
         const uint Multiplier = 2_654_435_761;
         const int Shift = (sizeof(uint) * 8) - (LetterBits * 2);
         var hash = (int)(unchecked((uint)triple * Multiplier) >> Shift);
-        return WordCount + (hash & (length - WordCount - 1));
+        return BucketStart + (hash & (length - BucketStart - 1));
+    }
+
+    /// <summary>Tests both ends of a pair and checks every possible preceding character, including the zero prefix.</summary>
+    /// <param name="query">One or two ASCII characters.</param>
+    /// <param name="filter">Page index.</param>
+    /// <returns>Groups that can contain the query.</returns>
+    private static uint ShortCandidates(string query, uint[] filter)
+    {
+        var groups = filter[WordCount + (query[0] & CaseMask)];
+        if (query.Length == 1)
+        {
+            return groups;
+        }
+
+        groups &= filter[WordCount + (query[1] & CaseMask)];
+        var bit = 1U << (query[1] & LetterMask);
+        for (var word = query[0] & LetterMask; word < WordCount; word += LetterMask + 1)
+        {
+            if ((filter[word] & bit) != 0)
+            {
+                return groups;
+            }
+        }
+
+        return 0;
     }
 
     /// <summary>Consumes the lowest remaining bit so both APIs preserve packed order.</summary>
@@ -471,12 +505,12 @@ public sealed class DrivePage
     }
 
     /// <summary>Prepares an in-memory filter from validated names, independent of the cache format.</summary>
-    /// <returns>Bits for character triples found on this page.</returns>
+    /// <returns>Group masks and character triples found on this page.</returns>
     private uint[] BuildFilter()
     {
         // Limit group masks to two bytes per name by rounding the bucket count down.
         var buckets = 1 << System.Numerics.BitOperations.Log2((uint)Math.Min(WordCount, _count >> 1));
-        var filter = new uint[WordCount + buckets];
+        var filter = new uint[BucketStart + buckets];
         var records = MemoryMarshal.Cast<byte, int>(_data.AsSpan(HeaderSize, EntrySize * _count));
         for (var i = 0; i < _count; i++)
         {
@@ -486,7 +520,15 @@ public sealed class DrivePage
             var word = 0;
             foreach (var letter in name)
             {
-                var code = (char.IsAscii(letter) ? letter : char.ToUpperInvariant(letter)) & LetterMask;
+                var folded = letter;
+                if (!char.IsAscii(letter))
+                {
+                    filter[UnicodeGroups] |= group;
+                    folded = char.ToUpperInvariant(letter);
+                }
+
+                filter[WordCount + (folded & CaseMask)] |= group;
+                var code = folded & LetterMask;
                 filter[word] |= 1U << code;
                 var triple = (word << LetterBits) | code;
                 filter[Bucket(filter.Length, triple)] |= group;
@@ -497,14 +539,24 @@ public sealed class DrivePage
         return filter;
     }
 
-    /// <summary>Rejects only definite misses. Short and Unicode queries take the exact path.</summary>
+    /// <summary>Rejects only definite misses. Remaining names receive exact ordinal comparisons.</summary>
     /// <param name="query">Literal search text.</param>
     /// <returns>Candidate group mask or all bits for a linear scan.</returns>
     private uint Candidates(string query)
     {
-        if (_filter is null || query.Length < Fragment || !System.Text.Ascii.IsValid(query))
+        if (_filter is null || query.Length == 0)
         {
             return uint.MaxValue;
+        }
+
+        if (!System.Text.Ascii.IsValid(query))
+        {
+            return _filter[UnicodeGroups];
+        }
+
+        if (query.Length < Fragment)
+        {
+            return ShortCandidates(query, _filter);
         }
 
         var groups = uint.MaxValue;

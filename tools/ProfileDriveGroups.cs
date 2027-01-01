@@ -57,7 +57,13 @@ Measure("load", () =>
 
 var matches = new List<string>(Limit);
 
-foreach (var query in new[] { "no-such-xyz", "xyz", "000", "006588", "005679", "100098", "123456", "018888", "0000000", "invoice-05", "pr", ".txt", "release", "ffdda", "0c3e", "é" })
+string[] queries =
+[
+    "no-such-xyz", "xyz", "000", "006588", "005679", "100098", "123456", "018888", "0000000", "invoice-05",
+    "pr", "q", "zz", "qx", "z9", "øx", "𐐀", ".txt", "release", "ffdda", "0c3e", "é",
+];
+
+foreach (var query in queries)
 {
     var expected = new List<string>();
     foreach (var path in names)
