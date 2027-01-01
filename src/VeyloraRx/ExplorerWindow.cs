@@ -94,6 +94,9 @@ internal sealed partial class Desktop
         /// <summary>Show selected metadata.</summary>
         private bool _details = true;
 
+        /// <summary>Single-use child selection for the current navigation.</summary>
+        private FolderFocus? _focus;
+
         /// <summary>Latest issued request.</summary>
         private long _generation;
 
@@ -160,8 +163,9 @@ internal sealed partial class Desktop
         /// <summary>Creates the virtual list and starts the first read without waiting for storage.</summary>
         /// <param name="directory">Initial folder.</param>
         /// <param name="additional">Selected folders for inactive tabs.</param>
+        /// <param name="focus">Initial selection and hidden item preference.</param>
         /// <exception cref="ArgumentOutOfRangeException">The additional folders exceed the tab limit.</exception>
-        internal void Initialize(string directory, ReadOnlySpan<string> additional)
+        internal void Initialize(string directory, ReadOnlySpan<string> additional, FolderFocus? focus)
         {
             const uint InputStyle = 0x50010080;
             const uint Limit = 0xC5;
@@ -186,7 +190,8 @@ internal sealed partial class Desktop
             Resize();
             var token = _stop.Token;
             _ = Task.Run(() => _feed.RunAsync(token), token);
-            Request(true);
+            _hidden = focus.GetValueOrDefault().Hidden;
+            Request(true, focus: focus);
             _ = ShowWindow(Window, ShowNormal);
             _ = SetFocus(_list);
         }
@@ -253,7 +258,6 @@ internal sealed partial class Desktop
                 return;
             }
 
-            const uint SetCount = 0x1A7;
             CancelDrag();
             var previous = _view;
             var retain = view.IsRefreshOf(previous, _resetSelection);
@@ -278,15 +282,7 @@ internal sealed partial class Desktop
                 return;
             }
 
-            _ = SendMessage(_list, SetSelection, 0, -1);
-            _ = SendMessage(_list, SetCount, (nuint)view.Count, 0);
-            if (_selected >= 0)
-            {
-                _selected = Math.Min(_selected, Math.Max(0, view.Count - 1));
-                SelectFileRow(_list, _selected);
-            }
-
-            _selectionLabel = string.Empty;
+            ResetRows(view);
             Repaint();
         }
 
@@ -301,6 +297,32 @@ internal sealed partial class Desktop
             {
                 _ = ShowWindow(handle, bounds == default ? Hide : ShowWithoutActivation);
             }
+        }
+
+        /// <summary>Consumes an initial selection only after its matching generation arrives.</summary>
+        /// <param name="view">Current rows.</param>
+        private void ResetRows(FolderView view)
+        {
+            const uint SetCount = 0x1A7;
+            _ = SendMessage(_list, SetSelection, 0, -1);
+            _ = SendMessage(_list, SetCount, (nuint)view.Count, 0);
+            if (_focus is { } target)
+            {
+                _focus = null;
+                _selected = view.Locate(target);
+                if (_selected < 0)
+                {
+                    _status = "Item unavailable in this folder view.";
+                }
+            }
+
+            if (_selected >= 0)
+            {
+                _selected = Math.Min(_selected, Math.Max(0, view.Count - 1));
+                SelectFileRow(_list, _selected);
+            }
+
+            _selectionLabel = string.Empty;
         }
 
         /// <summary>Replaces font and geometry resources at a monitor transition.</summary>
@@ -479,7 +501,8 @@ internal sealed partial class Desktop
         /// <summary>Starts or replaces a cancellable folder or indexed query.</summary>
         /// <param name="reload">Whether to reread storage.</param>
         /// <param name="preserve">Keep marked folder entries across a presentation change.</param>
-        private void Request(bool reload, bool preserve = false)
+        /// <param name="focus">Child to select once when this request publishes.</param>
+        private void Request(bool reload, bool preserve = false, FolderFocus? focus = null)
         {
             DriveCatalog? catalog = null;
             if (Directory.Length == 0 && _filter.Length != 0)
@@ -488,6 +511,7 @@ internal sealed partial class Desktop
                 catalog = _host.Drives;
             }
 
+            _focus = focus;
             _resetSelection |= !preserve;
             _pending = true;
             UpdateDropTarget();
