@@ -772,12 +772,12 @@ public sealed partial class RecoveryJournal
     {
         guarded = false;
         damaged = false;
-        if (!File.Exists(_path))
+        using var stream = OpenIntent();
+        if (stream is null)
         {
             return null;
         }
 
-        using var stream = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.Read, 1);
         var length = stream.Length;
         if (length > MaximumBytes)
         {
@@ -791,13 +791,28 @@ public sealed partial class RecoveryJournal
         return ReadIntent(guarded ? SelectPage(bytes, out damaged) : bytes, guarded);
     }
 
+    /// <summary>Opens durable intent without a separate existence check.</summary>
+    /// <returns>The reader, or null if the journal or its directory is missing.</returns>
+    private FileStream? OpenIntent()
+    {
+        try
+        {
+            return new(_path, FileMode.Open, FileAccess.Read, FileShare.Read, 1);
+        }
+        catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException)
+        {
+            // Only absence permits a no-op replay. Access and sharing failures must reach recovery.
+            return null;
+        }
+    }
+
     /// <summary>Atomically installs a flushed intent log, leaving an interrupted staging file inert.</summary>
     /// <param name="bytes">Validated intent and any redundant copy.</param>
     private void Save(ReadOnlySpan<byte> bytes)
     {
         _ = Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        var staging = $"{_path}.pending";
-        using (var stream = new FileStream(staging, FileMode.Create, FileAccess.Write, FileShare.None, 1, FileOptions.WriteThrough))
+        var staging = $"{_path}.{Guid.NewGuid():N}.pending";
+        using (var stream = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.WriteThrough))
         {
             stream.Write(bytes);
             stream.Flush(true);

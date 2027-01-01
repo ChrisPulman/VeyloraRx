@@ -376,7 +376,7 @@ internal sealed partial class Desktop
         /// <returns>Whether consumed.</returns>
         private bool TransferKey(int key, nint data)
         {
-            var gesture = TransferGesture(key);
+            var gesture = FileGestureBindings.FromKey(key);
             if (gesture == FileGesture.None || _host.ProtectedChord(key, AllowsShift(gesture)))
             {
                 return false;

@@ -6,6 +6,28 @@ namespace VeyloraRx.Recovery.Tests;
 /// <summary>Checks read-only process identity without changing the desktop.</summary>
 public class WindowsRecoveryJournalPlatformTests
 {
+    /// <summary>Reading host identity and session should not reopen the process for each replay.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task ReusesHostIdentity()
+    {
+        const int Checks = 1024;
+        var platform = new WindowsRecoveryJournalPlatform();
+        var owner = WindowsRecoveryJournalPlatform.CurrentOwner;
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        await Assert.That(owner).IsEqualTo(new(process.Id, process.StartTime.ToUniversalTime().Ticks, process.SessionId));
+        var valid = true;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var index = 0; index < Checks; index++)
+        {
+            valid &= WindowsRecoveryJournalPlatform.CurrentOwner == owner && platform.SessionId == owner.SessionId;
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        await Assert.That(valid).IsTrue();
+        await Assert.That(allocated).IsEqualTo(0L);
+    }
+
     /// <summary>Checks the actual Explorer identity without changing taskbar visibility.</summary>
     /// <returns>The assertion task.</returns>
     [Test]
