@@ -81,6 +81,8 @@ The popup checks the selection again after Windows returns the command. Changing
 
 Both file views keep selected items when you sort, refresh, change hidden item visibility or receive a background folder update. Compact Files also keeps your folder filter when you return from View. Reversing an unfiltered sort on the same snapshot maps selected indexes in place, separately for folders and files.
 
+When an update moves a few selected items, the Name and Type views search the sorted snapshot for each exact name and kind. The filtered list translates those positions into visible rows without a second index. Size and modification time can change during a refresh, so those views check the current entries directly. Large selections use a single pass over the list.
+
 If a selected entry disappears, the row that takes its place stays unselected. A batch keeps its surviving members. Newly arrived items stay outside a previously selected batch. An initially empty folder uses the usual first-row selection when files arrive.
 
 When a transfer finishes, both file views request a fresh folder scan and discard any results queued before completion. This prevents an old filename from replacing the confirmed rename while the new scan is in flight.

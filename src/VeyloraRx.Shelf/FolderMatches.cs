@@ -70,4 +70,35 @@ public readonly record struct FolderMatches
             return _start + (_offsets is null ? index : _offsets[index]);
         }
     }
+
+    /// <summary>Finds the filtered row for a logical snapshot index.</summary>
+    /// <param name="logicalIndex">Index in the original snapshot.</param>
+    /// <returns>The filtered row, or -1 when it is absent.</returns>
+    internal int IndexOf(int logicalIndex)
+    {
+        if (logicalIndex < 0)
+        {
+            return -1;
+        }
+
+        if (_indexes is not null)
+        {
+            var index = Array.BinarySearch(_indexes, logicalIndex);
+            return index >= 0 ? index : -1;
+        }
+
+        var offset = (long)logicalIndex - _start;
+        if (_offsets is null)
+        {
+            return (ulong)offset < (uint)Count ? (int)offset : -1;
+        }
+
+        if ((ulong)offset > ushort.MaxValue)
+        {
+            return -1;
+        }
+
+        var result = Array.BinarySearch(_offsets, (ushort)offset);
+        return result >= 0 ? result : -1;
+    }
 }

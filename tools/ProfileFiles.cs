@@ -130,6 +130,11 @@ namespace VeyloraRx.Tools.Files
             ProfileMatches(reversed, Query);
             ProfileMatches(initial, string.Empty);
             ProfileMatches(initial, "kernel32.dll");
+            ProfileLookup(initial, false);
+            ProfileLookup(initial, true);
+            var byType = initial.Reorder(FolderOrder.Type, true, token);
+            ProfileLookup(byType, false);
+            ProfileLookup(byType, true);
         }
 
         /// <summary>Runs isolated file diagnostics and removes its owned workspace.</summary>
@@ -570,6 +575,67 @@ namespace VeyloraRx.Tools.Files
             }
 
             Report($"FolderSnapshot.Match '{query}' ({expected.Length} hits, descending={snapshot.Descending})", times, allocated, "B/query");
+        }
+
+        /// <summary>Compares filtered identity lookups with a sequential scan over the same rows.</summary>
+        /// <param name="snapshot">Sorted system directory.</param>
+        /// <param name="indexed">Whether to use the snapshot's binary search.</param>
+        /// <exception cref="InvalidOperationException">A lookup returned an unexpected row.</exception>
+        private static void ProfileLookup(FolderSnapshot snapshot, bool indexed)
+        {
+            const int Samples = 32;
+            var matches = snapshot.Match(".dll", CancellationToken.None);
+            if (matches.Count < Samples)
+            {
+                throw new InvalidOperationException("Insufficient system directory entries for selection lookup.");
+            }
+
+            var times = new double[QueryPasses];
+            long allocated = 0;
+            for (var pass = -Warmups; pass < QueryPasses; pass++)
+            {
+                var before = GC.GetAllocatedBytesForCurrentThread();
+                var start = Stopwatch.GetTimestamp();
+                for (var step = 1; step <= Samples; step++)
+                {
+                    var row = (step * matches.Count / Samples) - 1;
+                    var target = snapshot[matches[row]];
+                    var found = indexed ? snapshot.FindVisibleRow(matches, target.Name, target.IsDirectory) : Scan(target);
+                    if (found != row)
+                    {
+                        throw new InvalidOperationException("Selection lookup returned the wrong item.");
+                    }
+                }
+
+                var elapsed = Stopwatch.GetElapsedTime(start).TotalMicroseconds / Samples;
+                var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+                if (pass < 0)
+                {
+                    continue;
+                }
+
+                times[pass] = elapsed;
+                allocated += bytes;
+            }
+
+            Array.Sort(times);
+            Log($"Selection ({snapshot.Order}, {matches.Count} matches, indexed={indexed}), "
+                + $"p50 {times[(int)(times.Length * MedianRank) - 1]:F3} us/lookup, p95 {times[(int)(times.Length * P95Rank) - 1]:F3} us/lookup, "
+                + $"{allocated} B across {Samples * QueryPasses} lookups.");
+
+            int Scan(in FolderItem target)
+            {
+                for (var row = 0; row < matches.Count; row++)
+                {
+                    var item = snapshot[matches[row]];
+                    if (item.Name == target.Name && item.IsDirectory == target.IsDirectory)
+                    {
+                        return row;
+                    }
+                }
+
+                return -1;
+            }
         }
 
         /// <summary>Measures filtering an existing metadata snapshot.</summary>

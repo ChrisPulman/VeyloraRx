@@ -282,6 +282,19 @@ The nanosecond figures divide the batch time by 32 and are close to the clock re
 
 Publish `tools/ProfileFiles.cs` for win-x64 and run `ProfileFiles.exe --folder-order` to repeat the read-only test on the installed system directory. Counts depend on the machine.
 
+## Selection lookup after a folder update
+
+The same Windows x64 Native AOT `ProfileFiles.exe --folder-order` probe compares a sequential scan with `FolderSnapshot.FindVisibleRow`. It sampled 32 evenly spaced targets among 3,642 visible entries matching `.dll` in the same 4,950-entry directory. Each run used 10 warmup batches and 100 measured batches per method and order. Every lookup checked the returned row. Both methods allocated zero managed bytes on the probe thread across the 3,200 measured lookups per case.
+
+| Sort and run | Scan median (µs) | Lookup median (µs) | Scan p95 (µs) | Lookup p95 (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| Name ascending, first | 6.231 | 0.091 | 7.609 | 0.094 |
+| Name ascending, repeat | 9.934 | 0.209 | 12.319 | 0.212 |
+| Type descending, first | 10.978 | 0.428 | 12.800 | 0.428 |
+| Type descending, repeat | 11.100 | 0.428 | 12.909 | 0.431 |
+
+These percentiles describe batch averages per lookup. They measure in-memory identity matching, excluding enumeration, sorting, filtering, list control updates and paint. The sample contains surviving entries only. TUnit also checks absent entries, case changes and file versus directory mismatches.
+
 ## Worker notifications
 
 The shell posts one message when worker results first arrive and runs up to 16 callbacks on the UI thread. If work remains after a batch, the next message runs another batch. A failed post leaves the work queued. The next producer or message pump iteration retries the notification. This includes deferred shutdown after command delivery.

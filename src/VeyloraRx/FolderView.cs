@@ -356,7 +356,7 @@ internal sealed class FolderView
         {
             if ((uint)row >= (uint)Count || Key(row) != previous.SelectionKey(row))
             {
-                return rows.Length == 1 ? FindSingle(previous.SelectionKey(row), rows) : FindBatch(previous, rows, keys);
+                return UseLookup(previous, rows.Length) ? FindSparse(previous, rows) : FindBatch(previous, rows, keys);
             }
         }
 
@@ -398,24 +398,39 @@ internal sealed class FolderView
         return (item.Name, item.IsDirectory);
     }
 
-    /// <summary>Finds a moved single selection without a hash table.</summary>
-    /// <param name="key">Previously selected name and kind.</param>
-    /// <param name="rows">Selection storage.</param>
-    /// <returns>One for a surviving entry or zero.</returns>
-    private int FindSingle((string Name, bool Folder) key, Span<int> rows)
+    /// <summary>Limits repeated binary searches to sparse selections with distinct keys.</summary>
+    /// <param name="previous">The original view with any pending rename.</param>
+    /// <param name="count">Number of selected rows.</param>
+    /// <returns>Whether to find each selected name separately.</returns>
+    private bool UseLookup(FolderView previous, int count)
     {
-        for (var index = 0; index < Count; index++)
+        const int RowsPerLookup = 32;
+        return count == 1 || (count <= Count / RowsPerLookup && previous._rename.From is null
+            && _snapshot!.Order is FolderOrder.Name or FolderOrder.Type);
+    }
+
+    /// <summary>Compacts surviving row indexes in place and restores display order.</summary>
+    /// <param name="previous">Original folder view.</param>
+    /// <param name="rows">Selection storage.</param>
+    /// <returns>Number of surviving rows.</returns>
+    private int FindSparse(FolderView previous, Span<int> rows)
+    {
+        var written = 0;
+        foreach (var row in rows)
         {
-            if (Key(index) != key)
+            var key = previous.SelectionKey(row);
+            var match = _snapshot!.FindVisibleRow(_matches, key.Name, key.Folder);
+            if (match < 0)
             {
                 continue;
             }
 
-            rows[0] = index;
-            return 1;
+            rows[written] = match;
+            written++;
         }
 
-        return 0;
+        rows[..written].Sort();
+        return written;
     }
 
     /// <summary>Resolves a shifted selection in one pass over the current metadata.</summary>

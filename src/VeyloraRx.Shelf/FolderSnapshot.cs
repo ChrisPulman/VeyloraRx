@@ -157,6 +157,33 @@ public sealed class FolderSnapshot
         return new(fullPath, order, result, directoryCount, truncated, false, attributes);
     }
 
+    /// <summary>Finds an exact item in a filtered projection without building a second index.</summary>
+    /// <param name="matches">Visible indexes produced by this snapshot.</param>
+    /// <param name="name">Case-sensitive entry name.</param>
+    /// <param name="folder">Whether the entry must be a directory.</param>
+    /// <returns>The visible row or minus one if absent.</returns>
+    public int FindVisibleRow(in FolderMatches matches, string name, bool folder)
+    {
+        if (Order is FolderOrder.Name or FolderOrder.Type)
+        {
+            // The backing array stays ascending. Reversing within a group is its own inverse.
+            var index = Array.BinarySearch(_items, new(name, folder, 0, 0), Comparers[(int)Order]);
+            return index < 0 ? -1 : matches.IndexOf(PhysicalIndex(index));
+        }
+
+        // Size and modification time may have changed since the previous snapshot.
+        for (var row = 0; row < matches.Count; row++)
+        {
+            ref readonly var item = ref _items[PhysicalIndex(matches[row])];
+            if (item.Name == name && item.IsDirectory == folder)
+            {
+                return row;
+            }
+        }
+
+        return -1;
+    }
+
     /// <summary>Reorders retained metadata without enumerating the directory again.</summary>
     /// <param name="order">The entry ordering.</param>
     /// <param name="descending">Whether to reverse the default ordering within folder/file groups.</param>
