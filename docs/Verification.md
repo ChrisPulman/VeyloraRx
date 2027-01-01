@@ -1,5 +1,11 @@
 # Windows x64 preview verification
 
+## Explorer folder menus
+
+Release run `7701dcf9b56d465b9583f352a3d1f438` used ReactiveDB 0.1.0-alpha.2. All 1,657 TUnit tests passed across 16 suites with zero skips. The verifier measured 100% line and branch coverage across 302 production files without exclusions. Both Windows x64 Native AOT publishes contained zero DLLs.
+
+Private desktop checks exercised both menus, multi-folder ordering, mixed selections, a full tab strip and asynchronous refresh with zero or one selected row. After warmup, 1,024 iterations checking eight filtered folders and one drive per iteration allocated zero managed bytes on the calling thread. This measurement covers eligibility only. Creating the popup, opening tabs and reading folders are outside the measurement.
+
 ## Explorer file locations
 
 Release run `2b400fe6799e4902bccf8f12b3a26604` used ReactiveDB 0.1.0-alpha.2. All 1,650 TUnit tests across 16 suites passed with zero skips. The verifier reported 100% line and branch coverage across 302 production files without exclusions. Both win-x64 Native AOT outputs contained zero DLLs.

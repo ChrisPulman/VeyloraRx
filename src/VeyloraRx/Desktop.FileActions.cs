@@ -18,11 +18,11 @@ internal sealed partial class Desktop
     /// <summary>Registered Recycle Bin.</summary>
     internal const string RecycleBinAction = "recycle-bin";
 
+    /// <summary>Folder or drive row.</summary>
+    internal const string BrowseItem = "browse";
+
     /// <summary>Menu commands.</summary>
     private const string FileAction = "file-action";
-
-    /// <summary>Folder or drive row.</summary>
-    private const string BrowseItem = "browse";
 
     /// <summary>Regular file row.</summary>
     private const string FileItem = "file";

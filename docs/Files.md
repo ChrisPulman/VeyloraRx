@@ -70,10 +70,11 @@ Right-click a file or folder in either view, or use **Shift+F10** or the **Menu*
 | Selection | Commands |
 | --- | --- |
 | One file or folder | **Open**, **Rename** and **Properties**. **Open file location** opens the containing folder in a new VeyloraRx window and selects the item. **Open with** is available for a file. |
+| 1–8 folders or drives | **Open in new window** opens one tab per folder in display order. Standalone Explorer also offers **Open in new tabs** when every folder fits in the current window. Including a file removes both commands. |
 | Up to 1,024 items in a folder | **Cut**, **Copy**, **Copy as path** and **Compress to ZIP**. Cut stages a move within VeyloraRx. It leaves the originals in place until you paste. |
 | Folder list | **Select files only** and **Select folders only** act on all visible results, including rows outside the viewport. **Select same type** requires one selected item. |
 | Folder background | **Paste here**, **New folder** and **New text document**. Paste targets the open directory, even when another folder is selected. |
-| Any list | **Select all**, **Select none**, **Invert selection** and **Show in Windows Explorer**. Use Windows Explorer for sharing, deletion, provider commands and installed extensions. |
+| Any list | **Refresh**, **Select all**, **Select none**, **Invert selection** and **Show in Windows Explorer**. Use Windows Explorer for sharing, deletion, provider commands and installed extensions. |
 
 The popup checks the selection again after Windows returns the command. Changing the selected rows or replacing the folder view cancels the action. Reveal, session lock and shutdown dismiss the menu. Folder editing commands are unavailable during transfers and in drive search or the drive picker.
 

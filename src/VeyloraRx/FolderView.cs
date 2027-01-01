@@ -146,7 +146,7 @@ internal sealed class FolderView
         {
             var item = _snapshot[sourceIndex];
             var target = Path.Join(Directory, item.Name);
-            slot = (key, new(item.Name, item.IsDirectory ? "browse" : "file", target) { Metadata = compact ? null : Describe(item) });
+            slot = (key, new(item.Name, item.IsDirectory ? Desktop.BrowseItem : "file", target) { Metadata = compact ? null : Describe(item) });
         }
 
         var row = slot.Row;
@@ -176,6 +176,40 @@ internal sealed class FolderView
 
         var item = _snapshot[_matches[index]];
         return item.IsDirectory ? Path.Join(Directory, item.Name) : Directory;
+    }
+
+    /// <summary>Checks a folder batch without building paths, formatting columns or querying providers.</summary>
+    /// <param name="rows">Native selection in the current projection.</param>
+    /// <returns>Whether one window can open every selected folder.</returns>
+    internal bool CanOpenFolders(ReadOnlySpan<int> rows)
+    {
+        if (rows.Length is < 1 or > ExplorerTabs.TabLimit)
+        {
+            return false;
+        }
+
+        foreach (var index in rows)
+        {
+            if ((uint)index >= (uint)Count)
+            {
+                return false;
+            }
+
+            if (_snapshot is null)
+            {
+                ref readonly var item = ref Items[index];
+                if (item.Verb != Desktop.BrowseItem || !Desktop.CanShowProperties(item))
+                {
+                    return false;
+                }
+            }
+            else if (!_snapshot[_matches[index]].IsDirectory)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /// <summary>Finds the boundary between visible folders and files in either sort direction.</summary>
@@ -257,7 +291,7 @@ internal sealed class FolderView
             }
 
             var row = Row(index, true);
-            if ((foldersOnly && row.Verb != "browse") || !Desktop.CanShowProperties(row))
+            if ((foldersOnly && row.Verb != Desktop.BrowseItem) || !Desktop.CanShowProperties(row))
             {
                 return [];
             }
