@@ -49,6 +49,26 @@ internal sealed partial class Desktop
     /// <summary>Gets a value indicating whether a stable folder projection owns the launcher list.</summary>
     private bool CompactMenuReady => State.Page == ShellPage.Files && !_folderPending && _fileMode.Length == 0;
 
+    /// <summary>Offers only navigation commands that can open the entire selection.</summary>
+    /// <param name="menu">Native context menu.</param>
+    /// <param name="view">Stable projection.</param>
+    /// <param name="rows">Captured list indexes.</param>
+    /// <param name="freeTabs">Available tab slots.</param>
+    private static void AppendFolderNavigation(nint menu, FolderView view, ReadOnlySpan<int> rows, int freeTabs)
+    {
+        if (!view.CanOpenFolders(rows))
+        {
+            return;
+        }
+
+        if (rows.Length <= freeTabs)
+        {
+            _ = AppendMenu(menu, 0, (nuint)FilePart.FolderTabs, "Open in new tabs\tCtrl+Enter");
+        }
+
+        _ = AppendMenu(menu, 0, (nuint)FilePart.FolderWindow, "Open in new window\tShift+Enter");
+    }
+
     /// <summary>Reads bounded native indexes without allocating paths or retaining filenames.</summary>
     /// <param name="list">Virtual list.</param>
     /// <param name="rows">Selected index storage.</param>
@@ -158,8 +178,9 @@ internal sealed partial class Desktop
     /// <param name="list">File list.</param>
     /// <param name="data">Context position.</param>
     /// <param name="view">Displayed folder snapshot.</param>
+    /// <param name="freeTabs">Remaining tab slots, zero in compact Files.</param>
     /// <returns>Chosen command or zero.</returns>
-    private int FilePopup(nint owner, nint list, nint data, FolderView view)
+    private int FilePopup(nint owner, nint list, nint data, FolderView view, int freeTabs = 0)
     {
         const uint ReturnCommand = 0x182;
         const uint Unavailable = 0x3;
@@ -180,7 +201,7 @@ internal sealed partial class Desktop
             var selected = SelectedFileCount(list);
             Span<int> before = stackalloc int[Math.Clamp(selected, 0, MaximumItems)];
             var captured = ReadIndexes(list, before);
-            BuildFileMenu(menu, view, selected, captured);
+            BuildFileMenu(menu, view, selected, captured, freeTabs);
             _fileMenuCancelled = false;
             _trackingFileMenu = true;
             var command = TrackFileMenu(menu, ReturnCommand, x, y, owner, 0);
@@ -204,7 +225,8 @@ internal sealed partial class Desktop
     /// <param name="view">Captured projection.</param>
     /// <param name="selected">Native selection count.</param>
     /// <param name="rows">Bounded selected indexes.</param>
-    private void BuildFileMenu(nint menu, FolderView view, int selected, ReadOnlySpan<int> rows)
+    /// <param name="freeTabs">Remaining slots in the invoking window.</param>
+    private void BuildFileMenu(nint menu, FolderView view, int selected, ReadOnlySpan<int> rows, int freeTabs)
     {
         const uint Separator = 0x800;
         var single = rows.Length == 1 ? view.Row(rows[0], true) : default;
@@ -223,6 +245,7 @@ internal sealed partial class Desktop
             }
         }
 
+        AppendFolderNavigation(menu, view, rows, freeTabs);
         if (view.Directory.Length > 0 && _operation is null)
         {
             _ = AppendMenu(menu, disabled, (nuint)FilePart.Cut, "Cu&t\tCtrl+X");
@@ -241,6 +264,7 @@ internal sealed partial class Desktop
         AppendGroupCommands(menu, view, selected);
         _ = AppendMenu(menu, 0, (nuint)FilePart.Invert, "&Invert selection\tCtrl+I");
         _ = AppendMenu(menu, Separator, 0, string.Empty);
+        _ = AppendMenu(menu, 0, (nuint)FilePart.Refresh, "&Refresh");
         _ = AppendMenu(menu, 0, (nuint)FilePart.Windows, "Show in Windows &Explorer");
         _ = AppendMenu(menu, disabled, (nuint)FilePart.Properties, "P&roperties\tAlt+Enter");
     }
@@ -331,6 +355,20 @@ internal sealed partial class Desktop
     /// <param name="part">Enabled menu action.</param>
     private void CompactPopupAction(FilePart part)
     {
+        if (part == FilePart.FolderWindow)
+        {
+            CompleteHandoff(OpenFolderWindow(CompactFolders()));
+            return;
+        }
+
+        if (part == FilePart.Refresh)
+        {
+            RememberFolder();
+            RefreshLocations();
+            RequestFiles(true);
+            return;
+        }
+
         if (part == FilePart.Paste)
         {
             PasteCompactSelection();
@@ -378,7 +416,7 @@ internal sealed partial class Desktop
             }
 
             var view = _view;
-            var command = _host.FilePopup(Window, _list, data, view);
+            var command = _host.FilePopup(Window, _list, data, view, ExplorerTabs.TabLimit - _tabs.Count);
             if (!BrowserMenuReady || !ReferenceEquals(view, _view))
             {
                 return;
