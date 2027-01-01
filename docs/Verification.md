@@ -115,6 +115,16 @@ The first selection verification run (`1b828c33ce59444c932e32da47209d56`) timed 
 
 For run `4c86d7144f264396a9f232215b3427c6`, the table counts unique source lines under VeyloraRx’s `src` and takes the highest covered branch count per line across all 16 Cobertura files. The raw reports retain the local ReactiveDB dependency. Mtpunittestmcp reported 18.96% lines (15,462/81,544) and 14.87% branches (9,141/61,484) across the combined reports using its own aggregation. The VeyloraRx suite does not exercise all of ReactiveDB. No coverage exclusions were added.
 
+### ReactiveDB 0.1.0-alpha.2
+
+Run `940c55e3903a494db68963b293184e5d` passed all 1,646 TUnit tests across 16 suites. The repository verifier measured 100% line and branch coverage across 301 VeyloraRx production files with no exclusions. The first run exposed a gap when a filter removes the focused Explorer row. `FilterRemovesUnselectedFocus` now exercises that case on a private desktop.
+
+The package build used the central version pin with no local project override. NuGet restored [ReactiveDB 0.1.0-alpha.2](https://www.nuget.org/packages/ReactiveDB/0.1.0-alpha.2) from nuget.org. `dotnet nuget verify --all` verified its author and repository signatures. A local Microsoft Defender scan of the restored package directory reported no threats. The package's net11.0 DLL and the Release copies in the desktop, desktop tests and search tests had the same SHA-256 digest, `69eeaa33d3ff18e5a105601594366cb1216692b2f85e61002ff83af9c274a16e`.
+
+The Windows x64 Native AOT [recovery probe](../tools/ProbeCacheRecovery.cs) recovered the original one-page generation after interruption during journal staging. It recovered all 32 new pages after acknowledgement and during checkpoint staging. All cursors matched the recovered pages. These were abrupt process exits in fresh temporary databases. Physical power loss remains untested.
+
+The [drive commit probe](../tools/ProfileDriveCommit.cs) verified 64 pages of 2,048 entries across eight reopens. All 16 cursor-only updates survived reopening. With concurrent test activity, opening the database took 27–40 ms in the first workload and generation lookup took 13–17 µs. In the separate `--cursor` workload, updates 7 and 15 took 66.47 and 47.34 ms to commit and close, with about 5.82 MB allocated each. Other updates took 4.62–8.02 ms. The measurements were queued for the ReactiveDB orchestrator against [#828](https://github.com/ChrisPulman/ReactiveDB/issues/828).
+
 ### ReactiveDB integration
 
 The Release tests and Native AOT publish used a source snapshot of the sibling checkout at `12691021e80a45634ced1e6978ac38ad2df90943`. See the [default format retest](Files.md#default-format-retest) for a paired comparison against `6557f656c`. Both desktop and search test copies matched the Release ReactiveDB DLL by SHA-256. The cache tests cover atomic page and checkpoint replacement, a changed journal and interrupted scans.
