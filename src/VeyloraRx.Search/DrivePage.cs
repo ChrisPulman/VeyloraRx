@@ -43,7 +43,7 @@ public sealed class DrivePage
     /// <summary>Maximum Windows path characters.</summary>
     private const int MaximumPathLength = 32_767;
 
-    /// <summary>Filter pages large enough to amortize one four-KiB bitmap.</summary>
+    /// <summary>Filter pages large enough to amortize the two filter tables.</summary>
     private const int FilterThreshold = 256;
 
     /// <summary>Five low bits of each letter produce a case-insensitive ASCII signature.</summary>
@@ -58,6 +58,9 @@ public sealed class DrivePage
     /// <summary>The first two characters select a word. The third selects a bit.</summary>
     private const int WordCount = 1 << (LetterBits * 2);
 
+    /// <summary>One bit per ordered group in the second half of the filter.</summary>
+    private const int Groups = sizeof(uint) * 8;
+
     /// <summary>Characters forbidden in a filename.</summary>
     private static readonly char[] InvalidNameCharacters = Path.GetInvalidFileNameChars();
 
@@ -66,6 +69,9 @@ public sealed class DrivePage
 
     /// <summary>Optional negative filter. A hit always requires full comparison.</summary>
     private readonly uint[]? _filter;
+
+    /// <summary>Entries per candidate group, rounded up to include a partial last group.</summary>
+    private readonly int _groupSize;
 
     /// <summary>Validated entry count.</summary>
     private readonly int _count;
@@ -77,6 +83,7 @@ public sealed class DrivePage
     {
         _data = data;
         _count = count;
+        _groupSize = (count + Groups - 1) / Groups;
         if (count >= FilterThreshold)
         {
             _filter = BuildFilter();
@@ -236,23 +243,38 @@ public sealed class DrivePage
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(matches);
-        if (updates?.LostEvents == true || !MayContain(query))
+        if (updates?.LostEvents == true || matches.Count >= limit)
         {
             return;
         }
 
-        var records = MemoryMarshal.Cast<byte, int>(_data.AsSpan(HeaderSize, EntrySize * _count));
-        for (var i = 0; i < _count && matches.Count < limit; i++)
+        var candidates = Candidates(query);
+        if (candidates == 0)
         {
-            var record = records.Slice(i * EntryFields, EntryFields);
-            var name = MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[2], record[3] * sizeof(char)));
-            if (!name.Contains(query.AsSpan(), StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
+            return;
+        }
 
-            var directory = MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[0], record[1] * sizeof(char)));
-            Collect(directory, name, matches, seen, updates);
+        var comparison = Comparison(query);
+        var records = MemoryMarshal.Cast<byte, int>(_data.AsSpan(HeaderSize, EntrySize * _count));
+        while (candidates != 0)
+        {
+            var (start, end) = TakeGroup(ref candidates);
+            for (var i = start; i < end; i++)
+            {
+                var record = records.Slice(i * EntryFields, EntryFields);
+                var name = MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[NameOffsetField], record[NameLengthField] * sizeof(char)));
+                if (!name.Contains(query.AsSpan(), comparison))
+                {
+                    continue;
+                }
+
+                var directory = MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[0], record[1] * sizeof(char)));
+                Collect(directory, name, matches, seen, updates);
+                if (matches.Count == limit)
+                {
+                    return;
+                }
+            }
         }
     }
 
@@ -263,20 +285,26 @@ public sealed class DrivePage
     {
         ArgumentNullException.ThrowIfNull(query);
         ArgumentNullException.ThrowIfNull(visit);
-        if (!MayContain(query))
+        var candidates = Candidates(query);
+        if (candidates == 0)
         {
             return;
         }
 
+        var comparison = Comparison(query);
         var records = MemoryMarshal.Cast<byte, int>(_data.AsSpan(HeaderSize, EntrySize * _count));
-        for (var i = 0; i < _count; i++)
+        while (candidates != 0)
         {
-            var record = records.Slice(i * EntryFields, EntryFields);
-            var name = MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[NameOffsetField], record[NameLengthField] * sizeof(char)));
-            if (name.Contains(query.AsSpan(), StringComparison.OrdinalIgnoreCase)
-                && !visit(MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[0], record[1] * sizeof(char))), name))
+            var (start, end) = TakeGroup(ref candidates);
+            for (var i = start; i < end; i++)
             {
-                return;
+                var record = records.Slice(i * EntryFields, EntryFields);
+                var name = MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[NameOffsetField], record[NameLengthField] * sizeof(char)));
+                if (name.Contains(query.AsSpan(), comparison)
+                    && !visit(MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[0], record[1] * sizeof(char))), name))
+                {
+                    return;
+                }
             }
         }
     }
@@ -398,22 +426,71 @@ public sealed class DrivePage
         }
     }
 
+    /// <summary>Digits have no case variants. Other text keeps Windows ordinal case matching.</summary>
+    /// <param name="query">Literal search text.</param>
+    /// <returns>The exact comparison for every candidate in this page.</returns>
+    private static StringComparison Comparison(string query)
+    {
+        foreach (var value in query)
+        {
+            if (!char.IsAsciiDigit(value))
+            {
+                return StringComparison.OrdinalIgnoreCase;
+            }
+        }
+
+        return StringComparison.Ordinal;
+    }
+
+    /// <summary>Maps a folded triple to a group mask. Collisions only add candidates.</summary>
+    /// <param name="length">Combined size of the page table and the power-of-two group table.</param>
+    /// <param name="triple">Fifteen low bits from three characters.</param>
+    /// <returns>Index in the second table.</returns>
+    private static int Bucket(int length, int triple)
+    {
+        const uint Multiplier = 2_654_435_761;
+        const int Shift = (sizeof(uint) * 8) - (LetterBits * 2);
+        var hash = (int)(unchecked((uint)triple * Multiplier) >> Shift);
+        return WordCount + (hash & (length - WordCount - 1));
+    }
+
+    /// <summary>Consumes the lowest remaining bit so both APIs preserve packed order.</summary>
+    /// <param name="candidates">Remaining groups.</param>
+    /// <returns>Half-open range of records.</returns>
+    private (int Start, int End) TakeGroup(ref uint candidates)
+    {
+        if (candidates == uint.MaxValue)
+        {
+            candidates = 0;
+            return (0, _count);
+        }
+
+        var start = System.Numerics.BitOperations.TrailingZeroCount(candidates) * _groupSize;
+        candidates &= candidates - 1;
+        return (start, Math.Min(_count, start + _groupSize));
+    }
+
     /// <summary>Prepares an in-memory filter from validated names, independent of the cache format.</summary>
     /// <returns>Bits for character triples found on this page.</returns>
     private uint[] BuildFilter()
     {
-        var filter = new uint[WordCount];
+        // Limit group masks to two bytes per name by rounding the bucket count down.
+        var buckets = 1 << System.Numerics.BitOperations.Log2((uint)Math.Min(WordCount, _count >> 1));
+        var filter = new uint[WordCount + buckets];
         var records = MemoryMarshal.Cast<byte, int>(_data.AsSpan(HeaderSize, EntrySize * _count));
         for (var i = 0; i < _count; i++)
         {
             var record = records.Slice(i * EntryFields, EntryFields);
             var name = MemoryMarshal.Cast<byte, char>(_data.AsSpan(record[NameOffsetField], record[NameLengthField] * sizeof(char)));
+            var group = 1U << (i / _groupSize);
             var word = 0;
             foreach (var letter in name)
             {
-                var code = char.ToUpperInvariant(letter) & LetterMask;
+                var code = (char.IsAscii(letter) ? letter : char.ToUpperInvariant(letter)) & LetterMask;
                 filter[word] |= 1U << code;
-                word = ((word << LetterBits) | code) & (WordCount - 1);
+                var triple = (word << LetterBits) | code;
+                filter[Bucket(filter.Length, triple)] |= group;
+                word = triple & (WordCount - 1);
             }
         }
 
@@ -422,26 +499,34 @@ public sealed class DrivePage
 
     /// <summary>Rejects only definite misses. Short and Unicode queries take the exact path.</summary>
     /// <param name="query">Literal search text.</param>
-    /// <returns>Whether to scan the records.</returns>
-    private bool MayContain(string query)
+    /// <returns>Candidate group mask or all bits for a linear scan.</returns>
+    private uint Candidates(string query)
     {
         if (_filter is null || query.Length < Fragment || !System.Text.Ascii.IsValid(query))
         {
-            return true;
+            return uint.MaxValue;
         }
 
+        var groups = uint.MaxValue;
         var word = ((query[0] & LetterMask) << LetterBits) | (query[1] & LetterMask);
         foreach (var letter in query.AsSpan(Fragment - 1))
         {
             var code = letter & LetterMask;
             if ((_filter[word] & (1U << code)) == 0)
             {
-                return false;
+                return 0;
             }
 
-            word = ((word << LetterBits) | code) & (WordCount - 1);
+            var triple = (word << LetterBits) | code;
+            groups &= _filter[Bucket(_filter.Length, triple)];
+            if (groups == 0)
+            {
+                return 0;
+            }
+
+            word = triple & (WordCount - 1);
         }
 
-        return true;
+        return groups;
     }
 }

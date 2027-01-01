@@ -4,6 +4,32 @@
 
 The measurements and archived logs below came from development builds before the application rename. The commands use the current executable names. See [verification results](Verification.md) for the tested VeyloraRx build and its binary sizes.
 
+## Grouped filename search
+
+[ProfileDriveGroups.cs](../tools/ProfileDriveGroups.cs) builds 196,608 synthetic filenames in memory, spread over 96 pages of 2,048 names. It checks the first 24 results in order against an independent ordinal case-insensitive substring scan. It reads no user files. The load stage validates packed buffers already in memory. Database retrieval, text content matching, live watchers and UI latency are outside this measurement.
+
+```text
+dotnet publish tools/ProfileDriveGroups.cs -c Release -r win-x64 -o artifacts/profile-groups
+artifacts\profile-groups\ProfileDriveGroups.exe
+```
+
+Windows x64 Native AOT comparison against commit `808a5c5` with the same probe and local ReactiveDB source snapshot `940f6e062`. The table shows the median of three alternating run medians, each with two warm-ups and 21 timed iterations. Durations are in microseconds. Allocation figures include returned paths and use the calling thread.
+
+| Query or operation | Before (µs) | Grouped (µs) | Grouped bytes |
+| --- | ---: | ---: | ---: |
+| Load all pages | 38,509.8 | 35,684.5 | 1,502,657 |
+| `xyz` | 1.0 | 1.0 | 0 |
+| `006588` | 23,691.3 | 259.9 | 104 |
+| `123456` | 23,297.5 | 1,584.0 | 112 |
+| `018888` | 24,353.1 | 1,868.2 | 112 |
+| `invoice-05` | 4,952.6 | 3,277.3 | 2,736 |
+| `ffdda` | 22,528.2 | 9,985.8 | 0 |
+| `pr` | 12.8 | 12.9 | 2,752 |
+| `.txt` | 22.7 | 22.8 | 2,632 |
+| `é` | 26,374.5 | 25,943.3 | 0 |
+
+The extra group masks cost 393,216 managed bytes across the 96 full pages, increasing load allocations from 1,109,441 bytes. This is two additional bytes per indexed filename in this corpus, separate from the packed page budget. No bytes were added to the persisted format. The largest improvements came from numeric queries. Short, common and non-ASCII queries can still require a linear scan. Small timing differences are within ordinary run variability.
+
 ## Drive search and folder views
 
 The published [file probe](../tools/ProfileFiles.cs) ran on Windows x64 with dynamic code disabled. It created 180,000 synthetic filenames in 44 packed pages of up to 4,096 entries. Each page shared 16 directory prefixes. It also created a temporary folder of 1,000 real files. The probe checked the result counts, database round trip, ordering and buffer ownership, then removed its test data.

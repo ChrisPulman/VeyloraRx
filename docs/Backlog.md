@@ -94,6 +94,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 
 - [x] F06, F17. Cancel superseded drive scans on device changes, withdraw drive snapshots and check volume identities before publishing or persisting results. Cover blocked enumeration, simulated serial reassignment and mixed persistent and memory-only drives in TUnit.
 - [x] F06, F17. Withdraw stale results on watcher overflow, bypass untrusted cached results during repair, and queue a single replacement while metadata is blocked. Exercise sustained synthetic changes and warm repair.
+- [x] F06, F17, F28. Narrow filename and metadata searches to candidate groups within packed pages and avoid case folding for numeric queries. Check ordered results, allocation-free misses and [published probe timings](Native-AOT-evidence.md#grouped-filename-search).
 - [x] F06, F17, F28. Reuse unchanged packed pages and their search filters on warm scans. Recover a damaged volume independently and [measure full and selective packing](Native-AOT-evidence.md#warm-drive-page-reuse).
 - [x] F06, F17. Allow [memory-only indexing and explicit rebuilds](Files.md#drive-cache-controls) from Settings. Start a rebuild from launcher search even before the first drive query.
 - [x] F06, F17, F28. [Compare complete stored drive generations](Native-AOT-evidence.md#repair-scan-comparison) even if the current memory budget admits only a prefix. Skip constructing old search pages during repair and test smaller budgets followed by a larger warm start.
