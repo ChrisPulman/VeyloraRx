@@ -19,6 +19,9 @@ public sealed class ClientTests
     /// <summary>Selects structured output.</summary>
     private const string JsonFormat = "--json";
 
+    /// <summary>Local help flag, invalid as a destination identifier.</summary>
+    private const string HelpSwitch = "--help";
+
     /// <summary>Forwards new UI topics and rejects invalid combinations before transport.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
@@ -37,12 +40,17 @@ public sealed class ClientTests
             return new(new VeyloraRx.Ipc.IpcResponse(r.RequestId, "ok", Result: string.Join(' ', r.Arguments)));
         })).IsEqualTo(0);
         await Assert.That(buffer.ToString()).Contains("find button");
-        foreach (var topic in new[] { "help", "--help", "-h", VersionTopic, "--version", StatusTopic, "stop", "windows", "layouts", "clipboard", "theme", "performance", "plans", "pins" })
+        foreach (var destination in new[] { "folder", "panel", "settings-page", "tool" })
+        {
+            await Assert.That(await Client.ExecuteAsync([destination, HelpSwitch, JsonFormat], buffer, static (_, _) => throw new InvalidOperationException())).IsEqualTo(UsageError);
+        }
+
+        foreach (var topic in new[] { "help", HelpSwitch, "-h", VersionTopic, "--version", StatusTopic, "stop", "windows", "layouts", "clipboard", "theme", "performance", "plans", "pins" })
         {
             await Assert.That(await Client.ExecuteAsync([topic, "one", "two"], buffer, static (_, _) => throw new InvalidOperationException())).IsEqualTo(UsageError);
         }
 
-        foreach (var topic in new[] { "help", "--help", "-h", VersionTopic, "--version" })
+        foreach (var topic in new[] { "help", HelpSwitch, "-h", VersionTopic, "--version" })
         {
             await Assert.That(await Client.ExecuteAsync([topic], buffer, static (_, _) => throw new InvalidOperationException())).IsEqualTo(0);
         }

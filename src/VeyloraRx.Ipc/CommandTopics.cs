@@ -18,6 +18,9 @@ public static class CommandTopics
     /// <summary>Wire name for direct Windows Settings handoffs.</summary>
     private const string SettingsPageName = "settings-page";
 
+    /// <summary>Command for a registered native Windows utility.</summary>
+    private const string ToolName = "tool";
+
     /// <summary>Maximum joined command text length.</summary>
     private const int MaximumInputLength = 1024;
 
@@ -70,6 +73,7 @@ public static class CommandTopics
             ["pins"] = CommandTopic.Pins,
             [PanelName] = CommandTopic.Panel,
             [SettingsPageName] = CommandTopic.SettingsPage,
+            [ToolName] = CommandTopic.Tool,
         };
         Topics = string.Join(' ', commands.Keys);
         TopicsByName = commands.ToFrozenDictionary(StringComparer.Ordinal);
@@ -94,7 +98,7 @@ public static class CommandTopics
     /// <returns>Whether arguments fit the command contract.</returns>
     public static bool Validate(CommandTopic topic, ReadOnlySpan<string> arguments)
     {
-        if (topic is <= CommandTopic.Unknown or > CommandTopic.SettingsPage)
+        if (topic is <= CommandTopic.Unknown or > CommandTopic.Tool)
         {
             return false;
         }
@@ -110,12 +114,12 @@ public static class CommandTopics
     /// <summary>Checks the wire names of requests handed off to Windows.</summary>
     /// <param name="name">Original request name.</param>
     /// <returns>Whether success reports a handoff to Windows.</returns>
-    public static bool IsWindowsHandoff(string name) => name is FolderName or PanelName or SettingsPageName;
+    public static bool IsWindowsHandoff(string name) => name is FolderName or PanelName or SettingsPageName or ToolName;
 
     /// <summary>Identifies topics that require exactly one registered destination.</summary>
     /// <param name="topic">Validated wire topic.</param>
     /// <returns>Whether the host should dispatch by identifier.</returns>
-    public static bool IsDestination(CommandTopic topic) => topic is CommandTopic.Folder or CommandTopic.Panel or CommandTopic.SettingsPage;
+    public static bool IsDestination(CommandTopic topic) => topic is CommandTopic.Folder or CommandTopic.Panel or CommandTopic.SettingsPage or CommandTopic.Tool;
 
     /// <summary>Checks arguments for a known topic with a nonempty argument list.</summary>
     /// <param name="topic">The parsed topic.</param>
@@ -139,7 +143,10 @@ public static class CommandTopics
         const int MaximumPageLength = 48;
         return arguments is [{ Length: > 0 } id]
             && id.Length <= (topic == CommandTopic.SettingsPage ? MaximumPageLength : MaximumLength)
-            && !id.AsSpan().ContainsAnyExcept(DestinationCharacters);
+            && id[0] != '-'
+            && id[^1] != '-'
+            && !id.AsSpan().ContainsAnyExcept(DestinationCharacters)
+            && !id.Contains("--", StringComparison.Ordinal);
     }
 
     /// <summary>Checks one bounded preference without interpreting its value.</summary>

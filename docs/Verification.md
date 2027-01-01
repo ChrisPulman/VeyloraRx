@@ -490,6 +490,19 @@ These counts cover dock projection. Workspace tracking can separately query the 
 
 Real Explorer takeover, destructive crash injection on an interactive desktop, a frozen desktop, simultaneous host and guard loss with real taskbars, physical display hot-plugging, mixed-DPI hardware and live virtual desktop switching remain unqualified. Follow the [recovery scenarios](Recovery-qualification.md) and [Windows access matrix](Windows-access.md) in a disposable environment. The [feature backlog](Backlog.md) records remaining design work.
 
+### Native tool and destination checks
+
+On Windows 11 Pro x64 build 26300.10253, the system directory contained `mmc.exe`, the eight console files and the three executables listed under [Administration and diagnostics](Windows-access.md#administration-and-diagnostics). The TUnit host test used a recording launcher for all eleven IDs and rejected the rest of the catalogue. This verifies routing and installed file availability. Actual interactive launch, policy and elevation behaviour remain to be qualified.
+
+The published win-x64 `VeyloraRxCtl.exe help --json` command listed `tool <id>` and returned exit code 0. For each of `tool`, `panel`, `folder` and `settings-page`, the following eleven argument cases with `--json` returned exit code 2, status `error` and code `invalid_usage` in all 44 runs.
+
+- Omit the ID, or supply `Device-Manager`, `native:devmgmt.msc`, `devmgmt.msc` or `C:\Windows\System32\mmc.exe`.
+- Pass two arguments, `device-manager /switch`.
+- Pass `--help`, `-h`, `event--viewer` or `taskbar-`.
+- Pass 49 lowercase letters for `settings-page` and 33 for the other topics.
+
+Before the parser fix, all four `--help` cases reached the transport and timed out. The client now rejects them before opening a pipe. Syntactically valid IDs still require an exact match in the requested catalogue on the host.
+
 ### Reply recovery and client input rejection
 
 The Windows x64 Native AOT client returned exit code 2 and JSON error code `invalid_usage` for all 18 local checks below. Append `--json` to each invocation of `VeyloraRxCtl.exe`. These checks stop at client validation and require no desktop changes.

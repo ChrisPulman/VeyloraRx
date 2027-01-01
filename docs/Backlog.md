@@ -104,6 +104,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F22. Share the [file shortcut definitions](../src/VeyloraRx/FileGestureBindings.cs) across the compact launcher, Explorer windows and eight native menu hints. Keep unknown keys available to native controls.
 - [x] F17, F22. Share the Explorer view layouts across the popup menu, keyboard hints, shortcut dispatch and wheel cycling. Toggle the Details pane with Alt+Shift+P. Leave system combinations available during Alt navigation.
 - [x] F22–F24. Open [Windows Settings pages](Windows-access.md#direct-settings-pages) by registered ID through `settings-page`. Verify the complete catalogue with a recording adapter and preserve preview-only filters.
+- [x] F22–F24. Open [eleven registered management and diagnostic tools](Windows-access.md#administration-and-diagnostics) by ID through `tool`. Keep the searchable `access native:` preview and reject cross-category requests before launch.
 - [ ] F22: consolidate remaining gesture, CLI and keyboard command definitions and qualify physical key handling across input methods. Keep a clickable route to every essential panel.
 
 ## Everyday desktop

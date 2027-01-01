@@ -20,8 +20,10 @@ public sealed class CommandTopicTests
         {
             await Assert.That(CommandTopics.TryParse(name, out var topic)).IsTrue();
             await Assert.That(topic).IsEqualTo(known[index]);
+            await Assert.That(CommandTopics.IsWindowsHandoff(name)).IsEqualTo(CommandTopics.IsDestination(topic));
             index++;
-            await Assert.That(CommandTopics.Validate(topic, [])).IsEqualTo(topic is not (CommandTopic.Notify or CommandTopic.Folder or CommandTopic.Panel or CommandTopic.SettingsPage));
+            var optional = topic is not (CommandTopic.Notify or CommandTopic.Folder or CommandTopic.Panel or CommandTopic.SettingsPage or CommandTopic.Tool);
+            await Assert.That(CommandTopics.Validate(topic, [])).IsEqualTo(optional);
         }
 
         await Assert.That(CommandTopics.TryParse(null, out var missing)).IsFalse();
@@ -105,6 +107,7 @@ public sealed class CommandTopicTests
     [Arguments(CommandTopic.Folder)]
     [Arguments(CommandTopic.Panel)]
     [Arguments(CommandTopic.SettingsPage)]
+    [Arguments(CommandTopic.Tool)]
     public async Task AcceptsOnlyOneDestinationIdentifier(CommandTopic topic)
     {
         const int MaximumDestination = 32;
@@ -116,6 +119,10 @@ public sealed class CommandTopicTests
         await Assert.That(CommandTopics.Validate(topic, [null!])).IsFalse();
         await Assert.That(CommandTopics.Validate(topic, [string.Empty])).IsFalse();
         await Assert.That(CommandTopics.Validate(topic, [new string('a', maximum + 1)])).IsFalse();
+        await Assert.That(CommandTopics.Validate(topic, ["--help"])).IsFalse();
+        await Assert.That(CommandTopics.Validate(topic, ["-h"])).IsFalse();
+        await Assert.That(CommandTopics.Validate(topic, ["taskbar-"])).IsFalse();
+        await Assert.That(CommandTopics.Validate(topic, ["event--viewer"])).IsFalse();
         await Assert.That(CommandTopics.Validate(topic, ["shell:Desktop"])).IsFalse();
         await Assert.That(CommandTopics.Validate(topic, [@"C:\"])).IsFalse();
     }
