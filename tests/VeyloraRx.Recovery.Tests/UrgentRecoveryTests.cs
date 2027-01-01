@@ -13,13 +13,18 @@ public sealed class UrgentRecoveryTests
     /// <summary>Second captured handle in the two-display fixture.</summary>
     private const int Secondary = 2;
 
-    /// <summary>Signals recovery during the final identity lookup, after the initial wait has timed out.</summary>
+    /// <summary>Signals recovery during owner or taskbar lookup, after the initial wait has timed out.</summary>
     /// <param name="hotkey">Use the private queue instead of an independent repair event.</param>
+    /// <param name="after">Number of taskbar lookups completed when the request arrives.</param>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task EmergencyDuringIdentityCheckSkipsProbe(bool hotkey)
+    [Arguments(true, 0)]
+    [Arguments(false, 0)]
+    [Arguments(true, 1)]
+    [Arguments(false, 1)]
+    [Arguments(true, Secondary)]
+    [Arguments(false, Secondary)]
+    public async Task EmergencyDuringIdentityCheckSkipsProbe(bool hotkey, int after)
     {
         using var owner = Process.GetCurrentProcess();
         using var release = new ManualResetEvent(false);
@@ -28,8 +33,15 @@ public sealed class UrgentRecoveryTests
         var probes = 0;
         var posts = 0;
         long now = 0;
+        var lookup = -1;
         void Signal()
         {
+            lookup++;
+            if (lookup != after)
+            {
+                return;
+            }
+
             if (hotkey)
             {
                 pending = true;
@@ -44,7 +56,11 @@ public sealed class UrgentRecoveryTests
         var operations = new GuardOperations
         {
             JournalPlatform = platform,
-            ValidateOwner = static (_, _) => true,
+            ValidateOwner = (_, _) =>
+            {
+                Signal();
+                return true;
+            },
             Milliseconds = () => now,
             WaitForSignal = (_, _, _, timeout) =>
             {
@@ -55,9 +71,10 @@ public sealed class UrgentRecoveryTests
             Responds = _ => Interlocked.Increment(ref probes) > 0,
             PostMessage = (_, _, _, _) => Interlocked.Increment(ref posts) > 0,
         };
-        var retry = RecoveryGuard.Observe(owner.SafeHandle, release, (owner.Id, 1, 0x8001), operations, request, [new(1, new(1, 1, 0), false)]);
+        RecoveryWindowIdentity[] windows = [new(1, new(1, 1, 0), false), new(Secondary, new(1, 1, 0), true)];
+        var retry = RecoveryGuard.Observe(owner.SafeHandle, release, (owner.Id, 1, 0x8001), operations, request, windows);
         await Assert.That(retry).IsTrue();
-        await Assert.That(platform.IdentityChecks).IsEqualTo(1);
+        await Assert.That(platform.IdentityChecks).IsEqualTo(after);
         await Assert.That(probes).IsEqualTo(0);
         await Assert.That(posts).IsEqualTo(1);
     }
