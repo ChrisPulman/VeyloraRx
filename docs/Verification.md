@@ -1,5 +1,13 @@
 # Windows x64 preview verification
 
+## Cached image thumbnails
+
+Release run `5ed579f4ac3a4c1388205ff978e0ced3` resolved ReactiveDB 0.1.0-alpha.2. All 1,672 TUnit tests across 16 suites passed with zero skips. The repository verifier measured 100% line and branch coverage across 305 production files without exclusions. The Windows x64 Native AOT desktop and client publishes contained zero DLLs.
+
+The Windows tests used real GDI bitmaps and checked pixel access before and after ownership transfer, independent icon copying, oversized image rejection, cache misses and file type fallback. The Windows suite alone covered the entire new thumbnail file. Other production coverage spans multiple suites.
+
+A separate local probe requested a 48-pixel square thumbnail for `branding/icon-dark-512.png` from Windows before measuring cache hits. The production cache-only reader then returned an icon in 10 of 10 attempts in both a managed run and a win-x64 Native AOT run. This checks one warmed PNG on this machine. It does not measure cold cache latency or scrolling performance.
+
 ## Explorer extension display and drag cancellation
 
 Release run `ce43229cdd9e40a2a01cbb81a070f6cd` used ReactiveDB 0.1.0-alpha.2. All 1,667 TUnit tests across 16 suites passed with zero skips. The verifier measured 100% line and branch coverage across 304 production files without exclusions. Both Windows x64 Native AOT publishes contained zero DLLs.

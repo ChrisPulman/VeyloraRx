@@ -97,6 +97,14 @@ In a folder, use **Sort by** to choose Name, Date modified, Type or Size, then c
 
 List and Tiles use a single vertical list. The headings still sort folder entries. Sync badges appear at the right edge of wide rows. With **Item check boxes** enabled, the checkbox stays to the left of the drag icon. Ctrl with a number alone still switches tabs.
 
+### Cached image thumbnails
+
+Content and Tiles rows and the details pane can show [cached Windows thumbnails](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ishellitemimagefactory-getimage) for ordinary image files on fixed local drives. The shared icon worker checks the cache for requests between 48 and 256 physical pixels. Supported extensions include PNG, JPEG, GIF, BMP, TIFF, WebP, HEIC and AVIF. A cache miss falls back to the registered file type icon.
+
+The icon cache holds up to 128 entries across windows. A thumbnail or fallback icon can remain visible for up to two minutes before the next lookup, including after an image changes at the same path.
+
+Thumbnail requests do not ask Windows to generate a new image. Remote files, offline placeholders and paths through reparse points do not use this thumbnail lookup. Icon grids and larger preview panes remain available in Windows Explorer.
+
 ## Selection during folder updates
 
 Both file views keep selected items when you sort, refresh, change hidden item visibility or receive a background folder update. Compact Files also keeps your folder filter when you return from View. Reversing an unfiltered sort on the same snapshot maps selected indexes in place, separately for folders and files.

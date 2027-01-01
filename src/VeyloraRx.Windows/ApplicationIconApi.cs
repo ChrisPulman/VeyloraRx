@@ -4,7 +4,7 @@
 
 namespace VeyloraRx.Windows;
 
-/// <summary>Reads icons without invoking shell extensions or resolving shortcuts.</summary>
+/// <summary>Reads application icons and existing local image thumbnails.</summary>
 [System.Diagnostics.DebuggerDisplay("Windows icon calls")]
 internal sealed unsafe class ApplicationIconApi : IApplicationIconApi
 {
@@ -97,7 +97,7 @@ internal sealed unsafe class ApplicationIconApi : IApplicationIconApi
             return 0;
         }
 
-        return (attributes & FileAttributes.Directory) != 0 ? FolderIcon(pixels) : LocalFileIcon(Path.GetFullPath(path), pixels);
+        return (attributes & FileAttributes.Directory) != 0 ? FolderIcon(pixels) : LocalFileIcon(Path.GetFullPath(path), attributes, pixels);
     }
 
     /// <summary>Reads an application icon from a validated AppsFolder item without launching it.</summary>
@@ -189,6 +189,22 @@ internal sealed unsafe class ApplicationIconApi : IApplicationIconApi
     internal static nint FileOrFallback(nint icon, int pixels) =>
         icon != 0 ? icon : Extract(SystemFile("shell32.dll"), 0, pixels);
 
+    /// <summary>Uses the registered document icon when no cached thumbnail is available.</summary>
+    /// <param name="thumbnail">Owned thumbnail icon or zero.</param>
+    /// <param name="extension">Original file suffix.</param>
+    /// <param name="pixels">Requested size.</param>
+    /// <returns>Owned icon or zero.</returns>
+    internal static nint ThumbnailOrType(nint thumbnail, ReadOnlySpan<char> extension, int pixels)
+    {
+        if (thumbnail != 0)
+        {
+            return thumbnail;
+        }
+
+        using var apartment = new ShellApartment();
+        return TypeIcon(extension, pixels);
+    }
+
     /// <summary>Identifies supported resource containers.</summary>
     /// <param name="path">The local file.</param>
     /// <returns>Whether extractable.</returns>
@@ -239,9 +255,10 @@ internal sealed unsafe class ApplicationIconApi : IApplicationIconApi
 
     /// <summary>Extracts an application or association icon after local validation.</summary>
     /// <param name="path">Verified absolute file path.</param>
+    /// <param name="attributes">Validated file attributes.</param>
     /// <param name="pixels">Requested icon size.</param>
     /// <returns>An owned icon or zero.</returns>
-    private static nint LocalFileIcon(string path, int pixels)
+    private static nint LocalFileIcon(string path, FileAttributes attributes, int pixels)
     {
         var extension = Path.GetExtension(path.AsSpan());
         var resource = path;
@@ -260,8 +277,8 @@ internal sealed unsafe class ApplicationIconApi : IApplicationIconApi
             }
         }
 
-        using var apartment = new ShellApartment();
-        return TypeIcon(extension, pixels);
+        var thumbnail = CachedThumbnail.Eligible(extension, attributes, pixels) ? CachedThumbnail.Read(path, pixels) : 0;
+        return ThumbnailOrType(thumbnail, extension, pixels);
     }
 
     /// <summary>Retains verified attributes for the icon request.</summary>
