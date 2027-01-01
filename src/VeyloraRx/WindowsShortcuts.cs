@@ -41,16 +41,6 @@ internal static class WindowsShortcuts
         ["sound-output"] = "\uE995",
         ["clock-flyout"] = "\uE917",
         ["quick-assist"] = "\uE90F",
-        ["jump-list-1"] = "\uE8FD",
-        ["jump-list-2"] = "\uE8FD",
-        ["jump-list-3"] = "\uE8FD",
-        ["jump-list-4"] = "\uE8FD",
-        ["jump-list-5"] = "\uE8FD",
-        ["jump-list-6"] = "\uE8FD",
-        ["jump-list-7"] = "\uE8FD",
-        ["jump-list-8"] = "\uE8FD",
-        ["jump-list-9"] = "\uE8FD",
-        ["jump-list-10"] = "\uE8FD",
         ["power-menu"] = "\uE7E8",
         ["sign-out"] = "\uE8AC",
         ["restart"] = "\uE777",
@@ -256,6 +246,28 @@ internal static class WindowsShortcuts
         ["sleep"] = "\uE708",
         ["hibernate"] = "\uE7E8",
     };
+
+    /// <summary>Initializes static members of the <see cref="WindowsShortcuts"/> class.</summary>
+    static WindowsShortcuts()
+    {
+        foreach (var item in Controls.SystemControls.Items)
+        {
+            var prefix = item.Id.AsSpan(0, item.Id.LastIndexOf('-') + 1);
+            var symbol = prefix switch
+            {
+                "jump-list-" => "\uE8FD",
+                "taskbar-open-" => "\uE8A7",
+                "taskbar-new-" => "\uE710",
+                "taskbar-last-" => "\uE7C4",
+                "taskbar-admin-" => "\uEA18",
+                _ => null,
+            };
+            if (symbol is not null)
+            {
+                ControlIcons.Add(item.Id, symbol);
+            }
+        }
+    }
 
     /// <summary>Gets the registered Explorer parsing names for background icon extraction.</summary>
     internal static IReadOnlyDictionary<string, string> Folders { get; } = GetTargets("shell:", false);

@@ -76,16 +76,6 @@ public sealed class WindowsControlLauncher : IControlLauncher
         ["key:sound-output"] = ("Win + Ctrl + V", [0x5B, 0x11, 0x56]),
         ["key:clock-flyout"] = ("Win + Alt + D", [0x5B, 0x12, 0x44]),
         ["key:quick-assist"] = ("Win + Ctrl + Q", [0x5B, 0x11, 0x51]),
-        ["key:jump-list-1"] = ("Win + Alt + 1", [0x5B, 0x12, 0x31]),
-        ["key:jump-list-2"] = ("Win + Alt + 2", [0x5B, 0x12, 0x32]),
-        ["key:jump-list-3"] = ("Win + Alt + 3", [0x5B, 0x12, 0x33]),
-        ["key:jump-list-4"] = ("Win + Alt + 4", [0x5B, 0x12, 0x34]),
-        ["key:jump-list-5"] = ("Win + Alt + 5", [0x5B, 0x12, 0x35]),
-        ["key:jump-list-6"] = ("Win + Alt + 6", [0x5B, 0x12, 0x36]),
-        ["key:jump-list-7"] = ("Win + Alt + 7", [0x5B, 0x12, 0x37]),
-        ["key:jump-list-8"] = ("Win + Alt + 8", [0x5B, 0x12, 0x38]),
-        ["key:jump-list-9"] = ("Win + Alt + 9", [0x5B, 0x12, 0x39]),
-        ["key:jump-list-10"] = ("Win + Alt + 0", [0x5B, 0x12, 0x30]),
         ["key:win-x"] = ("Win + X", [0x5B, 0x58]),
         ["key:volume-up"] = (null, [0xAF]),
         ["key:volume-down"] = (null, [0xAE]),
@@ -94,6 +84,9 @@ public sealed class WindowsControlLauncher : IControlLauncher
         ["key:next"] = (null, [0xB0]),
         ["key:previous"] = (null, [0xB1]),
     };
+
+    /// <summary>Registered once after the fixed shortcuts and reused across all launcher instances.</summary>
+    private static readonly SystemControl[] Pinned = CreateTaskbarControls();
 
     /// <summary>The shell launch implementation.</summary>
     private readonly Func<nint, nint, nint, nint, nint, int, nint> _open;
@@ -136,6 +129,9 @@ public sealed class WindowsControlLauncher : IControlLauncher
         _key = key;
         _keyState = keyState;
     }
+
+    /// <summary>Gets the ten numbered taskbar positions for each approved gesture.</summary>
+    internal static ReadOnlySpan<SystemControl> TaskbarControls => Pinned;
 
     /// <inheritdoc/>
     public unsafe void Execute(SystemControl control)
@@ -200,6 +196,40 @@ public sealed class WindowsControlLauncher : IControlLauncher
     /// <param name="target">An allowlisted destination.</param>
     /// <returns>Whether the shortcut begins with the Windows key.</returns>
     internal static bool UsesWindowsKey(string target) => KeySequences.TryGetValue(target, out var binding) && binding.Keys[0] == 0x5B;
+
+    /// <summary>Builds the allowlist and its keyboard sequences from the same position and gesture.</summary>
+    /// <returns>Controls in search order. Position ten uses the zero key.</returns>
+    private static SystemControl[] CreateTaskbarControls()
+    {
+        const int Positions = 10;
+        const int Actions = 5;
+        const byte Win = 0x5B;
+        const byte Alt = 0x12;
+        const byte Ctrl = 0x11;
+        const byte Shift = 0x10;
+        var controls = new SystemControl[Positions * Actions];
+        var index = 0;
+        void Add(string prefix, string title, string chord, ReadOnlySpan<byte> modifiers)
+        {
+            for (var position = 1; position <= Positions; position++)
+            {
+                var digit = (byte)('0' + (position % Positions));
+                var id = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{prefix}-{position}");
+                var target = $"key:{id}";
+                var label = $"{chord} + {(char)digit}";
+                KeySequences.Add(target, (label, [Win, .. modifiers, digit]));
+                controls[index] = new(id, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{title} {position}"), target);
+                index++;
+            }
+        }
+
+        Add("jump-list", "Jump list for pinned taskbar app", "Win + Alt", [Alt]);
+        Add("taskbar-open", "Open or switch to pinned taskbar app", "Win", []);
+        Add("taskbar-new", "New instance of pinned taskbar app", "Win + Shift", [Shift]);
+        Add("taskbar-last", "Last active window of pinned taskbar app", "Win + Ctrl", [Ctrl]);
+        Add("taskbar-admin", "Run as administrator · Pinned taskbar app", "Win + Ctrl + Shift", [Ctrl, Shift]);
+        return controls;
+    }
 
     /// <summary>Sends each key with an unconditional release, including partial failures.</summary>
     /// <param name="keys">The approved sequence.</param>

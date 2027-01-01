@@ -26,7 +26,7 @@ Select **Windows shortcuts and settings** in the launcher or open it with `Veylo
 | `privacy-voiceactivation`, `privacy-broadfilesystemaccess` | Voice activation or file system privacy |
 | `windowsupdate-history`, `windowsupdate-options` | Update history or advanced update options |
 
-The catalogue includes 245 actions. VeyloraRx uses application icons where available and [Segoe Fluent Icons](https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font) for the remaining commands. The [accessibility results](Accessibility.png) show the distinct symbols for this group.
+The catalogue includes 285 actions. VeyloraRx uses application icons where available and [Segoe Fluent Icons](https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font) for the remaining commands. The [accessibility results](Accessibility.png) show the distinct symbols for this group.
 
 Windows resolves the [documented Settings destinations](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings) according to operating system version, policy and device capabilities. Shortcuts beginning with the Windows key release VeyloraRx takeover first. Start and tray behaviour remains subject to the OS and its policies. Volume and media keys leave takeover unchanged. A held modifier prevents a synthetic chord. **Show Windows controls** remains the fallback for direct interaction, including tray overflow and original notification actions. These routes still require the matrix checks below.
 
@@ -60,17 +60,23 @@ Opening a page leaves the decision to change a setting with the user. Windows ma
 
 ## Native taskbar and quick actions
 
-Type a phrase or chord in the launcher or Windows access panel. For example, `VeyloraRxCtl access "jump list"` shows the available positions. Selecting a row reveals Windows before sending the [Windows shortcut](https://support.microsoft.com/en-us/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec). The Resume window is shown without requesting activation. On failure the shell records a local alert and leaves the panel closed. Resume explicitly to see the alert.
+Type a phrase or chord in the launcher or Windows access panel. For example, `VeyloraRxCtl access "jump list"` shows the available positions. Activating a row reveals Windows before sending the [Windows shortcut](https://support.microsoft.com/en-us/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec). The Resume window is shown without requesting activation. On failure the shell records a local alert and leaves the panel closed. Resume explicitly to see the alert.
+
+Use Windows taskbar order for the numbered actions. Positions 1 to 9 use the matching number key. Position 10 uses **0**. For example, `VeyloraRxCtl access "Win+Shift+0"` previews the new-instance command for position 10. Empty positions can do nothing. VeyloraRx dock pins have their own order. Windows and the target application determine whether multiple instances are supported.
 
 | Search by ID | Shortcut | Windows action |
 | --- | --- | --- |
 | `taskbar-focus` | Win+T | Focus taskbar applications. Repeat the physical shortcut to cycle through them. |
-| `jump-list-1` through `jump-list-10` | Win+Alt+1 through Win+Alt+9, then Win+Alt+0 | Open the jump list for the corresponding pinned position on the Windows taskbar. An empty slot may do nothing. These are independent of VeyloraRx pins. |
+| `jump-list-1` through `jump-list-10` | Win+Alt+number | Show the pinned app's jump list. |
+| `taskbar-open-1` through `taskbar-open-10` | Win+number | Open the app or switch to it. |
+| `taskbar-new-1` through `taskbar-new-10` | Win+Shift+number | Request a new instance. |
+| `taskbar-last-1` through `taskbar-last-10` | Win+Ctrl+number | Return to the app's last active window. |
+| `taskbar-admin-1` through `taskbar-admin-10` | Win+Ctrl+Shift+number | Request a new instance as administrator. Windows handles any elevation prompt. VeyloraRx stays unelevated. |
 | `sound-output` | Win+Ctrl+V | Open output selection, spatial audio and the mixer on supported Windows builds. |
 | `clock-flyout` | Win+Alt+D | Toggle the Windows date and time flyout. |
 | `quick-assist` | Win+Ctrl+Q | Request Quick Assist. Windows controls availability and connection consent. |
 
-[Dispatch tests](../tests/VeyloraRx.Controls.Tests/TaskbarControlsTests.cs) verify the key sequence and reverse releases without sending input to other applications. [Private desktop tests](../tests/VeyloraRx.Tests/WindowsHandoffTests.cs) check a rejected handoff. Physical focus, taskbar ordering and feature availability still require comparison with the stock desktop.
+[Dispatch tests](../tests/VeyloraRx.Controls.Tests/TaskbarControlsTests.cs) verify the key sequence and reverse releases without sending input to other applications. [Private desktop tests](../tests/VeyloraRx.Tests/WindowsHandoffTests.cs) check a rejected handoff and a preview followed by simulated activation. Physical focus, taskbar ordering and feature availability still require comparison with the stock desktop.
 
 ## Accessibility and input
 

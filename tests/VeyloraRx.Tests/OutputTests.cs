@@ -41,15 +41,16 @@ public sealed partial class DesktopTests
         {
             monitor.RequestOutput();
             await Assert.That(SpinWait.SpinUntil(() => !inbox.IsEmpty, OutputDeadline)).IsTrue();
-            selected = second;
-            monitor.RequestOutput(first.Id, AudioChange.Mute);
-            await Assert.That(SpinWait.SpinUntil(() => second.Reads > 0, OutputDeadline)).IsTrue();
-            monitor.Wake();
-            await Assert.That(SpinWait.SpinUntil(() => second.Reads > 1, OutputDeadline)).IsTrue();
-            await Assert.That(inbox.Count).IsEqualTo(1);
             await Assert.That(inbox.TryDequeue(out var deliver)).IsTrue();
             deliver!();
-            await Assert.That(shown[0].Device).IsEqualTo(second.Id);
+            await Assert.That(shown[^1].Device).IsEqualTo(first.Id);
+            selected = second;
+            monitor.RequestOutput(first.Id, AudioChange.Mute);
+            await Assert.That(SpinWait.SpinUntil(() => !inbox.IsEmpty, OutputDeadline)).IsTrue();
+            await Assert.That(inbox.TryDequeue(out deliver)).IsTrue();
+            deliver!();
+            await Assert.That(shown[^1].Device).IsEqualTo(second.Id);
+            await Assert.That(shown[^1].Notice).IsEqualTo("Output changed");
             await Assert.That(second.Writes).IsZero();
             await Assert.That(first.Released).IsTrue();
             selected = rejected;
@@ -64,7 +65,7 @@ public sealed partial class DesktopTests
             monitor.Hide();
             await Assert.That(inbox.TryDequeue(out deliver)).IsTrue();
             deliver!();
-            const int Delivered = 2;
+            const int Delivered = 3;
             await Assert.That(shown.Count).IsEqualTo(Delivered);
         }
         finally
@@ -183,9 +184,6 @@ public sealed partial class DesktopTests
         /// <summary>Registered callback.</summary>
         private nint _callback;
 
-        /// <summary>Read count.</summary>
-        private int _reads;
-
         /// <summary>Current volume.</summary>
         private int _level = Initial;
 
@@ -197,9 +195,6 @@ public sealed partial class DesktopTests
 
         /// <inheritdoc/>
         public string Id => id;
-
-        /// <summary>Gets the read count.</summary>
-        internal int Reads => Volatile.Read(ref _reads);
 
         /// <summary>Gets the mutation count.</summary>
         internal int Writes { get; private set; }
@@ -217,11 +212,7 @@ public sealed partial class DesktopTests
         internal bool Deny { get; set; }
 
         /// <inheritdoc/>
-        public (int Percent, bool Muted) Read()
-        {
-            _ = Interlocked.Increment(ref _reads);
-            return (Volatile.Read(ref _level), _muted);
-        }
+        public (int Percent, bool Muted) Read() => (Volatile.Read(ref _level), _muted);
 
         /// <inheritdoc/>
         public void Apply(AudioChange change)

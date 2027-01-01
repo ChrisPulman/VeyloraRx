@@ -87,6 +87,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F22–F23. Add 72 [direct Settings pages](Windows-access.md#direct-settings-pages) to Windows access, Controls and launcher search. Match complete key names and mixed shortcut spacing against the displayed binding. Keep client filters preview-only and check the selected action with a recording adapter.
 - [ ] F23: record every applicable native Windows access matrix row by OS build, edition, device capability and route; an unavailable stock feature and a failed VeyloraRx route are different outcomes.
 - [x] F22, F24. Generate command help from the parsed topic catalogue, dispatch panels by typed topic and support `performance`, `plans` and `pins`. Keep the original aliases.
+- [x] F22–F23. Build all 50 [numbered Windows taskbar actions](Windows-access.md#native-taskbar-and-quick-actions) from five gesture definitions. Verify keyboard order, passive preview and Reveal routing with simulated input.
 - [ ] F22: consolidate remaining gesture, CLI and keyboard command definitions and qualify physical key handling across input methods. Keep a clickable route to every essential panel.
 
 ## Everyday desktop
