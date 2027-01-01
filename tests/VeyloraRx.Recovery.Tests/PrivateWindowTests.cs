@@ -9,6 +9,68 @@ namespace VeyloraRx.Recovery.Tests;
 /// <summary>Uses only an invisible, test-owned HWND to exercise native identity and responsiveness.</summary>
 public partial class PrivateWindowTests
 {
+    /// <summary>Checks the real guard send against a test-owned thread without a message pump.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task StalledWindowInterruptsNativeProbe()
+    {
+        const uint Popup = 0x80000000;
+        const int Seconds = 10;
+        const uint Reveal = 0x8001;
+        var timeout = TimeSpan.FromSeconds(Seconds);
+        using var resume = new ManualResetEventSlim();
+        var ready = new TaskCompletionSource<nint>(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool RunWindow()
+        {
+            var handle = NativeMethods.CreateWindowEx(0, "STATIC", string.Empty, Popup, 0, 0, 1, 1, 0, 0, 0, 0);
+            ready.SetResult(handle);
+            _ = resume.Wait(timeout);
+            return NativeMethods.DestroyWindow(handle);
+        }
+
+        var worker = Task.Factory.StartNew(RunWindow, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        using var release = new ManualResetEvent(false);
+        using var request = new ManualResetEvent(false);
+        var calls = 0;
+        var posts = 0;
+        var now = 0L;
+        var responded = true;
+        var operations = new GuardOperations
+        {
+            Milliseconds = () => now,
+            WaitForSignal = (_, _, _, delay) =>
+            {
+                now += delay;
+                return calls == 0 ? RecoveryConstants.WaitTimeout : 0U;
+            },
+            EmergencyRequested = static () => false,
+            Responds = target =>
+            {
+                calls++;
+                _ = request.Set();
+                responded = RecoveryNative.Responds(target);
+                now += RecoveryConstants.ProbeSliceMilliseconds;
+                return responded;
+            },
+            PostMessage = (_, _, _, _) => Interlocked.Increment(ref posts) > 0,
+        };
+        try
+        {
+            var window = await ready.Task.WaitAsync(timeout);
+            _ = RecoveryGuard.Observe(process.SafeHandle, release, (process.Id, window, Reveal), operations, request);
+        }
+        finally
+        {
+            resume.Set();
+            await Assert.That(await worker.WaitAsync(timeout)).IsTrue();
+        }
+
+        await Assert.That(responded).IsFalse();
+        await Assert.That(calls).IsEqualTo(1);
+        await Assert.That(posts).IsEqualTo(1);
+    }
+
     /// <summary>Rejects another window class even when its exact process lifetime is known.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]

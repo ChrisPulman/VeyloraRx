@@ -223,7 +223,13 @@ public static class RecoveryGuard
             }
 
             var revoke = emergency || RecoveryPending(windows, operations, request);
-            if (watchdog.Observe(revoke || operations.Responds(host.Window), revoke))
+            var result = Probe(host, operations, release, request, revoke);
+            if (result == ProbeResult.Released)
+            {
+                return false;
+            }
+
+            if (watchdog.Observe(result == ProbeResult.Responsive, result == ProbeResult.Emergency))
             {
                 NotifyHost(host, operations);
                 return true;
@@ -319,6 +325,59 @@ public static class RecoveryGuard
     /// <returns>Whether the guard should report a failed handshake after restoring the desktop.</returns>
     private static bool IsHandshakeFailure(Exception error) =>
         error is IOException or UnauthorizedAccessException or WaitHandleCannotBeOpenedException or Win32Exception;
+
+    /// <summary>Divides a stalled health check into bounded sends without counting retries as separate failures.</summary>
+    /// <param name="host">Owner identity and window.</param>
+    /// <param name="operations">Native guard operations.</param>
+    /// <param name="release">Normal guard shutdown signal.</param>
+    /// <param name="request">Independent repair event.</param>
+    /// <param name="revoke">Whether urgent recovery already superseded the probe.</param>
+    /// <returns>The outcome for the watchdog.</returns>
+    private static ProbeResult Probe(
+        (int ProcessId, nint Window, uint Message) host,
+        GuardOperations operations,
+        EventWaitHandle release,
+        EventWaitHandle request,
+        bool revoke)
+    {
+        if (revoke)
+        {
+            return ProbeResult.Emergency;
+        }
+
+        const int Attempts = RecoveryConstants.ProbeBudgetMilliseconds / RecoveryConstants.ProbeSliceMilliseconds;
+        var start = operations.Milliseconds();
+        for (var attempt = 0; attempt < Attempts; attempt++)
+        {
+            if (operations.Responds(host.Window))
+            {
+                return ProbeResult.Responsive;
+            }
+
+            if (release.WaitOne(0))
+            {
+                return ProbeResult.Released;
+            }
+
+            var elapsed = operations.Milliseconds() - start;
+            if (elapsed <= 0)
+            {
+                return ProbeResult.Stalled;
+            }
+
+            if (request.WaitOne(0) || operations.EmergencyRequested() || !operations.ValidateOwner(host.ProcessId, host.Window))
+            {
+                return ProbeResult.Emergency;
+            }
+
+            if (elapsed >= RecoveryConstants.ProbeBudgetMilliseconds)
+            {
+                break;
+            }
+        }
+
+        return ProbeResult.Stalled;
+    }
 
     /// <summary>Checks urgent signals before each taskbar lookup and the synchronous UI probe.</summary>
     /// <param name="windows">Captured taskbar identities.</param>
