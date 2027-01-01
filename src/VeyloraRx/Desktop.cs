@@ -129,6 +129,12 @@ internal sealed partial class Desktop : IDisposable
     /// <summary>Prevents takeover throughout a safe session.</summary>
     private bool _safe;
 
+    /// <summary>Cancellation signal retained until the current guard handshake returns.</summary>
+    private EventWaitHandle? _activationRequest;
+
+    /// <summary>Prevents reactivation between a lock and a verified unlock.</summary>
+    private bool _sessionLocked;
+
     /// <summary>Tracks the revealed.</summary>
     private bool _revealed;
 
@@ -363,6 +369,22 @@ internal sealed partial class Desktop : IDisposable
         _subscriptions.Add(State.Selections.Subscribe(SelectRow));
     }
 
+    /// <summary>Shares the pending cancellation event with every guard and taskbar ownership check.</summary>
+    /// <returns>Whether recovery acquired ownership.</returns>
+    private bool BeginGuard()
+    {
+        using var local = RevealRequest is null ? new ManualResetEvent(false) : null;
+        _activationRequest = RevealRequest ?? local;
+        try
+        {
+            return _recovery.Begin(Bar, RevealMessage, _activationRequest);
+        }
+        finally
+        {
+            _activationRequest = null;
+        }
+    }
+
     /// <summary>Acquires appbar space once the recovery guard is armed.</summary>
     /// <returns>Whether the requested session mode is ready.</returns>
     private bool TakeOver()
@@ -372,8 +394,8 @@ internal sealed partial class Desktop : IDisposable
             return !RevealPending;
         }
 
-        var started = _recovery.Begin(Bar, RevealMessage, RevealRequest);
-        if (RevealPending)
+        var started = BeginGuard();
+        if (_revealed || RevealPending)
         {
             Reveal();
             return false;
@@ -484,6 +506,14 @@ internal sealed partial class Desktop : IDisposable
     private void Reveal()
     {
         _ = Interlocked.Increment(ref _revealGeneration);
+        if (_activationRequest is { } cancellation)
+        {
+            // Never acknowledge a synchronous Reveal before the guard observes it.
+            _revealed = true;
+            _ = cancellation.Set();
+            return;
+        }
+
         if (Interlocked.Exchange(ref _releasing, 1) != 0)
         {
             return;
@@ -540,7 +570,7 @@ internal sealed partial class Desktop : IDisposable
     /// <summary>Checks the takeover prerequisites again after revealing Windows.</summary>
     private void Resume()
     {
-        if (Volatile.Read(ref _releasing) != 0 || !_revealed)
+        if (Volatile.Read(ref _releasing) != 0 || !_revealed || _activationRequest is not null || _sessionLocked)
         {
             return;
         }
@@ -554,7 +584,11 @@ internal sealed partial class Desktop : IDisposable
         _revealed = false;
         if (!TakeOver())
         {
-            Reveal();
+            if (!_revealed)
+            {
+                Reveal();
+            }
+
             return;
         }
 

@@ -365,7 +365,7 @@ internal sealed partial class Desktop
             Reveal();
         }
 
-        return generation != _revealGeneration;
+        return generation != _revealGeneration || _sessionLocked;
     }
 
     /// <summary>Creates a monitor and transfers ownership after successful initial discovery.</summary>

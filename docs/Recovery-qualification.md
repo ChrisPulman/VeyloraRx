@@ -4,6 +4,20 @@ The release checks include simulated taskbars, a separate Native AOT guard proce
 
 ## Automated coverage
 
+### Interrupting a guard handshake
+
+Release run `d4c8bbea9ba44242a4a8a72b8b6fe559` based on `a3a92da` passed 1,786 TUnit tests across 16 suites without skips. Combined line and branch coverage reached 100% across 309 production files without exclusions. The recovery assembly covered 1,299 lines and 776 branches. The separate Windows x64 [Native AOT process probe](#native-aot-process-probe) passed all 38 scenarios with simulated Explorer surfaces and test-owned child processes.
+
+A synchronous Reveal or Windows session change can run on the owner thread before `RecoverySession.Begin` returns. The host now latches Reveal and sets the same cancellation event used by the guard wait and journal hide checks. It acknowledges that event only once the call unwinds. A nested Resume cannot start a second handshake. The production host reuses its existing session event. Hosts without a supplied event use a temporary manual-reset event for this call.
+
+After a lock notification, the host blocks the Resume button and queued commands until Windows confirms the unlocked session. A failed confirmation keeps Windows controls visible. Unlock invalidates Resume commands queued during the lock. A fresh explicit Resume is still required.
+
+The guard sets its release event before trying to notify the host of an emergency or a stalled UI. Host validation and failed message delivery cannot extend permission to hide another taskbar. The event revokes permission. It does not acknowledge a successful replay or prove that a hung window processed its hide request.
+
+The [interruption tests](../tests/VeyloraRx.Tests/ActivationInterruptionTests.cs) use a private desktop, synchronous window messages and an injected session query. They cover cancellation during guard registration and the first simulated hide, reentrant Resume, disconnect, failed unlock confirmation and queued Resume crossing unlock. Physical session changes and obstruction from a suspended topmost window remain part of the VM checks.
+
+### Other recovery checks
+
 When a simulated appbar removal throws during Reveal or a layout change, the desktop hides its strips and returns taskbar control before the message pump exits with code 1. A shutdown test injects failures on both edges of two displays and checks that the host retires the strips and reports all four errors. The reentrancy test delivers Reveal and Resume inside removal, then verifies a later explicit Resume still works. These checks exercise exceptions from the platform interface. They cannot establish that Explorer honoured a native request.
 
 TUnit uses private desktop windows, simulated Explorer and appbar interfaces, real synchronization handles and temporary journals. The checks include guard rejection, recovery before retry, interrupted writes, a live journal owner, stale cleanup, a failed display callback, reconfiguration and shutdown. They leave the signed-in user's Explorer and taskbar alone.
