@@ -40,6 +40,74 @@ public sealed class DriveGroupTests
         }
     }
 
+    /// <summary>Checks short and Unicode queries against an independent ordered scan across sparse groups.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task SparseShortAndUnicodeQueriesMatchOrdinalComparison()
+    {
+        const int Count = 1024;
+        const int Second = 127;
+        const int Third = 350;
+        const int Fourth = 514;
+        const int Fifth = 777;
+        var paths = new string[Count];
+        for (var index = 0; index < paths.Length; index++)
+        {
+            var name = index switch
+            {
+                1 => "qz-rare",
+                Second => "Café-Σ",
+                Third => "ſervice-İstanbul",
+                Fourth => "dotless-ı",
+                Fifth => "supplement-𐐨",
+                _ => "ordinary",
+            };
+            paths[index] = $@"{Root}\folder\{name}-{index:D4}.txt";
+        }
+
+        var created = DrivePage.Create(paths);
+        var loaded = DrivePage.Load(created.Data, Root);
+        string[] queries =
+        [
+            "q", "QZ", "zz", "1", "99", "é", "É", "σ", "Σ", "ſ", "S",
+            "İ", "i", "ı", "𐐀", "𐐨", "\uD801", "\uDC00", "\uDC28", "Qé",
+        ];
+
+        foreach (var query in queries)
+        {
+            var expected = Array.FindAll(paths, path => Path.GetFileName(path.AsSpan()).Contains(query, StringComparison.OrdinalIgnoreCase));
+            await ComparePage(created, query, expected);
+            await ComparePage(loaded, query, expected);
+        }
+    }
+
+    /// <summary>Verifies the runtime comparison boundary used to skip ASCII-only groups.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task NonAsciiUnitsNeverMatchAsciiNames()
+    {
+        const int AsciiCount = 128;
+        var ascii = string.Create(AsciiCount, 0, static (chars, _) =>
+        {
+            for (var i = 0; i < chars.Length; i++)
+            {
+                chars[i] = (char)i;
+            }
+        });
+        Span<char> unit = stackalloc char[1];
+        var value = AsciiCount;
+        for (; value <= char.MaxValue; value++)
+        {
+            unit[0] = (char)value;
+            if (ascii.AsSpan().Contains(unit, StringComparison.OrdinalIgnoreCase))
+            {
+                break;
+            }
+        }
+
+        await Assert.That(value).IsGreaterThan((int)char.MaxValue);
+    }
+
     /// <summary>Disjoint groups cannot satisfy the query even when every fragment occurs.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]

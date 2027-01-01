@@ -4,6 +4,23 @@
 
 The measurements and archived logs below came from development builds before the application rename. The commands use the current executable names. See [verification results](Verification.md) for the tested VeyloraRx build and its binary sizes.
 
+## Short and Unicode filename search
+
+The [grouped filename probe](#grouped-filename-search) below now includes more short queries. On Windows x64, the same extended Native AOT probe ran against `6bd0bf8` and the new index using local ReactiveDB snapshot `940f6e062`. Each value is the median of three alternating run medians, with 21 timed samples after two warm-ups. Every query checked the first 24 results against an independent ordered scan.
+
+| Operation | Before (µs) | After (µs) | After (bytes allocated) |
+| --- | ---: | ---: | ---: |
+| Load 196,608 names | 33,498.5 | 36,381.7 | 1,540,289 |
+| `q` | 25,745.2 | 1.0 | 0 |
+| `zz` | 24,927.5 | 4.5 | 0 |
+| `z9` | 24,679.9 | 5.4 | 0 |
+| `é` | 25,519.8 | 0.8 | 0 |
+| `pr` | 12.7 | 12.9 | 2,752 |
+| `.txt` | 22.6 | 22.8 | 2,632 |
+| `006588` | 252.9 | 246.0 | 104 |
+
+The new masks added 37,632 allocated bytes across 96 pages and increased median load time by 8.6%. The persisted page format is unchanged. The synthetic filenames are ASCII, so the Unicode measurements represent a best-case miss. Common characters, collisions and groups containing many Unicode filenames can still require scanning. These measurements cover in-memory lookup, excluding drive enumeration, database reads and UI work.
+
 ## Grouped filename search
 
 [ProfileDriveGroups.cs](../tools/ProfileDriveGroups.cs) builds 196,608 synthetic filenames in memory, spread over 96 pages of 2,048 names. It checks the first 24 results in order against an independent ordinal case-insensitive substring scan. It reads no user files. The load stage validates packed buffers already in memory. Database retrieval, text content matching, live watchers and UI latency are outside this measurement.
@@ -28,7 +45,7 @@ Windows x64 Native AOT comparison against commit `808a5c5` with the same probe a
 | `.txt` | 22.7 | 22.8 | 2,632 |
 | `é` | 26,374.5 | 25,943.3 | 0 |
 
-The extra group masks cost 393,216 managed bytes across the 96 full pages, increasing load allocations from 1,109,441 bytes. This is two additional bytes per indexed filename in this corpus, separate from the packed page budget. No bytes were added to the persisted format. The largest improvements came from numeric queries. Short, common and non-ASCII queries can still require a linear scan. Small timing differences are within ordinary run variability.
+The extra group masks cost 393,216 managed bytes across the 96 full pages, increasing load allocations from 1,109,441 bytes. This is two additional bytes per indexed filename in this corpus, separate from the packed page budget. No bytes were added to the persisted format. The largest improvements came from numeric queries. This earlier version scanned short and non-ASCII queries linearly. Small timing differences are within ordinary run variability.
 
 ## Drive search and folder views
 
