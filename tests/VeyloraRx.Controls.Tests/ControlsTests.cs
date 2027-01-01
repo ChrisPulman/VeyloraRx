@@ -14,7 +14,7 @@ public sealed class ControlsTests
     private const string Display = "display";
 
     /// <summary>The expected catalogue size.</summary>
-    private const int ControlCount = 289;
+    private const int ControlCount = 305;
 
     /// <summary>The successful shell result.</summary>
     private const int Success = 33;
@@ -23,7 +23,7 @@ public sealed class ControlsTests
     private const int Failure = 32;
 
     /// <summary>The expected URI launches.</summary>
-    private const int UriCount = 191;
+    private const int UriCount = 207;
 
     /// <summary>The expected keyboard events.</summary>
     private const int KeyCount = 506;

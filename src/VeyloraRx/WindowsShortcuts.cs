@@ -58,6 +58,22 @@ internal static class WindowsShortcuts
         ["desktop"] = "\uE7F4",
         ["recycle-bin"] = "\uE74D",
         ["network-folder"] = "\uE968",
+        ["panel-folder-options"] = "\uE8B7",
+        ["panel-indexing-options"] = "\uE721",
+        ["panel-credential-manager"] = "\uE8D7",
+        ["panel-file-history"] = "\uE81C",
+        ["panel-power-options"] = "\uE7E8",
+        ["panel-programs-features"] = "\uE8FD",
+        ["panel-network-sharing"] = "\uE968",
+        ["panel-internet-options"] = "\uE774",
+        ["panel-date-time"] = "\uE917",
+        ["panel-region"] = "\uE909",
+        ["panel-keyboard"] = "\uE92E",
+        ["panel-mouse"] = "\uE962",
+        ["panel-color-management"] = "\uE790",
+        ["panel-autoplay"] = "\uE768",
+        ["panel-bitlocker"] = "\uE72E",
+        ["panel-ease-of-access"] = "\uE776",
         ["control-panel"] = "\uE9E9",
         ["apps-folder"] = "\uE71D",
         ["windows-tools"] = "\uE90F",
@@ -251,11 +267,21 @@ internal static class WindowsShortcuts
         ["hibernate"] = "\uE7E8",
     };
 
+    /// <summary>Short CLI names mapped to approved Control Panel commands.</summary>
+    private static readonly Dictionary<string, string> PanelIds = [with(StringComparer.Ordinal)];
+
     /// <summary>Initializes static members of the <see cref="WindowsShortcuts"/> class.</summary>
     static WindowsShortcuts()
     {
         foreach (var item in Controls.SystemControls.Items)
         {
+            const string PanelPrefix = "panel-";
+            if (item.Id.StartsWith(PanelPrefix, StringComparison.Ordinal))
+            {
+                PanelIds.Add(item.Id[PanelPrefix.Length..], item.Id);
+                continue;
+            }
+
             var prefix = item.Id.AsSpan(0, item.Id.LastIndexOf('-') + 1);
             var symbol = prefix switch
             {
@@ -273,8 +299,32 @@ internal static class WindowsShortcuts
         }
     }
 
+    /// <summary>Gets the registered Control Panel commands indexed by short name.</summary>
+    internal static IReadOnlyDictionary<string, string> Panels => PanelIds;
+
     /// <summary>Gets the registered Explorer parsing names for background icon extraction.</summary>
     internal static IReadOnlyDictionary<string, string> Folders { get; } = GetTargets("shell:", false);
+
+    /// <summary>Gets fixed parsing names used only by the icon worker. Panel icons are not folder commands.</summary>
+    internal static IReadOnlyDictionary<string, string> ShellIcons { get; } = new Dictionary<string, string>(Folders, StringComparer.Ordinal)
+    {
+        ["panel-folder-options"] = "shell:::{6DFD7C5C-2451-11D3-A299-00C04F8EF6AF}",
+        ["panel-indexing-options"] = "shell:::{87D66A43-7B11-4A28-9811-C86EE395ACF7}",
+        ["panel-credential-manager"] = "shell:::{1206F5F1-0569-412C-8FEC-3204630DFB70}",
+        ["panel-file-history"] = "shell:::{F6B6E965-E9B2-444B-9286-10C9152EDBC5}",
+        ["panel-power-options"] = "shell:::{025A5937-A6BE-4686-A844-36FE4BEC8B6D}",
+        ["panel-programs-features"] = "shell:::{7B81BE6A-CE2B-4676-A29E-EB907A5126C5}",
+        ["panel-network-sharing"] = "shell:::{8E908FC9-BECC-40F6-915B-F4CA0E70D03D}",
+        ["panel-internet-options"] = "shell:::{A3DD4F92-658A-410F-84FD-6FBBBEF2FFFE}",
+        ["panel-date-time"] = "shell:::{E2E7934B-DCE5-43C4-9576-7FE4F75E7480}",
+        ["panel-region"] = "shell:::{62D8ED13-C9D0-4CE8-A914-47DD628FB1B0}",
+        ["panel-keyboard"] = "shell:::{725BE8F7-668E-4C7B-8F90-46BDB0936430}",
+        ["panel-mouse"] = "shell:::{6C8EEC18-8D75-41B2-A177-8831D59D2D50}",
+        ["panel-color-management"] = "shell:::{B2C761C6-29BC-4F19-9251-E6195265BAF1}",
+        ["panel-autoplay"] = "shell:::{9C60DE1E-E5FC-40F4-A487-460851A8D915}",
+        ["panel-bitlocker"] = "shell:::{D9EF8727-CAC2-4E60-809E-86F80A666C91}",
+        ["panel-ease-of-access"] = "shell:::{D555645E-D4F8-4C29-A827-D93C859C4F2A}",
+    };
 
     /// <summary>Gets local console and application paths for the background icon cache.</summary>
     internal static IReadOnlyDictionary<string, string> Tools { get; } = GetTargets("native:", true);

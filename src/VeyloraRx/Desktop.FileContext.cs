@@ -40,6 +40,12 @@ internal sealed partial class Desktop
     /// <summary>Select files with matching Windows attributes.</summary>
     internal const int MarkAttributes = 33;
 
+    /// <summary>Open the registered Windows File Explorer Options.</summary>
+    internal const int FolderOptions = 34;
+
+    /// <summary>Open the registered Windows Indexing Options.</summary>
+    internal const int IndexingOptions = 35;
+
     /// <summary>Prevents a second context request from changing selection during native tracking.</summary>
     private bool _trackingFileMenu;
 
@@ -315,6 +321,8 @@ internal sealed partial class Desktop
         _ = AppendMenu(menu, 0, (nuint)FilePart.Invert, "&Invert selection\tCtrl+I");
         _ = AppendMenu(menu, Separator, 0, string.Empty);
         browser?.AppendPresentationMenus(menu);
+        _ = AppendMenu(menu, 0, FolderOptions, "File Explorer &Options…");
+        _ = AppendMenu(menu, 0, IndexingOptions, "&Indexing Options…");
         _ = AppendMenu(menu, 0, (nuint)FilePart.Refresh, "&Refresh");
         _ = AppendMenu(menu, 0, (nuint)FilePart.Windows, "Show in Windows &Explorer");
         _ = AppendMenu(menu, disabled, (nuint)FilePart.Properties, "P&roperties\tAlt+Enter");
@@ -329,6 +337,12 @@ internal sealed partial class Desktop
         var path = Path.TrimEndingDirectorySeparator(row.Target);
         return OpenFolderWindow([Path.GetDirectoryName(path)!], new(Path.GetFileName(path), row.Verb == BrowseItem, hidden));
     }
+
+    /// <summary>Uses registered Windows destinations after validating the captured menu.</summary>
+    /// <param name="command">Options command.</param>
+    /// <returns>Empty on success or a handoff error.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private string OpenFileOptions(int command) => OpenShellPlace(command == FolderOptions ? "panel-folder-options" : "panel-indexing-options");
 
     /// <summary>Applies commands only after the caller validates the projection following the modal loop.</summary>
     /// <param name="list">File list.</param>
@@ -367,6 +381,12 @@ internal sealed partial class Desktop
         var command = FilePopup(Panel, ListWindow, data, view);
         if (!CompactMenuReady || !ReferenceEquals(view, _files))
         {
+            return;
+        }
+
+        if (command is FolderOptions or IndexingOptions)
+        {
+            CompleteHandoff(OpenFileOptions(command));
             return;
         }
 
@@ -462,6 +482,13 @@ internal sealed partial class Desktop
             var command = _host.FilePopup(Window, _list, data, view, this);
             if (!BrowserMenuReady || !ReferenceEquals(view, _view))
             {
+                return;
+            }
+
+            if (command is FolderOptions or IndexingOptions)
+            {
+                _status = _host.OpenFileOptions(command);
+                Repaint();
                 return;
             }
 

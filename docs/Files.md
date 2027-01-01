@@ -34,6 +34,7 @@ Each window has its own tabs, address history, search, selection, sort order, ro
 | Create a ZIP | Select files or folders and choose **ZIP**. Enter a name and press **Enter**. Clear the selection first to create an empty archive. |
 | Inspect an item | Select a drive, one item or multiple items in a folder and choose **Properties**. Press **Alt+Enter** with focus on the list. In the compact panel, choose **Actions → Properties**. |
 | Open Network or Recycle Bin | Choose either destination from the sidebar or compact **Actions** menu. Windows opens a separate window and handles restore and network operations. |
+| Open Windows options | Right-click either file list and select **File Explorer Options** or **Indexing Options**. These open Windows settings. VeyloraRx keeps its own view preferences and search index. |
 | Open another Windows folder | In a standalone window press **Ctrl+L**, enter a registered name such as `shell:Libraries`, `shell:Recent` or `shell:AppsFolder`, then press **Enter**. The current tab and history stay in place. |
 | Use a Windows feature | **Windows Explorer** shows the selected items in their containing folder for the full context menu, sharing, permissions and cloud provider commands. Clear the selection to open the current location. |
 

@@ -38,6 +38,38 @@ public sealed partial class DesktopTests
         await Assert.That(opened.Count).IsEqualTo(Destinations);
     }
 
+    /// <summary>Checks the separate panel allowlist, installed icon targets and rejected commands.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task ControlPanelHandoffs()
+    {
+        const int Destinations = 16;
+        const string Topic = "panel";
+        using var root = new SessionRoot();
+        using var model = new ShellModel(root.Path, root.Path);
+        using var recovery = new RecoverySession(new NoTakeover());
+        var opened = new List<string>();
+        using var host = new Desktop(model, recovery) { ExecuteControl = opened.Add };
+        foreach (var (name, id) in WindowsShortcuts.Panels)
+        {
+            var response = host.ProcessRequest(new(1, "destination", Topic, [name]));
+            await Assert.That(response.Status).IsEqualTo(WorkerHandoff);
+            await Assert.That(response.Result).IsEqualTo(name);
+            await Assert.That(opened[^1]).IsEqualTo(id);
+            await Assert.That(Desktop.IconPath(new(name, "control", id))).IsEqualTo(id);
+            await Assert.That(WindowsShortcuts.ShellIcons[id]).StartsWith("shell:::{");
+            await Assert.That(WindowsShortcuts.Folders.ContainsKey(id)).IsFalse();
+        }
+
+        foreach (var name in new[] { "downloads", "restart", "panel-region", "Microsoft.Mouse", "/name" })
+        {
+            var response = host.ProcessRequest(new(1, "rejected", Topic, [name]));
+            await Assert.That(response.Error!.Code).IsEqualTo(WorkerUnsupported);
+        }
+
+        await Assert.That(opened.Count).IsEqualTo(Destinations);
+    }
+
     /// <summary>Checks Explorer refusal reaches the caller without exposing private diagnostics.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]

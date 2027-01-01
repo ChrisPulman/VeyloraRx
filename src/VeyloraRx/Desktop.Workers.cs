@@ -112,7 +112,7 @@ internal sealed partial class Desktop
             var result = execute(request.Command, request.Arguments);
             return result is null
                 ? new(request.RequestId, ErrorStatus, Error: new("unsupported", "Unsupported command or arguments."))
-                : new(request.RequestId, request.Command is "folder" or "quit" or "stop" ? HandedOff : "ok", Result: result);
+                : new(request.RequestId, SuccessStatus(request.Command), Result: result);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
@@ -315,6 +315,13 @@ internal sealed partial class Desktop
     internal ValueTask<IpcResponse> ReceiveAsync(IpcRequest request, CancellationToken token) =>
         _commands.Submit(request, Volatile.Read(ref _revealGeneration), token);
 
+    /// <summary>Distinguishes Windows handoff and deferred shutdown from completed operations.</summary>
+    /// <param name="command">Registered topic.</param>
+    /// <returns>The completion status for this command.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static string SuccessStatus(string command) =>
+        command is "folder" or "panel" or "quit" or "stop" ? HandedOff : "ok";
+
     /// <summary>Resolves panel aliases after command validation.</summary>
     /// <param name="topic">The parsed topic.</param>
     /// <returns>The destination, or Closed for a non-panel command.</returns>
@@ -503,9 +510,9 @@ internal sealed partial class Desktop
     private string? WithArguments(CommandTopic parsed, string topic, string[] args)
     {
         var value = args.Length == 1 ? args[0] : string.Join(' ', args);
-        if (parsed == CommandTopic.Folder)
+        if (parsed is CommandTopic.Folder or CommandTopic.Panel)
         {
-            return OpenFolder(value);
+            return OpenDestination(parsed, value);
         }
 
         if (parsed == CommandTopic.Files)
@@ -568,11 +575,23 @@ internal sealed partial class Desktop
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private bool IsSuperseded() => Volatile.Read(ref _queryGeneration) != _scanningGeneration;
 
-    /// <summary>Opens only an Explorer destination from the Windows access catalogue.</summary>
+    /// <summary>Opens only a destination registered for the requested topic.</summary>
+    /// <param name="topic">Folder or Control Panel command.</param>
     /// <param name="id">The validated control identifier.</param>
     /// <returns>The delegated destination, or null for unknown identifiers.</returns>
-    private string? OpenFolder(string id)
+    private string? OpenDestination(CommandTopic topic, string id)
     {
+        if (topic == CommandTopic.Panel)
+        {
+            if (!WindowsShortcuts.Panels.TryGetValue(id, out var control))
+            {
+                return null;
+            }
+
+            ExecuteControl(control);
+            return id;
+        }
+
         if (!WindowsShortcuts.Folders.ContainsKey(id))
         {
             return null;
