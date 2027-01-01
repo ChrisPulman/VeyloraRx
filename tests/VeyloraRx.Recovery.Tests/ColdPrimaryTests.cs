@@ -168,6 +168,35 @@ public sealed class ColdPrimaryTests
         await Assert.That(scenario.Platform.Calls).IsEmpty();
     }
 
+    /// <summary>Keeps the journal when the shell disappears during the final primary check.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task ShellDisappearsDuringCommitProbe()
+    {
+        const int CommitProbe = 2;
+        using var scenario = new GuardScenario();
+        using var repair = new WindowsRecoveryPlatform(scenario.Journal, scenario.Platform, scenario.Operations.Native);
+        scenario.Platform.Match = false;
+        await Assert.That(scenario.Journal.Prepare(Owner, [Window])).IsTrue();
+        var probes = 0;
+        scenario.PrimaryVisible = () =>
+        {
+            if (Interlocked.Increment(ref probes) == CommitProbe)
+            {
+                scenario.ExplorerAvailable = false;
+            }
+
+            return true;
+        };
+        await Assert.That(repair.RestoreExplorer()).IsFalse();
+        await Assert.That(probes).IsEqualTo(CommitProbe);
+        await Assert.That(File.Exists(scenario.Path)).IsTrue();
+        scenario.ExplorerAvailable = true;
+        await Assert.That(repair.RestoreExplorer()).IsTrue();
+        await Assert.That(File.Exists(scenario.Path)).IsFalse();
+        await Assert.That(scenario.Platform.Calls).IsEmpty();
+    }
+
     /// <summary>Allows another repair to finish during discovery without consuming a new transaction.</summary>
     /// <param name="replacement">A new owner, changed taskbar identities or a completed transaction.</param>
     /// <returns>The asynchronous assertions.</returns>

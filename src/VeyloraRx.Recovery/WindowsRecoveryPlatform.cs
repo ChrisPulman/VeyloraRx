@@ -386,7 +386,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
                     retryPolls = 1;
                 }
 
-                if (ShellReady(operations, shell != 0, requirePrimary))
+                if (operations.ShellReady(shell, requirePrimary))
                 {
                     return true;
                 }
@@ -429,14 +429,6 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
             return (null, true);
         }
     }
-
-    /// <summary>Checks taskbar visibility only once the shell has a desktop window.</summary>
-    /// <param name="operations">Shell observation adapter.</param>
-    /// <param name="present">Whether a shell window exists.</param>
-    /// <param name="requirePrimary">Whether to verify the primary taskbar.</param>
-    /// <returns>Whether all requested surfaces are present.</returns>
-    private static bool ShellReady(RecoveryNativeOperations operations, bool present, bool requirePrimary) =>
-        present && (!requirePrimary || operations.PrimaryVisible());
 
     /// <summary>Allows a normal shell handoff before retrying a confirmed early process exit.</summary>
     /// <param name="operations">Native process and shell checks.</param>

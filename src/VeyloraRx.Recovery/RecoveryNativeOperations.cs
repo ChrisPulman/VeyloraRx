@@ -71,7 +71,14 @@ public sealed class RecoveryNativeOperations
     /// <summary>Checks for a usable Windows desktop without waiting or launching processes.</summary>
     /// <returns>Whether both the shell and verified primary taskbar are available.</returns>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    internal bool PrimaryReady() => ShellWindow() != 0 && PrimaryVisible();
+    internal bool PrimaryReady() => ShellReady(ShellWindow(), true);
+
+    /// <summary>Rejects a primary taskbar observation that spans a shell restart.</summary>
+    /// <param name="shell">Desktop window observed before taskbar discovery.</param>
+    /// <param name="requirePrimary">Whether the recorded desktop included a primary taskbar.</param>
+    /// <returns>Whether the required surfaces were observed together.</returns>
+    internal bool ShellReady(nint shell, bool requirePrimary) =>
+        shell != 0 && (!requirePrimary || (PrimaryVisible() && ShellWindow() == shell));
 
     /// <summary>Captures process lifetimes before takeover can mutate the discovered surfaces.</summary>
     /// <param name="handles">Originally visible Explorer taskbars.</param>
