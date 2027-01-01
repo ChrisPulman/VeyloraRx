@@ -42,6 +42,9 @@ internal sealed partial class Desktop
     /// <summary>Create a ZIP archive from the current selection.</summary>
     private const string ZipAction = "zip";
 
+    /// <summary>Create a sibling shell link on the transfer worker.</summary>
+    private const string ShortcutAction = "shortcut";
+
     /// <summary>Rename a selected file.</summary>
     private const string RenameAction = "rename";
 
@@ -341,6 +344,12 @@ internal sealed partial class Desktop
             {
                 ExplorerFiles.Rename(source, name);
                 rename = (source, name);
+                break;
+            }
+
+            case ShortcutAction:
+            {
+                ExplorerFiles.CreateShortcut(source, meter.Token);
                 break;
             }
 
