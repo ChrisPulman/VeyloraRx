@@ -234,6 +234,9 @@ public static class RecoveryGuard
 
             if (watchdog.Observe(result == ProbeResult.Responsive, result == ProbeResult.Emergency))
             {
+                // The UI can reenter its activation code before the posted Reveal runs.
+                // Revoke the lease before owner revalidation or any notification attempt.
+                _ = release.Set();
                 NotifyHost(host, operations);
                 return true;
             }

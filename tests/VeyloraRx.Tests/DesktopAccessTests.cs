@@ -111,13 +111,16 @@ public sealed partial class DesktopTests
     /// <summary>Supplies session transitions without using the user's session.</summary>
     private sealed class UnlockedSession : ISessionNotificationNative
     {
+        /// <summary>Gets or sets whether a native query confirms the unlock.</summary>
+        internal bool Confirmed { get; set; } = true;
+
         /// <inheritdoc/>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
         public bool Register(nint window) => true;
 
         /// <inheritdoc/>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        public bool IsSessionUnlocked() => true;
+        public bool IsSessionUnlocked() => Confirmed;
 
         /// <inheritdoc/>
         public void Unregister(nint window)

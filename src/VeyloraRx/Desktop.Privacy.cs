@@ -23,6 +23,27 @@ internal sealed partial class Desktop
     /// <param name="reason">The Windows session event.</param>
     private void SessionChanged(nuint reason)
     {
+        const nuint SessionLock = 7;
+        _sessionLocked |= reason == SessionLock;
+        try
+        {
+            ClearSessionData(reason);
+        }
+        finally
+        {
+            if (_sessionLocked || _recovery.IsActive || _activationRequest is not null)
+            {
+                Reveal();
+            }
+        }
+
+        _sessionLocked &= !_model.History.IsSessionAvailable;
+    }
+
+    /// <summary>Clears session-owned data even when no takeover is active.</summary>
+    /// <param name="reason">Windows session transition.</param>
+    private void ClearSessionData(nuint reason)
+    {
         CancelFileInput();
         _consumed = 0;
         _removal = null;
@@ -37,10 +58,6 @@ internal sealed partial class Desktop
         SetText(string.Empty);
         _ = SendMessage(Edit, 0x00CD, 0, 0);
         _ = SendMessage(ListWindow, ResetList, 0, 0);
-        if (_recovery.IsActive)
-        {
-            Reveal();
-        }
     }
 
     /// <summary>Leaves an application group before closing the window switcher.</summary>

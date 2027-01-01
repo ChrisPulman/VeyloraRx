@@ -47,6 +47,7 @@ public sealed class ProbeEmergencyTests
         long now = 0;
         var probes = 0;
         var waits = 0;
+        var revoked = false;
         var posts = 0;
         var operations = new GuardOperations
         {
@@ -70,12 +71,18 @@ public sealed class ProbeEmergencyTests
 
                 return false;
             },
-            PostMessage = (_, _, _, _) => Interlocked.Increment(ref posts) > 0,
+            PostMessage = (_, _, _, _) =>
+            {
+                revoked = release.WaitOne(0);
+                posts++;
+                return true;
+            },
         };
         var result = RecoveryGuard.Observe(owner.SafeHandle, release, (owner.Id, 1, HostMessage), operations, request);
         await Assert.That(result).IsEqualTo(signal != Release);
         await Assert.That(probes).IsEqualTo(slice);
         await Assert.That(waits).IsEqualTo(1);
+        await Assert.That(revoked).IsEqualTo(signal is Hotkey or Request);
         await Assert.That(posts).IsEqualTo(signal is Hotkey or Request ? 1 : 0);
         await Assert.That(now).IsEqualTo(RecoveryConstants.ProbeMilliseconds + (slice * RecoveryConstants.ProbeSliceMilliseconds));
     }

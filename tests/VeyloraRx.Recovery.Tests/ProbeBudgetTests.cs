@@ -28,6 +28,7 @@ public sealed class ProbeBudgetTests
         using var request = new ManualResetEvent(false);
         var now = 0L;
         var probes = 0;
+        var revoked = false;
         var posts = 0;
         var waits = 0;
         var operations = new GuardOperations
@@ -47,11 +48,17 @@ public sealed class ProbeBudgetTests
                 return probes == responsiveAt;
             },
             EmergencyRequested = static () => false,
-            PostMessage = (_, _, _, _) => Interlocked.Increment(ref posts) > 0,
+            PostMessage = (_, _, _, _) =>
+            {
+                revoked = release.WaitOne(0);
+                posts++;
+                return false;
+            },
         };
         var recovered = RecoveryGuard.Observe(owner.SafeHandle, release, (owner.Id, 1, HostMessage), operations, request);
         await Assert.That(recovered).IsTrue();
         await Assert.That(probes).IsEqualTo(expectedProbes);
+        await Assert.That(revoked).IsTrue();
         await Assert.That(posts).IsEqualTo(1);
         const int FailedRounds = 3;
         const int InterruptedRounds = 5;
