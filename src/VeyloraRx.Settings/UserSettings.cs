@@ -47,6 +47,9 @@ public sealed record UserSettings
     /// <summary>Gets whether Windows-style taskbar applications align left instead of centre.</summary>
     public bool WindowsLeftAligned { get; init; }
 
+    /// <summary>Gets the independent Windows taskbar search presentation.</summary>
+    public string WindowsSearch { get; init; } = "Box";
+
     /// <summary>Gets the bar screen edge.</summary>
     public string BarEdge { get; init; } = "top";
 

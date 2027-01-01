@@ -59,6 +59,7 @@ internal sealed class UserSettingsConverter : JsonConverter<UserSettings>
         writer.WriteBoolean("dockReserve", value.DockReserve);
         writer.WriteBoolean("dockAutoHide", value.DockAutoHide);
         writer.WriteBoolean("windowsLeftAligned", value.WindowsLeftAligned);
+        writer.WriteString("windowsSearch", value.WindowsSearch);
         writer.WriteString("barEdge", value.BarEdge);
         writer.WriteString("revealShortcut", value.RevealShortcut);
         writer.WriteBoolean("windowsIndex", value.WindowsIndex);
@@ -119,6 +120,11 @@ internal sealed class UserSettingsConverter : JsonConverter<UserSettings>
     /// <returns>Updated settings.</returns>
     private static UserSettings ApplyOther(UserSettings settings, JsonProperty property)
     {
+        if (property.NameEquals("windowsSearch"))
+        {
+            return settings with { WindowsSearch = property.Value.GetString()! };
+        }
+
         if (property.NameEquals("windowsLeftAligned"))
         {
             return settings with { WindowsLeftAligned = property.Value.GetBoolean() };

@@ -25,6 +25,11 @@ public static class SettingsValidator
 
         ValidateEdge(settings.DockEdge, "dockEdge");
         ValidateEdge(settings.BarEdge, "barEdge");
+        if (settings.WindowsSearch is not ("Box" or "Label" or "Icon" or "Hidden"))
+        {
+            throw new ArgumentException("windowsSearch must be Box, Label, Icon or Hidden.", nameof(settings));
+        }
+
         if (settings.RevealShortcut != "Ctrl+Shift+F11")
         {
             throw new ArgumentException("revealShortcut: Ctrl+Shift+F11 must remain reachable.", nameof(settings));
