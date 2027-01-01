@@ -263,6 +263,14 @@ internal static unsafe partial class NativeMethods
     [LibraryImport("user32.dll", EntryPoint = "InvalidateRect")]
     internal static partial int InvalidateRect(nint window, nint region, int erase);
 
+    /// <summary>Reports existing UI damage before an icon-only invalidation.</summary>
+    /// <param name="window">Target native control.</param>
+    /// <param name="bounds">Optional rectangle pointer.</param>
+    /// <param name="erase">Whether to erase the background.</param>
+    /// <returns>Nonzero for an outstanding ordinary paint.</returns>
+    [LibraryImport("user32.dll")]
+    internal static partial int GetUpdateRect(nint window, nint bounds, int erase);
+
     /// <summary>Calls user32!UpdateWindow on the owning desktop thread.</summary>
     /// <param name="window">The window.</param>
     /// <returns>The native result.</returns>

@@ -29,6 +29,9 @@ internal sealed partial class Desktop
     /// <summary>Coalesces a burst of worker completions into one redraw.</summary>
     private int _iconsPosted;
 
+    /// <summary>Only borrows cached images while servicing a synchronous icon redraw.</summary>
+    private bool _paintingCachedIcons;
+
     /// <summary>Only allow known system executables and rows representing file targets.</summary>
     /// <param name="row">The selected command.</param>
     /// <returns>The local icon source, if applicable.</returns>
@@ -66,28 +69,54 @@ internal sealed partial class Desktop
     private void RepaintIcons()
     {
         Volatile.Write(ref _iconsPosted, 0);
-        foreach (var window in _explorers.Values)
-        {
-            window.Repaint();
-        }
-
         if (_icons.ConsumeGroupChanges())
         {
             UpdateDock();
         }
 
+        var full = _icons.AtCapacity;
+        foreach (var window in _explorers.Values)
+        {
+            window.RepaintIcons(full);
+        }
+
         if (State.IsOpen)
         {
-            _ = InvalidateRect(Panel, 0, 0);
-            _ = InvalidateRect(ListWindow, 0, 0);
+            PaintIconTarget(Panel, full);
+            PaintIconTarget(ListWindow, full);
         }
 
         foreach (var strip in _strips)
         {
             for (var i = 0; i < strip.Slots && strip.Tasks[i] != default; i++)
             {
-                _ = InvalidateRect(strip.Buttons[i], 0, 0);
+                PaintIconTarget(strip.Buttons[i], full);
             }
+        }
+    }
+
+    /// <summary>Prevents a full cache from feeding new work back into its own completion handler.</summary>
+    /// <param name="target">Visible owner-drawn window.</param>
+    /// <param name="full">Whether a miss would evict another visible item.</param>
+    private void PaintIconTarget(nint target, bool full)
+    {
+        // Preserve normal demand loading when scroll, navigation or exposure already scheduled a paint.
+        if (!full || GetUpdateRect(target, 0, 0) != 0)
+        {
+            _ = InvalidateRect(target, 0, 0);
+            return;
+        }
+
+        var previous = _paintingCachedIcons;
+        _paintingCachedIcons = true;
+        try
+        {
+            _ = InvalidateRect(target, 0, 0);
+            _ = UpdateWindow(target);
+        }
+        finally
+        {
+            _paintingCachedIcons = previous;
         }
     }
 
@@ -113,6 +142,11 @@ internal sealed partial class Desktop
     private ApplicationIcon? TargetIcon(WindowItem? window, string? path, int pixels, (long Modified, long Size) version = default)
     {
         var source = window?.ExecutablePath ?? path;
-        return source is null ? null : _icons.Get(window, source, pixels, Environment.TickCount64, version);
+        if (source is null)
+        {
+            return null;
+        }
+
+        return _paintingCachedIcons ? _icons.Peek(window, source, pixels, version) : _icons.Get(window, source, pixels, Environment.TickCount64, version);
     }
 }

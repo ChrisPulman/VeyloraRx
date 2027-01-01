@@ -116,7 +116,9 @@ Content and Tiles rows and the details pane can show [cached Windows thumbnails]
 
 Additional supported cache lookups include PDF, DOCX, XLSX, PPTX, ODT, ODS and ODP documents, HEIF and JPEG XL images, and DNG, CR2, CR3, NEF, ARW, ORF, RW2 and RAF camera files. Actual artwork depends on the thumbnail already available in Windows. VeyloraRx does not open Office, parse the document or decode the original photograph to populate this cache.
 
-The shared cache holds up to 128 entries across windows. When a folder update reports a different file size or modification time, standalone Explorer and the compact launcher request the latest cached preview on the next draw. They reuse the folder listing's metadata, so painting requires no additional file reads.
+The shared cache holds up to 128 entries across windows. At capacity, a redraw triggered solely by the icon worker uses the images already present. A missing image shows the fallback symbol for that paint. This prevents one completion from starting another round of evictions and loads. A pending ordinary paint, such as a scroll or folder change, can still load missing icons.
+
+When a folder update reports a different file size or modification time, standalone Explorer and the compact launcher request the latest cached preview on the next draw. They reuse the folder listing's metadata, so painting requires no additional file reads.
 
 Use Refresh in the folder to retry supported file previews immediately, even if the file size and timestamp stayed the same. This also retries previous cache misses. Small icons, subfolders and other folders keep their entries. Indexed search results without folder metadata and unchanged files otherwise use the two-minute expiry, checked on the next lookup.
 

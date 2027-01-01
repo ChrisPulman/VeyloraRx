@@ -246,6 +246,14 @@ internal sealed partial class Desktop
             _ = InvalidateRect(_list, 0, 0);
         }
 
+        /// <summary>Updates the preview and list for a shared icon completion.</summary>
+        /// <param name="full">Whether a miss would evict another icon.</param>
+        internal void RepaintIcons(bool full)
+        {
+            _host.PaintIconTarget(Window, full);
+            _host.PaintIconTarget(_list, full);
+        }
+
         /// <summary>Dispatches browser messages without changing the launcher selection.</summary>
         /// <param name="message">Windows message.</param>
         /// <param name="word">First argument.</param>
