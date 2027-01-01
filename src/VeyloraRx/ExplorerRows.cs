@@ -52,4 +52,14 @@ internal sealed class ExplorerRows(int height, string caption, string glyph, boo
         _ when this == List => Tiles,
         _ => Details,
     };
+
+    /// <summary>Gets the previous presentation in the View cycle.</summary>
+    internal ExplorerRows Previous => this switch
+    {
+        _ when this == Details => Tiles,
+        _ when this == Compact => Details,
+        _ when this == Content => Compact,
+        _ when this == List => Content,
+        _ => List,
+    };
 }

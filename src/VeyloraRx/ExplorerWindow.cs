@@ -91,6 +91,9 @@ internal sealed partial class Desktop
         /// <summary>Per-window logical row height and accessible View caption.</summary>
         private ExplorerRows _rows = ExplorerRows.Details;
 
+        /// <summary>Retains precision wheel motion independently for each browser.</summary>
+        private int _viewWheelRemainder;
+
         /// <summary>Show folder shortcuts when the window is wide enough.</summary>
         private bool _navigation = true;
 

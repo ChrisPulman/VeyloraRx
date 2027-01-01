@@ -85,6 +85,8 @@ The popup checks the selection again after Windows returns the command. Changing
 
 Each standalone Explorer window keeps its own view across tabs. Right-click the list or press **Shift+F10** and open **View** to choose Details, Compact, Content, List or Tiles. Check marks show the current layout and the settings for **Item check boxes**, **Navigation pane**, **Details pane**, **File name extensions** and **Hidden items**. The toolbar **View** button still cycles through layouts. Changing layouts keeps the current folder, filter and selection.
 
+With focus in the file list, hold **Ctrl** and scroll up to advance through Details, Compact, Content, List and Tiles. Scroll down to go back. Precision wheels accumulate partial steps separately in each window. The list reuses the current folder snapshot.
+
 Use **View → Navigation pane** to hide the places list and give the file list more room. Turn it back on to show places when the window is wide enough. Other windows keep their own settings.
 
 In an open folder, choose **Filter** in the context menu to replace the search field with a [Windows attribute filter](#search-metadata-and-text). Choose **Clear search** to see the folder again. For hidden or system files, first turn on **View → Hidden items**.
@@ -104,11 +106,11 @@ List and Tiles use a single vertical list. The headings still sort folder entrie
 
 ### Cached image thumbnails
 
-Content and Tiles rows and the details pane can show [cached Windows thumbnails](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ishellitemimagefactory-getimage) for ordinary image files on fixed local drives. The shared icon worker checks the cache for requests between 48 and 256 physical pixels. Supported extensions include PNG, JPEG, GIF, BMP, TIFF, WebP, HEIC and AVIF. A cache miss falls back to the registered file type icon.
+Content and Tiles rows and the details pane can show [cached Windows thumbnails](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ishellitemimagefactory-getimage) for ordinary image and video files on fixed local drives. The shared icon worker checks the cache for requests between 48 and 256 physical pixels. Supported extensions include PNG, JPEG, GIF, BMP, TIFF, WebP, HEIC and AVIF. Video previews support MP4, M4V, MOV, AVI, WMV, MKV, WebM, MPEG and MPG. A cache miss falls back to the registered file type icon.
 
 The shared cache holds up to 128 entries across windows. When a folder update reports a different file size or modification time, standalone Explorer and the compact launcher request the latest cached preview on the next draw. They reuse the folder listing's metadata, so painting requires no additional file reads.
 
-Use Refresh in the folder to retry image previews immediately, even if the file size and timestamp stayed the same. This also retries previous cache misses. Small icons, subfolders and other folders keep their entries. Indexed search results without folder metadata and unchanged files otherwise use the two-minute expiry, checked on the next lookup.
+Use Refresh in the folder to retry image and video previews immediately, even if the file size and timestamp stayed the same. This also retries previous cache misses. Small icons, subfolders and other folders keep their entries. Indexed search results without folder metadata and unchanged files otherwise use the two-minute expiry, checked on the next lookup.
 
 Thumbnail requests do not ask Windows to generate a new image. Remote files, offline placeholders and paths through reparse points do not use this thumbnail lookup. Icon grids and larger preview panes remain available in Windows Explorer.
 

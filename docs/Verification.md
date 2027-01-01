@@ -1,5 +1,11 @@
 # Windows x64 preview verification
 
+## Explorer wheel input and media previews
+
+Release run `aab4c161fa8a49299513db936df20740` with ReactiveDB 0.1.0-alpha.2 passed all 1,737 TUnit tests in 16 suites without skips. Combined line and branch coverage reached 100% across 306 production files without exclusions. The shell and client win-x64 Native AOT distributions contained zero DLLs.
+
+Two isolated Explorer windows exercised Ctrl+wheel wrapping, partial deltas, selection retention and modifier handling. Tests exercised video extension and file attribute checks, allocation-free version lookup over 1,024 warmed reads, queued preview invalidation during a blocked load and notification delivery to a closed window. The video fixture checks metadata only. Actual thumbnail availability depends on the Windows cache.
+
 ## Recovery storage and file shortcuts
 
 Release run `7962017d69e047efb6b5f20d69d6c118` resolved ReactiveDB 0.1.0-alpha.2. All 1,732 TUnit tests passed in 16 suites without skips. The verifier reported 100% line and branch coverage across 306 production files without exclusions.

@@ -71,6 +71,50 @@ public sealed class ThumbnailRetryTests
         await Assert.That(icons.Get(null, Image, Large, 0)).IsNotNull();
     }
 
+    /// <summary>Promotes a redrawn item and advances past a refreshed video while another lookup is busy.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task DrainsVisibleRequestsAfterRefresh()
+    {
+        const string Video = @"C:\Clips\scene.mp4";
+        const string Older = @"C:\Other\first.png";
+        const string Newer = @"C:\Other\second.jpg";
+        const string Busy = "busy.exe";
+        using var resume = new ManualResetEventSlim();
+        using var ready = new SemaphoreSlim(0);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var order = new List<string>();
+        using var icons = new ApplicationIcons(
+            (_, path, _) =>
+            {
+                order.Add(path);
+                if (path == Busy)
+                {
+                    started.SetResult();
+                    _ = resume.Wait(Deadline);
+                }
+
+                return new ApplicationIcon(1, static _ => true);
+            },
+            () => _ = ready.Release());
+        _ = icons.Get(null, Busy, Large, 0);
+        await started.Task.WaitAsync(Deadline);
+        _ = icons.Get(null, Older, Large, 0);
+        _ = icons.Get(null, Newer, Large, 0);
+        _ = icons.Get(null, Busy, Large, 0);
+        _ = icons.Get(null, Older, Large, 0);
+        _ = icons.Get(null, Video, Large, 0);
+        icons.RefreshImages(@"C:\Clips");
+        resume.Set();
+        foreach (var expected in new[] { Busy, Older, Newer })
+        {
+            await Assert.That(await ready.WaitAsync(Deadline)).IsTrue();
+            await Assert.That(icons.Get(null, expected, Large, 0)).IsNotNull();
+        }
+
+        await Assert.That(string.Join('|', order)).IsEqualTo($"{Busy}|{Older}|{Newer}");
+    }
+
     /// <summary>Discards a thumbnail already loading when its folder is refreshed.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]

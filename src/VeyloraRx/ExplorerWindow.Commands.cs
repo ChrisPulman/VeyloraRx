@@ -19,44 +19,8 @@ internal sealed partial class Desktop
         /// <summary>Routes keys for this window independently of launcher shortcuts.</summary>
         /// <param name="message">Original window message.</param>
         /// <returns>Whether the browser handled it.</returns>
-        internal bool Key(in NativeMessage message)
-        {
-            if (ListInput(message))
-            {
-                return true;
-            }
-
-            const int AltDown = 0x104;
-            if (message.Message == AltDown)
-            {
-                if (message.Word == EnterKey && message.Window == _list)
-                {
-                    const int PreviousState = 1 << 30;
-                    if ((message.Data & PreviousState) == 0)
-                    {
-                        Activate(FilePart.Properties);
-                    }
-
-                    return true;
-                }
-
-                return HistoryKey((int)message.Word);
-            }
-
-            if (message.Message != KeyDown)
-            {
-                return false;
-            }
-
-            var key = (int)message.Word;
-            CancelDrag();
-            if (key == EnterKey && message.Window == _list)
-            {
-                return OpenListKey(message.Data);
-            }
-
-            return _host.KeyState(ControlKey) < 0 ? Control(key, message) : RegularKey(key, message.Window);
-        }
+        internal bool Key(in NativeMessage message) =>
+            message.Message == MouseWheel ? ViewWheel(message) : RouteInput(message);
 
         /// <summary>Invokes a navigation or view button.</summary>
         /// <param name="part">Selected command.</param>
@@ -142,6 +106,48 @@ internal sealed partial class Desktop
             char* buffer = stackalloc char[InputLength + 1];
             var count = GetWindowText(handle, buffer, InputLength + 1);
             return new(buffer, 0, count);
+        }
+
+        /// <summary>Handles keyboard and list input after routing wheel gestures.</summary>
+        /// <param name="message">Original window message.</param>
+        /// <returns>Whether the browser handled it.</returns>
+        private bool RouteInput(in NativeMessage message)
+        {
+            if (ListInput(message))
+            {
+                return true;
+            }
+
+            const int AltDown = 0x104;
+            if (message.Message == AltDown)
+            {
+                if (message.Word == EnterKey && message.Window == _list)
+                {
+                    const int PreviousState = 1 << 30;
+                    if ((message.Data & PreviousState) == 0)
+                    {
+                        Activate(FilePart.Properties);
+                    }
+
+                    return true;
+                }
+
+                return HistoryKey((int)message.Word);
+            }
+
+            if (message.Message != KeyDown)
+            {
+                return false;
+            }
+
+            var key = (int)message.Word;
+            CancelDrag();
+            if (key == EnterKey && message.Window == _list)
+            {
+                return OpenListKey(message.Data);
+            }
+
+            return _host.KeyState(ControlKey) < 0 ? Control(key, message) : RegularKey(key, message.Window);
         }
 
         /// <summary>Processes history navigation.</summary>
@@ -608,6 +614,38 @@ internal sealed partial class Desktop
                     '7' => ExplorerRows.Tiles,
                     _ => ExplorerRows.Content,
                 });
+            }
+
+            return true;
+        }
+
+        /// <summary>Cycles views for Control wheel input over this file list.</summary>
+        /// <param name="message">Native wheel delta and modifier state.</param>
+        /// <returns>Whether the gesture belongs to view selection.</returns>
+        private bool ViewWheel(in NativeMessage message)
+        {
+            const int Control = 0x8;
+            const int ShiftMask = 0x4;
+            const int WheelDelta = 120;
+            if (message.Window != _list || (message.Word & (Control | ShiftMask)) != Control || _host.ProtectedChord(0, false))
+            {
+                _viewWheelRemainder = 0;
+                return false;
+            }
+
+            _viewWheelRemainder += (short)(message.Word >> 16);
+            var steps = _viewWheelRemainder / WheelDelta;
+            _viewWheelRemainder %= WheelDelta;
+            if (steps != 0)
+            {
+                CancelDrag();
+                var rows = _rows;
+                for (var remaining = Math.Abs(steps); remaining > 0; remaining--)
+                {
+                    rows = steps > 0 ? rows.Next : rows.Previous;
+                }
+
+                SetView(rows);
             }
 
             return true;
