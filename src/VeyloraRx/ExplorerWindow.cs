@@ -22,15 +22,6 @@ internal sealed partial class Desktop
         /// <summary>Hidden file switch.</summary>
         private const int Exposure = 205;
 
-        /// <summary>Normal row height.</summary>
-        private const int DetailHeight = 38;
-
-        /// <summary>Compact row height.</summary>
-        private const int CompactHeight = 30;
-
-        /// <summary>Two lines and a large application icon at 96 DPI.</summary>
-        private const int ContentHeight = 62;
-
         /// <summary>Shared services.</summary>
         private readonly Desktop _host;
 
@@ -98,7 +89,7 @@ internal sealed partial class Desktop
         private bool _hidden;
 
         /// <summary>Per-window logical row height and accessible View caption.</summary>
-        private (int Height, string Caption) _rows = (DetailHeight, "View (Details)");
+        private ExplorerRows _rows = ExplorerRows.Details;
 
         /// <summary>Show selected metadata.</summary>
         private bool _details = true;
@@ -137,8 +128,11 @@ internal sealed partial class Desktop
         /// <summary>Gets the selected directory.</summary>
         internal string Directory => _tabs.Path;
 
-        /// <summary>Gets the current non-stale selection.</summary>
-        private Tile Selected => _pending || (uint)_selected >= (uint)_view.Count ? default : _view.Row(_selected, true);
+        /// <summary>Gets a value indicating whether sync badges occupy their own column.</summary>
+        private bool ShowStatusColumn => !_rows.Wide && _view.Badges is not null;
+
+        /// <summary>Gets the currently selected entry.</summary>
+        private Tile Selected => _pending || (uint)_selected >= (uint)_view.Count ? default : _view.Row(_selected, _rows != ExplorerRows.Tiles);
 
         /// <inheritdoc/>
         public void Dispose()
@@ -270,7 +264,7 @@ internal sealed partial class Desktop
             view.BindStatus(view.Places, _host.IconsReady);
             _view = view;
             UpdateDropTarget();
-            if (previous.FirstDrive.HasValue != view.FirstDrive.HasValue || _places != view.Places || _layout.HasStatus != (view.Badges is not null))
+            if (previous.FirstDrive.HasValue != view.FirstDrive.HasValue || _places != view.Places || _layout.HasStatus != ShowStatusColumn)
             {
                 _places = view.Places;
                 Arrange();
@@ -341,14 +335,13 @@ internal sealed partial class Desktop
             TransferChanged();
             _ = SendMessage(_edit, SetFont, (nuint)_colors.Font, 1);
             _ = SendMessage(_address, SetFont, (nuint)_colors.Font, 1);
-            _ = SendMessage(_list, ItemHeight, 0, _colors.Scale(_rows.Height));
-            Arrange();
+            SetView(_rows);
         }
 
         /// <summary>Reuses child controls and updates the address and tab strip.</summary>
         private void Arrange()
         {
-            _layout.Update(_tabs, _order, _reverse, _places, _view.Badges is not null, _view.FirstDrive.HasValue);
+            _layout.Update(_tabs, _order, _reverse, _places, ShowStatusColumn, _view.FirstDrive.HasValue);
             for (var part = FilePart.Back; part < FilePart.End; part++)
             {
                 var cell = _layout[part];

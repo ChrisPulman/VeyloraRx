@@ -21,9 +21,10 @@ internal sealed partial class Desktop
                 if (item.Index < _view.Count)
                 {
                     var index = (int)item.Index;
-                    var row = _view.Row(index, true);
-                    var content = _rows.Height == ContentHeight;
-                    _colors.ExplorerRow(item, _layout, row, _view.Columns(index), Icon(row, content ? PreviewPixels : SmallPixels), content, _checks);
+                    var row = _view.Row(index, _rows != ExplorerRows.Tiles);
+                    var columns = _rows.Wide ? default : _view.Columns(index);
+                    var icon = Icon(row, _rows.Large ? PreviewPixels : SmallPixels);
+                    _colors.ExplorerRow(item, _layout, row, columns, icon, _rows, _checks);
                 }
 
                 return;
@@ -45,6 +46,11 @@ internal sealed partial class Desktop
             if (item.Id == (uint)FilePart.Checks)
             {
                 cell = cell with { Active = _checks };
+            }
+
+            if (item.Id == (uint)FilePart.View)
+            {
+                cell = cell with { Icon = _rows.Glyph };
             }
 
             _colors.ExplorerControl(item, cell);

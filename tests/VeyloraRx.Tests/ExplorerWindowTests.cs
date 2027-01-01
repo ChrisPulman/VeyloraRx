@@ -52,7 +52,7 @@ public sealed partial class DesktopTests
     public async Task ContentRows()
     {
         var trace = await SessionTrace(TraceContentRows);
-        await Assert.That(trace).IsEqualTo("38|30|62|View (Content)|38|93|57|1|1");
+        await Assert.That(trace).IsEqualTo("38|30|62|View (Content)|38|93|34|View (List)|51|74|View (Tiles)|111|57|1|1");
     }
 
     /// <summary>Exercises modeless windows, DPI changes, history and input routing.</summary>
@@ -268,6 +268,24 @@ public sealed partial class DesktopTests
         var length = GetWindowText(GetDlgItem(window.Window, (int)FilePart.View), buffer, Capacity);
         trace.Add(new(buffer, 0, length));
         trace.Add(SendMessage(GetDlgItem(second.Window, Desktop.FolderList), GetHeight, 0, 0).ToString());
+        _ = InvalidateRect(list, 0, 0);
+        _ = UpdateWindow(list);
+        _ = window.Handle(0x2E0, ScaledDpi, (nint)(&bounds));
+        trace.Add(SendMessage(list, GetHeight, 0, 0).ToString());
+        _ = window.Handle(0x2E0, DefaultDpi, (nint)(&bounds));
+        window.Activate(FilePart.View);
+        trace.Add(SendMessage(list, GetHeight, 0, 0).ToString());
+        length = GetWindowText(GetDlgItem(window.Window, (int)FilePart.View), buffer, Capacity);
+        trace.Add(new(buffer, 0, length));
+        _ = InvalidateRect(list, 0, 0);
+        _ = UpdateWindow(list);
+        _ = window.Handle(0x2E0, ScaledDpi, (nint)(&bounds));
+        trace.Add(SendMessage(list, GetHeight, 0, 0).ToString());
+        _ = window.Handle(0x2E0, DefaultDpi, (nint)(&bounds));
+        window.Activate(FilePart.View);
+        trace.Add(SendMessage(list, GetHeight, 0, 0).ToString());
+        length = GetWindowText(GetDlgItem(window.Window, (int)FilePart.View), buffer, Capacity);
+        trace.Add(new(buffer, 0, length));
         _ = InvalidateRect(list, 0, 0);
         _ = UpdateWindow(list);
         _ = window.Handle(0x2E0, ScaledDpi, (nint)(&bounds));
@@ -552,6 +570,14 @@ public sealed partial class DesktopTests
         var trace = new List<string> { background.ToString() };
         using var window = fixture.Host.OpenExplorer(string.Empty);
         WaitBrowser(fixture, window, PlacesAndDrive);
+        fixture.ControlDown = true;
+        fixture.ShiftDown = true;
+        var list = GetDlgItem(window.Window, Desktop.FolderList);
+        _ = window.Key(new() { Window = list, Message = 0x100, Word = '7' });
+        _ = InvalidateRect(list, 0, 0);
+        _ = UpdateWindow(list);
+        fixture.ControlDown = false;
+        fixture.ShiftDown = false;
         window.Activate(FilePart.Cloud4);
         trace.Add((window.Directory.Length == 0).ToString());
         window.Activate(FilePart.Cloud1);
