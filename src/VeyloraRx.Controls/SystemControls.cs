@@ -28,7 +28,7 @@ public static class SystemControls
     }
 
     /// <summary>Gets all available controls.</summary>
-    public static IReadOnlyList<SystemControl> Items { get; } = Array.AsReadOnly<SystemControl>(
+    public static IReadOnlyList<SystemControl> Items { get; } = Array.AsReadOnly(
     [
         new("start", "Windows Start", "key:start"),
         new("run", "Run", "key:run"),
@@ -264,16 +264,7 @@ public static class SystemControls
         new("sound-output", "Sound output and volume mixer", "key:sound-output"),
         new("clock-flyout", "Show Windows date and time", "key:clock-flyout"),
         new("quick-assist", "Open Quick Assist", "key:quick-assist"),
-        new("jump-list-1", "Jump list for pinned taskbar app 1", "key:jump-list-1"),
-        new("jump-list-2", "Jump list for pinned taskbar app 2", "key:jump-list-2"),
-        new("jump-list-3", "Jump list for pinned taskbar app 3", "key:jump-list-3"),
-        new("jump-list-4", "Jump list for pinned taskbar app 4", "key:jump-list-4"),
-        new("jump-list-5", "Jump list for pinned taskbar app 5", "key:jump-list-5"),
-        new("jump-list-6", "Jump list for pinned taskbar app 6", "key:jump-list-6"),
-        new("jump-list-7", "Jump list for pinned taskbar app 7", "key:jump-list-7"),
-        new("jump-list-8", "Jump list for pinned taskbar app 8", "key:jump-list-8"),
-        new("jump-list-9", "Jump list for pinned taskbar app 9", "key:jump-list-9"),
-        new("jump-list-10", "Jump list for pinned taskbar app 10", "key:jump-list-10"),
+        .. WindowsControlLauncher.TaskbarControls,
         new("power-menu", "Power user menu", PowerMenu),
         new("screenshot", "Capture with Snipping Tool", "ms-screenclip:"),
         new("volume-up", "Volume up", "key:volume-up"),

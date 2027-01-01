@@ -27,7 +27,38 @@ public sealed class TaskbarControlsTests
     [Arguments("jump-list-8", "Win + Alt + 8", "5B1238")]
     [Arguments("jump-list-9", "Win + Alt + 9", "5B1239")]
     [Arguments("jump-list-10", "Win + Alt + 0", "5B1230")]
-    public async Task RoutesWindowsKeys(string id, string label, string keys)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public Task RoutesWindowsKeys(string id, string label, string keys) => VerifyRoute(id, label, keys);
+
+    /// <summary>Exercises every Windows position, including the zero key for position ten.</summary>
+    /// <param name="action">Action prefix.</param>
+    /// <param name="chord">Displayed modifiers.</param>
+    /// <param name="prefix">Expected modifier bytes in press order.</param>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    [Arguments("taskbar-open", "Win", "5B")]
+    [Arguments("taskbar-new", "Win + Shift", "5B10")]
+    [Arguments("taskbar-last", "Win + Ctrl", "5B11")]
+    [Arguments("taskbar-admin", "Win + Ctrl + Shift", "5B1110")]
+    public async Task PinnedApplicationRoutes(string action, string chord, string prefix)
+    {
+        const string Digits = "1234567890";
+        for (var index = 0; index < Digits.Length; index++)
+        {
+            var id = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{action}-{index + 1}");
+            await VerifyRoute(id, $"{chord} + {Digits[index]}", $"{prefix}3{Digits[index]}");
+        }
+
+        await Assert.That(SystemControls.Shortcut($"{action}-0")).IsNull();
+        await Assert.That(SystemControls.Shortcut($"{action}-11")).IsNull();
+    }
+
+    /// <summary>Checks an approved binding without sending physical input.</summary>
+    /// <param name="id">Action identifier.</param>
+    /// <param name="label">Expected label.</param>
+    /// <param name="keys">Expected virtual keys.</param>
+    /// <returns>Asynchronous assertions.</returns>
+    private static async Task VerifyRoute(string id, string label, string keys)
     {
         const int EventsPerKey = 2;
         const uint KeyUp = 2;

@@ -18,6 +18,23 @@ public sealed partial class DesktopTests
         await Assert.That(trace).IsEqualTo("True|True|True|True");
     }
 
+    /// <summary>Checks that preview is passive and activation hands off to the Windows taskbar.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task PreviewPinnedAction()
+    {
+        var trace = await SessionTrace(static () =>
+        {
+            using var fixture = new RoutingFixture();
+            _ = fixture.Host.ProcessRequest(new(1, "preview", WorkerAccess, ["Win+Ctrl+Shift+0"]));
+            var row = fixture.Model.Rows[0];
+            var passive = fixture.Controls.Count == 0;
+            fixture.Invoke(row);
+            return [passive.ToString(), row.Verb, row.Target, WindowsShortcuts.Badge(row), fixture.Controls[0], (IsWindowVisible(fixture.Host.ResumeWindow) != 0).ToString()];
+        });
+        await Assert.That(trace).IsEqualTo("True|native|taskbar-admin-10|Win + Ctrl + Shift + 0|taskbar-admin-10|True");
+    }
+
     /// <summary>Checks unassigned chords, repeats and native editing without executing a transfer.</summary>
     /// <returns>Assertion completion.</returns>
     [Test]
