@@ -10,11 +10,11 @@ namespace VeyloraRx.Windows;
 /// <summary>Reads existing Windows image previews on the bounded icon worker.</summary>
 internal static unsafe partial class CachedThumbnail
 {
+    /// <summary>Minimum physical size for preview artwork.</summary>
+    internal const int Minimum = 48;
+
     /// <summary>Maximum side of a preview accepted by the icon cache.</summary>
     private const int Maximum = 256;
-
-    /// <summary>Minimum physical size for preview artwork.</summary>
-    private const int Minimum = 48;
 
     /// <summary>IShellItemImageFactory interface identifier.</summary>
     private static readonly Guid FactoryId = new("bcc18b79-ba16-442f-80c4-8a59c30c463b");

@@ -23,7 +23,7 @@ internal sealed partial class Desktop
                     var index = (int)item.Index;
                     var row = _view.Row(index, _rows != ExplorerRows.Tiles);
                     var columns = _rows.Wide ? default : _view.Columns(index);
-                    var icon = Icon(row, _rows.Large ? PreviewPixels : SmallPixels);
+                    var icon = Icon(row, index, _rows.Large ? PreviewPixels : SmallPixels);
                     _colors.ExplorerRow(item, _layout, row, columns, icon, _rows, (_checks, _showExtensions));
                 }
 
@@ -72,7 +72,7 @@ internal sealed partial class Desktop
                 _colors.ExplorerFrame(dc, client, _layout, label, _view.Count, _host.TransferLabel);
                 if (_layout.HasDetails)
                 {
-                    _colors.ExplorerDetail(dc, _layout.Detail, selected, columns, Icon(selected, PreviewPixels));
+                    _colors.ExplorerDetail(dc, _layout.Detail, selected, columns, Icon(selected, _selected, PreviewPixels));
                 }
             }
             finally
@@ -83,9 +83,14 @@ internal sealed partial class Desktop
 
         /// <summary>Shares the asynchronous host icon cache across all windows.</summary>
         /// <param name="row">Current item.</param>
+        /// <param name="index">Visible projection index.</param>
         /// <param name="size">Logical icon size.</param>
         /// <returns>Already cached icon, if present.</returns>
         [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        private Windows.ApplicationIcon? Icon(in Tile row, int size) => _host.TargetIcon(null, IconPath(row), _colors.Scale(size));
+        private Windows.ApplicationIcon? Icon(in Tile row, int index, int size)
+        {
+            var pixels = _colors.Scale(size);
+            return _host.TargetIcon(null, IconPath(row), pixels, _view.ImageVersion(index, pixels));
+        }
     }
 }

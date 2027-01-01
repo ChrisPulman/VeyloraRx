@@ -166,6 +166,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F17. Select files only, folders only or the same type from both folder context menus. Limit each operation to the filtered view and use native ranges for contiguous groups.
 - [x] F17. Add a two-line [Content view](Files.md) to standalone windows. Keep sortable columns and status icons, scale application icons and show the path below the name.
 - [x] F17. Show eligible [Windows cached image thumbnails](Files.md#cached-image-thumbnails) in larger standalone rows and the details pane, using the shared bounded background icon cache and a registered type icon fallback.
+- [x] F17. Refresh [image previews](Files.md#cached-image-thumbnails) when folder metadata changes. Retry thumbnails in the current folder on explicit refresh and release late results safely.
 - [x] F17. Add [copy recovery](Files.md#copy-recovery) for files and folders. Preserve competing destinations, retry unfinished items and verify interruption with a Native AOT process probe.
 - [x] F17. [Drag physical file and folder icons](Files.md#drag-files-between-apps) from standalone Explorer windows to Windows copy targets. Check private desktop gestures, OLE file-list round trips and source closure during a drag.
 - [x] F17, F22. Add [List and Tiles](Files.md#view-shortcuts) to the standalone Explorer and Ctrl+Shift+5 through 8 for direct view changes. Keep checkboxes, sync badges, application icons and independent window state. Verify row heights at 96 and 144 DPI.

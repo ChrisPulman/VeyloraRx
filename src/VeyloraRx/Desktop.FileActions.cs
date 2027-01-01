@@ -169,6 +169,7 @@ internal sealed partial class Desktop
         {
             case "refresh":
             {
+                _icons.RefreshImages(_directory);
                 RefreshLocations();
                 break;
             }

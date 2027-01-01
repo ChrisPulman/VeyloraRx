@@ -1,5 +1,11 @@
 # Windows x64 preview verification
 
+## Thumbnail refresh
+
+Release run `7b9784d9af874bfba612675475c21424` used ReactiveDB 0.1.0-alpha.2. All 1,677 TUnit tests across 16 suites passed with zero skips. The verifier measured 100% line and branch coverage across 305 production files without exclusions. Both Windows x64 Native AOT publishes contained zero DLLs.
+
+The new tests exercise filtered and reordered folder rows, independent timestamp and length changes, refresh of one folder and disposal of late worker results. The warmed metadata projection and icon cache hit loops each measured zero managed bytes on the calling thread over 1,024 iterations. These measurements exclude background work and cold Windows thumbnail lookups.
+
 ## Cached image thumbnails
 
 Release run `5ed579f4ac3a4c1388205ff978e0ced3` resolved ReactiveDB 0.1.0-alpha.2. All 1,672 TUnit tests across 16 suites passed with zero skips. The repository verifier measured 100% line and branch coverage across 305 production files without exclusions. The Windows x64 Native AOT desktop and client publishes contained zero DLLs.

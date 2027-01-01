@@ -159,6 +159,23 @@ internal sealed class FolderView
         return row with { Sync = Badges.Get(index, row.Target, attributes), Remote = (attributes & SyncState.Remote) != 0 };
     }
 
+    /// <summary>Versions a visible image without probing storage or formatting row text.</summary>
+    /// <param name="index">Visible row in the filtered projection.</param>
+    /// <param name="pixels">Physical icon dimension.</param>
+    /// <returns>The observed write time and length, or the shared unversioned key.</returns>
+    internal (long Modified, long Size) ImageVersion(int index, int pixels)
+    {
+        if (pixels < Windows.CachedThumbnail.Minimum || _snapshot is null || (uint)index >= (uint)Count)
+        {
+            return default;
+        }
+
+        var item = _snapshot[_matches[index]];
+        return Windows.CachedThumbnail.Eligible(Path.GetExtension(item.Name.AsSpan()), item.Attributes, pixels)
+            ? (item.ModifiedTicks, item.Size)
+            : default;
+    }
+
     /// <summary>Finds a navigation target only in an actual directory listing.</summary>
     /// <param name="focus">Exact name and kind to locate.</param>
     /// <returns>Matching visible row or minus one.</returns>

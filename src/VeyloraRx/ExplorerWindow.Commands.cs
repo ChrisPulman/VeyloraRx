@@ -574,6 +574,7 @@ internal sealed partial class Desktop
 
                 case FilePart.Refresh:
                 {
+                    _host._icons.RefreshImages(_view.Directory);
                     _host.RefreshLocations();
                     Request(true, preserve: true);
                     break;

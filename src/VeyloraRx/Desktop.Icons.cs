@@ -2,6 +2,7 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using VeyloraRx.Core;
 using VeyloraRx.Windows;
 using static VeyloraRx.NativeMethods;
 
@@ -87,19 +88,25 @@ internal sealed partial class Desktop
     /// <summary>Restricts file lookups to actionable rows with a well-defined target.</summary>
     /// <param name="row">The visible result.</param>
     /// <param name="logicalSize">The preferred logical size.</param>
+    /// <param name="index">Visible row in the compact list.</param>
     /// <returns>A borrowed icon for one draw operation.</returns>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    private ApplicationIcon? RowIcon(in Tile row, int logicalSize) =>
-        TargetIcon(row.Window, IconPath(row), Px(logicalSize));
+    private ApplicationIcon? RowIcon(in Tile row, int logicalSize, int index)
+    {
+        var pixels = Px(logicalSize);
+        var version = State.Page == ShellPage.Files ? _files.ImageVersion(index, pixels) : default;
+        return TargetIcon(row.Window, IconPath(row), pixels, version);
+    }
 
     /// <summary>Uses the owning process identity for running windows and paths for saved items.</summary>
     /// <param name="window">The running window, when available.</param>
     /// <param name="path">The file or shortcut for a dormant item.</param>
     /// <param name="pixels">The physical size.</param>
+    /// <param name="version">Thumbnail stamp from the visible folder entry.</param>
     /// <returns>An owned cache entry's handle or null when a fallback should be drawn.</returns>
-    private ApplicationIcon? TargetIcon(WindowItem? window, string? path, int pixels)
+    private ApplicationIcon? TargetIcon(WindowItem? window, string? path, int pixels, (long Modified, long Size) version = default)
     {
         var source = window?.ExecutablePath ?? path;
-        return source is null ? null : _icons.Get(window, source, pixels, Environment.TickCount64);
+        return source is null ? null : _icons.Get(window, source, pixels, Environment.TickCount64, version);
     }
 }

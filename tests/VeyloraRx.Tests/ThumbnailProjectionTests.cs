@@ -1,0 +1,55 @@
+// Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
+// Chris Pulman and contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+
+using VeyloraRx.Shelf;
+
+namespace VeyloraRx.Tests;
+
+/// <summary>Checks thumbnail refresh against the actual filtered folder projection.</summary>
+public sealed partial class DesktopTests
+{
+    /// <summary>Uses the displayed file metadata across a filter, a reorder and a same-path edit.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task ThumbnailFollowsVisibleFile()
+    {
+        const int Preview = 48;
+        const int Small = 24;
+        const int Iterations = 1024;
+        const string ImageName = "B.png";
+        using var root = new SessionRoot();
+        var path = Path.Combine(root.Path, ImageName);
+        await File.WriteAllTextAsync(Path.Combine(root.Path, "A.txt"), "document", CancellationToken.None);
+        await File.WriteAllTextAsync(path, "first", CancellationToken.None);
+        var token = CancellationToken.None;
+        var snapshot = FolderSnapshot.Read(root.Path, FolderOrder.Name, token);
+        var normal = new FolderView(snapshot, string.Empty, token);
+        var filtered = new FolderView(snapshot, ImageName, token);
+        var reverse = new FolderView(snapshot.Reorder(FolderOrder.Name, true, token), string.Empty, token);
+        var expected = (File.GetLastWriteTimeUtc(path).Ticks, new FileInfo(path).Length);
+        await Assert.That(normal.ImageVersion(1, Preview)).IsEqualTo(expected);
+        await Assert.That(filtered.ImageVersion(0, Preview)).IsEqualTo(expected);
+        await Assert.That(reverse.ImageVersion(0, Preview)).IsEqualTo(expected);
+        await Assert.That(normal.ImageVersion(0, Preview)).IsEqualTo((0L, 0L));
+        await Assert.That(normal.ImageVersion(1, Small)).IsEqualTo((0L, 0L));
+        await Assert.That(normal.ImageVersion(-1, Preview)).IsEqualTo((0L, 0L));
+        await Assert.That(new FolderView("Search").ImageVersion(0, Preview)).IsEqualTo((0L, 0L));
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var same = true;
+        for (var i = 0; i < Iterations; i++)
+        {
+            same &= filtered.ImageVersion(0, Preview) == expected;
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        await Assert.That(allocated).IsEqualTo(0L);
+        await Assert.That(same).IsTrue();
+        await File.AppendAllTextAsync(path, " update", CancellationToken.None);
+        File.SetLastWriteTimeUtc(path, new(expected.Ticks, DateTimeKind.Utc));
+        var updated = new FolderView(FolderSnapshot.Read(root.Path, FolderOrder.Name, token), ImageName, token);
+        await Assert.That(updated.ImageVersion(0, Preview).Size).IsGreaterThan(expected.Length);
+        await Assert.That(filtered.ImageVersion(0, Preview)).IsEqualTo(expected);
+    }
+}
