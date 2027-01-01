@@ -31,6 +31,9 @@ internal sealed partial class Desktop
     /// <summary>Open the single selected file or folder.</summary>
     internal const int OpenItem = 6;
 
+    /// <summary>Open the parent in an independent Explorer window.</summary>
+    internal const int OpenLocation = 7;
+
     /// <summary>Prevents a second context request from changing selection during native tracking.</summary>
     private bool _trackingFileMenu;
 
@@ -209,6 +212,11 @@ internal sealed partial class Desktop
         if (CanShowProperties(single))
         {
             _ = AppendMenu(menu, 0, OpenItem, "&Open\tEnter");
+            if (!Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(single.Target.AsSpan())).IsEmpty)
+            {
+                _ = AppendMenu(menu, 0, OpenLocation, "Open file &location");
+            }
+
             if (single.Verb == FileItem)
             {
                 _ = AppendMenu(menu, 0, (nuint)FilePart.OpenWith, "Open &with…");
@@ -235,6 +243,16 @@ internal sealed partial class Desktop
         _ = AppendMenu(menu, Separator, 0, string.Empty);
         _ = AppendMenu(menu, 0, (nuint)FilePart.Windows, "Show in Windows &Explorer");
         _ = AppendMenu(menu, disabled, (nuint)FilePart.Properties, "P&roperties\tAlt+Enter");
+    }
+
+    /// <summary>Opens a validated item's parent without launching the item or reading it on the UI thread.</summary>
+    /// <param name="row">The single selection revalidated after menu tracking.</param>
+    /// <param name="hidden">Hidden item visibility of the originating view.</param>
+    /// <returns>Empty on success, otherwise a window creation error.</returns>
+    private string ShowLocation(in Tile row, bool hidden)
+    {
+        var path = Path.TrimEndingDirectorySeparator(row.Target);
+        return OpenFolderWindow([Path.GetDirectoryName(path)!], new(Path.GetFileName(path), row.Verb == BrowseItem, hidden));
     }
 
     /// <summary>Applies commands only after the caller validates the projection following the modal loop.</summary>
@@ -293,6 +311,10 @@ internal sealed partial class Desktop
             if (command == OpenItem)
             {
                 ActivateFileRow(CurrentRow);
+            }
+            else if (command == OpenLocation)
+            {
+                CompleteHandoff(ShowLocation(CurrentRow, _hidden));
             }
             else if (command > OpenItem && command != (int)FilePart.Invert)
             {
@@ -368,6 +390,11 @@ internal sealed partial class Desktop
             if (command == OpenItem)
             {
                 OpenSelected();
+            }
+            else if (command == OpenLocation)
+            {
+                _status = _host.ShowLocation(Selected, _hidden);
+                Repaint();
             }
             else if (command > OpenItem && command != (int)FilePart.Invert)
             {

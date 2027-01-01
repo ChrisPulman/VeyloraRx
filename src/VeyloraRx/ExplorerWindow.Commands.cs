@@ -105,7 +105,10 @@ internal sealed partial class Desktop
 
                 case FilePart.Up:
                 {
-                    Visit(Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Directory)) ?? string.Empty);
+                    var child = Path.TrimEndingDirectorySeparator(Directory);
+                    var parent = Path.GetDirectoryName(child);
+                    _tabs.Visit(parent ?? string.Empty);
+                    Navigate(parent is null ? null : new(Path.GetFileName(child), true, _hidden));
                     break;
                 }
 
@@ -757,7 +760,8 @@ internal sealed partial class Desktop
         }
 
         /// <summary>Clears stale rows and starts a directory watch.</summary>
-        private void Navigate()
+        /// <param name="focus">Child to select in the destination folder.</param>
+        private void Navigate(FolderFocus? focus = null)
         {
             if (Directory.Length == 0)
             {
@@ -774,7 +778,7 @@ internal sealed partial class Desktop
             _ = SetWindowText(_edit, string.Empty);
             _ = SendMessage(_list, ResetList, 0, 0);
             Arrange();
-            Request(true);
+            Request(true, focus: focus);
             _ = SetFocus(_list);
         }
 

@@ -13,7 +13,7 @@ Each window has its own tabs, address history, search, selection, sort order, ro
 | In a window | How to do it |
 | --- | --- |
 | Browse | Choose **Home** for the user profile, a place on the left, or **This PC** for connected drives. Press **Ctrl+L** or **Alt+D** to enter an absolute folder path. |
-| Navigate | Use **Alt+Left**, **Alt+Right**, **Alt+Up** and **F5** for back, forward, parent and refresh. **Ctrl+R** also refreshes the current location. Each tab keeps up to 32 locations. |
+| Navigate | Use **Alt+Left**, **Alt+Right**, **Alt+Up** and **F5** for back, forward, parent and refresh. When moving to a parent folder, VeyloraRx selects the folder you just left if it is still available. **Ctrl+R** also refreshes the current location. Each tab keeps up to 32 locations. |
 | Use tabs and windows | **Ctrl+T** opens a tab, up to eight per window. **Ctrl+W** closes the current tab or the last tab’s window. **Duplicate** or **Ctrl+N** opens another window at the current location. |
 | Switch tabs | **Ctrl+Tab** moves right and **Ctrl+Shift+Tab** moves left. Both wrap around. **Ctrl+1** through **Ctrl+8** select an open tab by position. **Ctrl+9** selects the last tab. |
 | Reopen a tab | **Ctrl+Shift+T** restores the most recently closed tab in its original position with its back and forward history. Each window remembers up to seven closed tabs until you close the window. Switching tabs clears the search and any unfinished command entry. |
@@ -69,13 +69,15 @@ Right-click a file or folder in either view, or use **Shift+F10** or the **Menu*
 
 | Selection | Commands |
 | --- | --- |
-| One file or folder | **Open**, **Rename** and **Properties**. **Open with** is available for a file. |
+| One file or folder | **Open**, **Rename** and **Properties**. **Open file location** opens the containing folder in a new VeyloraRx window and selects the item. **Open with** is available for a file. |
 | Up to 1,024 items in a folder | **Cut**, **Copy**, **Copy as path** and **Compress to ZIP**. Cut stages a move within VeyloraRx. It leaves the originals in place until you paste. |
 | Folder list | **Select files only** and **Select folders only** act on all visible results, including rows outside the viewport. **Select same type** requires one selected item. |
 | Folder background | **Paste here**, **New folder** and **New text document**. Paste targets the open directory, even when another folder is selected. |
 | Any list | **Select all**, **Select none**, **Invert selection** and **Show in Windows Explorer**. Use Windows Explorer for sharing, deletion, provider commands and installed extensions. |
 
 The popup checks the selection again after Windows returns the command. Changing the selected rows or replacing the folder view cancels the action. Reveal, session lock and shutdown dismiss the menu. Folder editing commands are unavailable during transfers and in drive search or the drive picker.
+
+**Open file location** is available for a single item with a containing folder, including an indexed search result. The new window retains the originating view's hidden-item setting. Folder loading occurs asynchronously, and the window reports when the item is no longer available in the resulting view. Selecting multiple items or a drive root does not offer this command.
 
 ## View shortcuts
 

@@ -18,8 +18,9 @@ internal sealed partial class Desktop
     /// <summary>Creates a browser without starting another shell, recovery guard or drive scan.</summary>
     /// <param name="directory">Initial directory or an empty drive overview.</param>
     /// <param name="additional">Additional folders to open as inactive tabs.</param>
+    /// <param name="focus">Optional child to locate in the first folder.</param>
     /// <returns>New window controller.</returns>
-    internal ExplorerWindow OpenExplorer(string directory, ReadOnlySpan<string> additional = default)
+    internal ExplorerWindow OpenExplorer(string directory, ReadOnlySpan<string> additional = default, FolderFocus? focus = null)
     {
         const uint AppWindow = 0x40000;
         const uint Resizable = 0x02CF0000;
@@ -38,7 +39,7 @@ internal sealed partial class Desktop
         _explorers.Add(handle, browser);
         try
         {
-            browser.Initialize(directory, additional);
+            browser.Initialize(directory, additional, focus);
             return browser;
         }
         catch
@@ -50,8 +51,9 @@ internal sealed partial class Desktop
 
     /// <summary>Opens a bounded selection in one independent window without launching files.</summary>
     /// <param name="folders">All folders from one validated selection.</param>
+    /// <param name="focus">Optional child to select in the active tab.</param>
     /// <returns>Empty on success, otherwise an error for the invoking view.</returns>
-    private string OpenFolderWindow(ReadOnlySpan<string> folders)
+    private string OpenFolderWindow(ReadOnlySpan<string> folders, FolderFocus? focus = null)
     {
         if (folders.IsEmpty)
         {
@@ -60,7 +62,7 @@ internal sealed partial class Desktop
 
         try
         {
-            _ = OpenExplorer(folders[0], folders[1..]);
+            _ = OpenExplorer(folders[0], folders[1..], focus);
             return string.Empty;
         }
         catch (Exception error) when (error is IOException or System.ComponentModel.Win32Exception)

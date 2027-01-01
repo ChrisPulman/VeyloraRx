@@ -159,6 +159,11 @@ internal sealed class FolderView
         return row with { Sync = Badges.Get(index, row.Target, attributes), Remote = (attributes & SyncState.Remote) != 0 };
     }
 
+    /// <summary>Finds a navigation target only in an actual directory listing.</summary>
+    /// <param name="focus">Exact name and kind to locate.</param>
+    /// <returns>Matching visible row or minus one.</returns>
+    internal int Locate(FolderFocus focus) => _snapshot?.FindVisibleRow(_matches, focus.Name, focus.Folder) ?? -1;
+
     /// <summary>Resolves a visible folder row without formatting columns or requesting provider state.</summary>
     /// <param name="index">List index, or minus one for the background.</param>
     /// <returns>The hovered child directory or the current folder for other rows.</returns>

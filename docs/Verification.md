@@ -1,5 +1,11 @@
 # Windows x64 preview verification
 
+## Explorer file locations
+
+Release run `2b400fe6799e4902bccf8f12b3a26604` used ReactiveDB 0.1.0-alpha.2. All 1,650 TUnit tests across 16 suites passed with zero skips. The verifier reported 100% line and branch coverage across 302 production files without exclusions. Both win-x64 Native AOT outputs contained zero DLLs.
+
+Private desktop tests verified that opening an indexed result selects the correct non-first row, preserves the search and shares its existing worker. They also checked drive roots, multi-selection, mismatched item kinds, parent navigation and a failed window initialization followed by a successful retry. These tests check recovery from a failed request. They do not measure cold startup or simulate power loss.
+
 ## Named pipe deadlines and recovery
 
 The integrated Release run passed 1,488 TUnit tests across 16 projects with zero skips. The verifier confirmed 100% line and branch coverage across all 281 VeyloraRx production files, including automatic properties. Raw reports include the external ReactiveDB dependency, which is only partially covered by these tests. The search and desktop tests used identical copies of local ReactiveDB revision `940f6e062`. Both win-x64 Native AOT publishes passed the zero-DLL check.
