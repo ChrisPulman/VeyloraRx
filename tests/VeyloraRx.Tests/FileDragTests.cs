@@ -46,6 +46,7 @@ public sealed partial class FileDragTests
                         return 0x40100;
                     }),
                     FileDrag.Start(paths, true, Read),
+                    FileDrag.Start(["relative.txt"], false, Read),
                 ]);
             }
             catch (Exception error)
@@ -64,6 +65,7 @@ public sealed partial class FileDragTests
         await Assert.That(results[3]).IsEqualTo(sta ? Cancelled : Failed);
         await Assert.That(results[4]).IsEqualTo(results[3]);
         await Assert.That(results[5]).IsEqualTo(sta ? "Shortcut drop accepted" : Failed);
+        await Assert.That(results[6]).IsEqualTo(Failed);
     }
 
     /// <summary>Rejects target effects that were not the single effect offered by the source.</summary>

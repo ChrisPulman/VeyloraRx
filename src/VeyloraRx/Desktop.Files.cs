@@ -291,7 +291,7 @@ internal sealed partial class Desktop
     /// <param name="list">Native file list.</param>
     /// <param name="view">Matching folder projection.</param>
     /// <param name="count">Selected row count.</param>
-    /// <param name="includeLocations">Include drive and search result paths for clipboard text.</param>
+    /// <param name="includeLocations">Allow validated non-folder rows for read-only exports.</param>
     /// <returns>Paths in display order, or no paths for an invalid selection.</returns>
     private static unsafe string[] CapturePaths(nint list, FolderView view, int count, bool includeLocations = false)
     {

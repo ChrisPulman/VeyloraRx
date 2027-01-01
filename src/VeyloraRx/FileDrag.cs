@@ -38,7 +38,7 @@ internal static class FileDrag
         const int Dropped = 0x40100;
         const int Cancelled = 0x40101;
         const string Failed = "Cannot drag this selection. Try Windows Explorer.";
-        if (OleInitialize(0) < 0)
+        if (paths.Length == 0 || OleInitialize(0) < 0)
         {
             return Failed;
         }

@@ -24,7 +24,7 @@ public sealed partial class DesktopTests
     public async Task BrowserShortcutDrag()
     {
         var trace = await SessionTrace(DragShortcut);
-        await Assert.That(trace).IsEqualTo("False|False|True|2|True|2|False");
+        await Assert.That(trace).IsEqualTo("False|False|True|2|True|2|False|True");
     }
 
     /// <summary>Closing the source inside the modal loop must not repaint a destroyed frame.</summary>
@@ -98,6 +98,11 @@ public sealed partial class DesktopTests
         _ = browser.Key(press with { Word = 1 });
         _ = SendMessage(frame, Move, 1, point + Far);
         trace.Add(offers[1].Link.ToString());
+        fixture.AltDown = true;
+        _ = browser.Key(press with { Word = 1 });
+        fixture.AltDown = false;
+        _ = SendMessage(frame, Move, 1, point + Far);
+        trace.Add(offers[^1].Link.ToString());
         return trace;
     }
 

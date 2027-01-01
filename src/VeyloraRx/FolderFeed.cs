@@ -252,7 +252,7 @@ internal sealed class FolderFeed
             rows[index] = new(hit.Title, "file", hit.Target) { Metadata = hit.Target };
         }
 
-        return new(catalog.Status, rows) { Places = places };
+        return new(catalog.Status, rows) { Places = places, IsIndexed = true };
     }
 
     /// <summary>Coalesces invalidations under the feed lock.</summary>
