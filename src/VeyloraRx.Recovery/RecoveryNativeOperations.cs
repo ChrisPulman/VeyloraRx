@@ -9,6 +9,9 @@ namespace VeyloraRx.Recovery;
 [DebuggerDisplay("Recovery native operations")]
 public sealed class RecoveryNativeOperations
 {
+    /// <summary>Optional confirmation hook for an acknowledged startup.</summary>
+    private readonly Func<EventWaitHandle, bool>? _confirmReady;
+
     /// <summary>Gets the shared production adapters.</summary>
     public static RecoveryNativeOperations Default { get; } = new();
 
@@ -46,7 +49,24 @@ public sealed class RecoveryNativeOperations
     public Func<Process, int, bool> WaitForExit { get; init; } = static (process, timeout) => process.WaitForExit(timeout);
 
     /// <summary>Gets the guard readiness acknowledgement wait.</summary>
-    public Func<EventWaitHandle, bool> WaitForReady { get; init; } = static ready => ready.WaitOne(TimeSpan.FromSeconds(RecoveryConstants.ReadyTimeoutSeconds));
+    public Func<EventWaitHandle, bool> WaitForReady
+    {
+        get => _confirmReady ?? (static ready => ready.WaitOne(TimeSpan.FromSeconds(RecoveryConstants.ReadyTimeoutSeconds)));
+        init => _confirmReady = value;
+    }
+
+    /// <summary>Waits once for readiness or revocation and honors an injected confirmation only after readiness.</summary>
+    /// <param name="guard">Exact child process returned by startup.</param>
+    /// <param name="release">Guard withdrawal event.</param>
+    /// <param name="ready">Guard acknowledgement.</param>
+    /// <param name="revealRequest">Independent manual-reset request.</param>
+    /// <returns>Whether the child acknowledged before cancellation.</returns>
+    internal bool AwaitGuard(Process guard, EventWaitHandle release, EventWaitHandle ready, WaitHandle? revealRequest)
+    {
+        const uint TimeoutMilliseconds = RecoveryConstants.ReadyTimeoutSeconds * (uint)TimeSpan.MillisecondsPerSecond;
+        return NativeMethods.WaitForGuardReady(guard.SafeHandle, release, ready, revealRequest, TimeoutMilliseconds)
+            && _confirmReady?.Invoke(ready) != false;
+    }
 
     /// <summary>Checks for a usable Windows desktop without waiting or launching processes.</summary>
     /// <returns>Whether both the shell and verified primary taskbar are available.</returns>

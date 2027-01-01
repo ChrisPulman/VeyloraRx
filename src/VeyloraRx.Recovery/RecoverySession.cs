@@ -42,7 +42,7 @@ public sealed class RecoverySession : IDisposable
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool Begin(nint window, uint revealMessage) => Begin(window, revealMessage, null);
 
-    /// <summary>Checks for a concurrent reveal after the guard handshake and before hiding taskbars.</summary>
+    /// <summary>Checks for a concurrent reveal throughout the guard handshake and before hiding taskbars.</summary>
     /// <param name="window">Host window.</param>
     /// <param name="revealMessage">Host recovery notification.</param>
     /// <param name="revealRequest">Optional session event owned by the caller.</param>
@@ -57,7 +57,18 @@ public sealed class RecoverySession : IDisposable
 
         if (IsActive)
         {
-            return window == _hostWindow && revealMessage == _revealMessage && CheckHealth();
+            if (window != _hostWindow || revealMessage != _revealMessage)
+            {
+                return false;
+            }
+
+            if (revealRequest?.WaitOne(0) == true)
+            {
+                Reveal();
+                return false;
+            }
+
+            return CheckHealth();
         }
 
         _hostWindow = window;
@@ -119,7 +130,7 @@ public sealed class RecoverySession : IDisposable
     }
 
     /// <summary>Returns to native access on every unsuccessful activation.</summary>
-    /// <param name="revealRequest">Optional external request observed after guard startup.</param>
+    /// <param name="revealRequest">Optional external request observed before, during and after guard startup.</param>
     /// <returns>Whether takeover succeeded.</returns>
     private bool Activate(WaitHandle? revealRequest)
     {
@@ -127,7 +138,8 @@ public sealed class RecoverySession : IDisposable
         {
             IsActive = _hostWindow != 0
                 && _platform.EnsureExplorer()
-                && _platform.ArmGuard(_hostWindow, _revealMessage)
+                && revealRequest?.WaitOne(0) != true
+                && _platform.ArmGuard(_hostWindow, _revealMessage, revealRequest)
                 && revealRequest?.WaitOne(0) != true
                 && _platform.TakeOver(revealRequest);
         }

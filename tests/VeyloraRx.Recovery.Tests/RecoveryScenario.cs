@@ -78,6 +78,9 @@ internal sealed class RecoveryScenario : IDisposable
     /// <summary>Gets or sets the bounded mapped snapshot count.</summary>
     public int Count { get; set; } = 1;
 
+    /// <summary>Gets the optional action just before the guard acknowledges startup.</summary>
+    public Action? BeforeReady { get; init; }
+
     /// <summary>Gets or sets whether native process creation fails.</summary>
     public bool NullProcess { get; set; }
 
@@ -131,6 +134,7 @@ internal sealed class RecoveryScenario : IDisposable
 
         _ = view.Publish(identities);
         using var ready = EventWaitHandle.OpenExisting($"Local\\VeyloraRx.Ready.{token}");
+        BeforeReady?.Invoke();
         _ = ready.Set();
         Guard = NullProcess ? null : Process.GetCurrentProcess();
         return Guard;

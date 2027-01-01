@@ -167,7 +167,7 @@ public class RecoverySessionTests
     public async Task InvalidGuard(int process, uint message, string token) =>
         await Assert.That(RecoveryGuard.Run(process, 0, message, token)).IsEqualTo(InvalidUsage);
 
-    /// <summary>Checks a reveal that races guard startup wins before any taskbar is hidden.</summary>
+    /// <summary>Checks a pending reveal skips guard startup while still ensuring Explorer is available.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
     public async Task ExternalRevealPreventsMutation()
@@ -176,10 +176,18 @@ public class RecoverySessionTests
         var platform = new FakeRecoveryPlatform();
         using var session = new RecoverySession(platform);
         await Assert.That(session.Begin(1, FirstMessage, request)).IsFalse();
-        await Assert.That(platform.Calls).IsEqualTo("EGR");
+        await Assert.That(platform.Calls).IsEqualTo("ER");
         await Assert.That(request.WaitOne(0)).IsTrue();
         _ = request.Reset();
         await Assert.That(session.Begin(1, FirstMessage, request)).IsTrue();
-        await Assert.That(platform.Calls).IsEqualTo("EGREGT");
+        await Assert.That(platform.Calls).IsEqualTo("EREGT");
+        await Assert.That(session.Begin(1, FirstMessage, request)).IsTrue();
+        _ = request.Set();
+        await Assert.That(session.Begin(OtherWindow, FirstMessage, request)).IsFalse();
+        await Assert.That(session.IsActive).IsTrue();
+        await Assert.That(session.Begin(1, FirstMessage, request)).IsFalse();
+        await Assert.That(session.IsActive).IsFalse();
+        await Assert.That(request.WaitOne(0)).IsTrue();
+        await Assert.That(platform.Calls).IsEqualTo("EREGTR");
     }
 }
