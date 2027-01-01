@@ -8,6 +8,49 @@ namespace VeyloraRx.Recovery.Tests;
 /// <summary>Exercises missing-shell policy through replaceable native boundaries without starting Explorer.</summary>
 public class ExplorerAvailabilityTests
 {
+    /// <summary>Rejects a taskbar probe when the shell changes during that probe.</summary>
+    /// <param name="change">How the simulated shell changes during each primary probe.</param>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    [Arguments("once")]
+    [Arguments("always")]
+    [Arguments("lost")]
+    public async Task ShellChangesDuringPrimaryProbe(string change)
+    {
+        const int StableProbe = 2;
+        const int ReplacementHandle = 2;
+        var shell = (nint)1;
+        var probes = 0;
+        var delays = 0;
+        var launches = 0;
+        var operations = new RecoveryNativeOperations
+        {
+            ShellWindow = () => shell,
+            PrimaryVisible = () =>
+            {
+                probes++;
+                if (change == "always" || probes == 1)
+                {
+                    shell = change == "lost" ? 0 : shell + 1;
+                }
+
+                return true;
+            },
+            StartProcess = _ =>
+            {
+                launches++;
+                shell = ReplacementHandle;
+                return null;
+            },
+            Delay = _ => delays++,
+        };
+        var expected = change != "always";
+        await Assert.That(WindowsRecoveryPlatform.EnsureExplorerAvailable(operations, true)).IsEqualTo(expected);
+        await Assert.That(probes).IsEqualTo(expected ? StableProbe : RecoveryConstants.ExplorerPollCount + 1);
+        await Assert.That(delays).IsEqualTo(expected ? 1 : RecoveryConstants.ExplorerPollCount);
+        await Assert.That(launches).IsEqualTo(change == "lost" ? 1 : 0);
+    }
+
     /// <summary>A genuinely missing process is launched once and the shell must appear within the bounded poll.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
