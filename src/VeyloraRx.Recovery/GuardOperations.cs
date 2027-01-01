@@ -25,7 +25,10 @@ public sealed class GuardOperations
     public Func<nint, int, bool> UnregisterHotKey { get; init; } = NativeMethods.UnregisterHotKey;
 
     /// <summary>Gets the exact parent-process window withdrawal operation.</summary>
-    public Action<nint, int> HideHost { get; init; } = NativeMethods.HideOwnedWindow;
+    public Action<nint, int> HideHost { get; init; } = NativeMethods.WithdrawHost;
+
+    /// <summary>Gets the independent check that the original shell surfaces have withdrawn.</summary>
+    public Func<nint, int, bool> HostWithdrawn { get; init; } = NativeMethods.HostWithdrawn;
 
     /// <summary>Gets the hotkey modifiers; tests may substitute a private-desktop chord.</summary>
     public uint HotKeyModifiers { get; init; } = RecoveryConstants.EmergencyModifiers;

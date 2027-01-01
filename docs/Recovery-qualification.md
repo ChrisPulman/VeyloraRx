@@ -137,6 +137,12 @@ Two earlier win-x64 [Native AOT probe](../tools/ProbeRecovery.cs) runs passed al
 
 Times include watchdog detection, deliberate failures and process scheduling during solution verification. The owner and guard processes are real. The window ownership changes and Explorer surfaces are simulated. These runs do not establish latency on a physical display.
 
+### Confirming withdrawal of shell windows
+
+[ShowWindowAsync](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindowasync) can succeed before the target thread processes a hide request. The guard checks the host PID and [enumerates its UI thread](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-enumthreadwindows). Only visible Static windows whose [root owner](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getancestor) is the host are targeted. This includes secondary bars, their docks and the launcher. The separate Windows controls window stays available.
+
+Explorer repair runs before the visibility wait. After successful repair, the guard checks immediately and allows ten more checks at 50 ms intervals. If a surface still blocks access, the guard reports failure and withholds the completion signal. The private desktop test suspends message processing, verifies that queued work is insufficient, then pumps the window thread and checks that independent windows remain visible. This does not prove that a permanently stalled host releases its appbar reservations. The guard never terminates that process.
+
 ### Emergency recovery without UI acknowledgement
 
 A successful post only queues Reveal. The guard now retains responsibility for pending work after the emergency key, independent repair request, loss of a captured taskbar identity or a failed wait after readiness. It still checks the host window before sending a notification. An explicit release revokes the right to hide taskbars. The shared pending marker records whether repair is still needed. Successful immediate replay incurs no extra delay. If the transaction remains pending, the guard follows the bounded schedule above and rechecks ownership before each mutation.

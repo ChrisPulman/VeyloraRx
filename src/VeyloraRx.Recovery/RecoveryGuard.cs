@@ -132,45 +132,8 @@ public static class RecoveryGuard
     /// <param name="hostWindow">The host window.</param>
     /// <param name="operations">The guard boundaries.</param>
     /// <returns>Whether all recovery postconditions passed.</returns>
-    internal static bool RestoreGuardTransaction(RecoveryOwner owner, GuardSnapshot? snapshot, nint hostWindow, GuardOperations operations)
-    {
-        var pending = snapshot is { Pending: true } ? snapshot : null;
-        RecoveryWindowIdentity[]? retired = null;
-        bool restored;
-        bool available;
-        try
-        {
-            restored = operations.Journal.ReplayWithFallback(operations.JournalPlatform, owner, snapshot, operations.Native, (_, windows) => retired = windows);
-        }
-        finally
-        {
-            try
-            {
-                operations.HideHost(hostWindow, owner.ProcessId);
-            }
-            finally
-            {
-                try
-                {
-                    _ = operations.UnregisterHotKey(0, 1);
-                }
-                finally
-                {
-                    available = WindowsRecoveryPlatform.EnsureExplorerAvailable(operations.Native, retired is not null || snapshot?.IncludesPrimary == true);
-                }
-            }
-        }
-
-        if (available && (retired is null ? restored : operations.Journal.CompleteGuardReplay(operations.JournalPlatform, operations.Native, owner, retired, snapshot)))
-        {
-            return true;
-        }
-
-        // Release revokes permission to hide. It does not prove the host finished restoring.
-        return snapshot is { Pending: true }
-            ? operations.Journal.RetryWithoutHost(operations.JournalPlatform, snapshot, operations.Native)
-            : available && operations.Journal.PeerRetired(pending);
-    }
+    internal static bool RestoreGuardTransaction(RecoveryOwner owner, GuardSnapshot? snapshot, nint hostWindow, GuardOperations operations) =>
+        RestoreShell(owner, snapshot, hostWindow, operations) && WaitForWithdrawal(hostWindow, owner.ProcessId, operations);
 
     /// <summary>Monitors process loss, emergency input and sustained UI stalls independently.</summary>
     /// <param name="parent">Host process.</param>
@@ -324,6 +287,72 @@ public static class RecoveryGuard
             && lookup((uint)processId, out uint session)
             && lookup((uint)Environment.ProcessId, out uint ownSession)
             && session == ownSession;
+    }
+
+    /// <summary>Bounds asynchronous window withdrawal after native taskbar recovery.</summary>
+    /// <param name="host">The original bar.</param>
+    /// <param name="process">Verified owner.</param>
+    /// <param name="operations">Guard boundaries.</param>
+    /// <returns>Whether the shell surfaces no longer obscure Windows.</returns>
+    private static bool WaitForWithdrawal(nint host, int process, GuardOperations operations)
+    {
+        for (var attempt = 0; attempt < RecoveryConstants.VisibilityAttempts; attempt++)
+        {
+            if (operations.HostWithdrawn(host, process))
+            {
+                return true;
+            }
+
+            operations.Native.Delay(RecoveryConstants.PollMilliseconds);
+        }
+
+        return operations.HostWithdrawn(host, process);
+    }
+
+    /// <summary>Completes journal and Explorer repair independently of the UI thread.</summary>
+    /// <param name="owner">The exact host lifetime.</param>
+    /// <param name="snapshot">Fallback visibility snapshot.</param>
+    /// <param name="hostWindow">Primary bar.</param>
+    /// <param name="operations">Guard boundaries.</param>
+    /// <returns>Whether Explorer and journal recovery completed.</returns>
+    private static bool RestoreShell(RecoveryOwner owner, GuardSnapshot? snapshot, nint hostWindow, GuardOperations operations)
+    {
+        var pending = snapshot is { Pending: true } ? snapshot : null;
+        RecoveryWindowIdentity[]? retired = null;
+        bool restored;
+        bool available;
+        try
+        {
+            restored = operations.Journal.ReplayWithFallback(operations.JournalPlatform, owner, snapshot, operations.Native, (_, windows) => retired = windows);
+        }
+        finally
+        {
+            try
+            {
+                operations.HideHost(hostWindow, owner.ProcessId);
+            }
+            finally
+            {
+                try
+                {
+                    _ = operations.UnregisterHotKey(0, 1);
+                }
+                finally
+                {
+                    available = WindowsRecoveryPlatform.EnsureExplorerAvailable(operations.Native, retired is not null || snapshot?.IncludesPrimary == true);
+                }
+            }
+        }
+
+        if (available && (retired is null ? restored : operations.Journal.CompleteGuardReplay(operations.JournalPlatform, operations.Native, owner, retired, snapshot)))
+        {
+            return true;
+        }
+
+        // Release revokes permission to hide. It does not prove the host finished restoring.
+        return snapshot is { Pending: true }
+            ? operations.Journal.RetryWithoutHost(operations.JournalPlatform, snapshot, operations.Native)
+            : available && operations.Journal.PeerRetired(pending);
     }
 
     /// <summary>Captures taskbars only after the guard owns its handshake handles.</summary>
