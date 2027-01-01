@@ -9,6 +9,15 @@ namespace VeyloraRx.Ipc;
 /// <summary>Parses and validates the shared command vocabulary before dispatch.</summary>
 public static class CommandTopics
 {
+    /// <summary>Wire name for folder handoffs.</summary>
+    private const string FolderName = "folder";
+
+    /// <summary>Wire name for Control Panel handoffs.</summary>
+    private const string PanelName = "panel";
+
+    /// <summary>Wire name for direct Windows Settings handoffs.</summary>
+    private const string SettingsPageName = "settings-page";
+
     /// <summary>Maximum joined command text length.</summary>
     private const int MaximumInputLength = 1024;
 
@@ -54,12 +63,13 @@ public static class CommandTopics
             ["calendar"] = CommandTopic.Calendar,
             ["help-panel"] = CommandTopic.HelpPanel,
             ["access"] = CommandTopic.Access,
-            ["folder"] = CommandTopic.Folder,
+            [FolderName] = CommandTopic.Folder,
             ["files"] = CommandTopic.Files,
             ["performance"] = CommandTopic.Performance,
             ["plans"] = CommandTopic.Plans,
             ["pins"] = CommandTopic.Pins,
-            ["panel"] = CommandTopic.Panel,
+            [PanelName] = CommandTopic.Panel,
+            [SettingsPageName] = CommandTopic.SettingsPage,
         };
         Topics = string.Join(' ', commands.Keys);
         TopicsByName = commands.ToFrozenDictionary(StringComparer.Ordinal);
@@ -84,18 +94,28 @@ public static class CommandTopics
     /// <returns>Whether arguments fit the command contract.</returns>
     public static bool Validate(CommandTopic topic, ReadOnlySpan<string> arguments)
     {
-        if (topic is <= CommandTopic.Unknown or > CommandTopic.Panel)
+        if (topic is <= CommandTopic.Unknown or > CommandTopic.SettingsPage)
         {
             return false;
         }
 
-        if (topic is CommandTopic.Folder or CommandTopic.Panel)
+        if (IsDestination(topic))
         {
-            return IsDestinationIdentifier(arguments);
+            return IsDestinationIdentifier(topic, arguments);
         }
 
         return arguments.IsEmpty ? topic != CommandTopic.Notify : ValidateArguments(topic, arguments);
     }
+
+    /// <summary>Checks the wire names of requests handed off to Windows.</summary>
+    /// <param name="name">Original request name.</param>
+    /// <returns>Whether success reports a handoff to Windows.</returns>
+    public static bool IsWindowsHandoff(string name) => name is FolderName or PanelName or SettingsPageName;
+
+    /// <summary>Identifies topics that require exactly one registered destination.</summary>
+    /// <param name="topic">Validated wire topic.</param>
+    /// <returns>Whether the host should dispatch by identifier.</returns>
+    public static bool IsDestination(CommandTopic topic) => topic is CommandTopic.Folder or CommandTopic.Panel or CommandTopic.SettingsPage;
 
     /// <summary>Checks arguments for a known topic with a nonempty argument list.</summary>
     /// <param name="topic">The parsed topic.</param>
@@ -110,12 +130,15 @@ public static class CommandTopics
     };
 
     /// <summary>Checks the identifier syntax before the host checks the registered destination catalogue.</summary>
+    /// <param name="topic">Destination catalogue.</param>
     /// <param name="arguments">The original arguments.</param>
     /// <returns>Whether one short lower-case identifier was supplied.</returns>
-    private static bool IsDestinationIdentifier(ReadOnlySpan<string> arguments)
+    private static bool IsDestinationIdentifier(CommandTopic topic, ReadOnlySpan<string> arguments)
     {
         const int MaximumLength = 32;
-        return arguments is [{ Length: > 0 and <= MaximumLength } id]
+        const int MaximumPageLength = 48;
+        return arguments is [{ Length: > 0 } id]
+            && id.Length <= (topic == CommandTopic.SettingsPage ? MaximumPageLength : MaximumLength)
             && !id.AsSpan().ContainsAnyExcept(DestinationCharacters);
     }
 

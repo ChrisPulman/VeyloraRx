@@ -147,15 +147,15 @@ internal sealed partial class Desktop
         private void AppendViews(nint menu)
         {
             const uint Separator = 0x800;
-            Choice(menu, ViewList, "&List\tCtrl+Shift+5", _rows == ExplorerRows.List);
-            Choice(menu, ViewDetails, "&Details\tCtrl+Shift+6", _rows == ExplorerRows.Details);
-            Choice(menu, ViewTiles, "&Tiles\tCtrl+Shift+7", _rows == ExplorerRows.Tiles);
-            Choice(menu, ViewContent, "Co&ntent\tCtrl+Shift+8", _rows == ExplorerRows.Content);
-            Choice(menu, ViewCompact, "&Compact", _rows == ExplorerRows.Compact);
+            foreach (var item in ExplorerRows.MenuItems)
+            {
+                Choice(menu, item.Command, item.Menu, _rows == item);
+            }
+
             _ = AppendMenu(menu, Separator, 0, string.Empty);
             Choice(menu, (int)FilePart.Checks, "&Item check boxes", _checks);
             Choice(menu, ViewNavigation, "Na&vigation pane", _navigation);
-            Choice(menu, (int)FilePart.Details, "Details &pane", _details);
+            Choice(menu, (int)FilePart.Details, $"Details &pane\tAlt+Shift+{DetailsPaneKey}", _details);
             Choice(menu, ViewExtensions, "File name &extensions", _showExtensions);
             Choice(menu, Exposure, "&Hidden items", _hidden);
         }
@@ -175,26 +175,13 @@ internal sealed partial class Desktop
             Choice(menu, SortDescending, "&Descending", Descending);
         }
 
-        /// <summary>Maps the five row commands to their layout.</summary>
-        /// <param name="command">Validated view command.</param>
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        private void ApplyRowLayout(int command) =>
-            SetView(command switch
-            {
-                ViewDetails => ExplorerRows.Details,
-                ViewCompact => ExplorerRows.Compact,
-                ViewContent => ExplorerRows.Content,
-                ViewList => ExplorerRows.List,
-                _ => ExplorerRows.Tiles,
-            });
-
         /// <summary>Dispatches only commands revalidated by the root tracking loop.</summary>
         /// <param name="command">Enabled command.</param>
         private void ApplyPopupCommand(int command)
         {
             if (command is >= ViewDetails and <= ViewTiles)
             {
-                ApplyRowLayout(command);
+                SetView(ExplorerRows.FromCommand(command));
             }
             else if (command is SortAscending or SortDescending)
             {

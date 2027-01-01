@@ -320,7 +320,7 @@ internal sealed partial class Desktop
     /// <returns>The completion status for this command.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static string SuccessStatus(string command) =>
-        command is "folder" or "panel" or "quit" or "stop" ? HandedOff : "ok";
+        command is "quit" or "stop" || CommandTopics.IsWindowsHandoff(command) ? HandedOff : "ok";
 
     /// <summary>Resolves panel aliases after command validation.</summary>
     /// <param name="topic">The parsed topic.</param>
@@ -510,7 +510,7 @@ internal sealed partial class Desktop
     private string? WithArguments(CommandTopic parsed, string topic, string[] args)
     {
         var value = args.Length == 1 ? args[0] : string.Join(' ', args);
-        if (parsed is CommandTopic.Folder or CommandTopic.Panel)
+        if (CommandTopics.IsDestination(parsed))
         {
             return OpenDestination(parsed, value);
         }
@@ -576,7 +576,7 @@ internal sealed partial class Desktop
     private bool IsSuperseded() => Volatile.Read(ref _queryGeneration) != _scanningGeneration;
 
     /// <summary>Opens only a destination registered for the requested topic.</summary>
-    /// <param name="topic">Folder or Control Panel command.</param>
+    /// <param name="topic">Folder, Settings or Control Panel command.</param>
     /// <param name="id">The validated control identifier.</param>
     /// <returns>The delegated destination, or null for unknown identifiers.</returns>
     private string? OpenDestination(CommandTopic topic, string id)
@@ -592,7 +592,7 @@ internal sealed partial class Desktop
             return id;
         }
 
-        if (!WindowsShortcuts.Folders.ContainsKey(id))
+        if (!(topic == CommandTopic.SettingsPage ? Controls.SystemControls.IsSettingsPage(id) : WindowsShortcuts.Folders.ContainsKey(id)))
         {
             return null;
         }

@@ -13,6 +13,9 @@ internal sealed partial class Desktop
     /// <summary>Manages one modeless browser on the desktop thread.</summary>
     internal sealed partial class ExplorerWindow
     {
+        /// <summary>Alt and Shift toggle the Details pane with this key.</summary>
+        private const string DetailsPaneKey = "P";
+
         /// <summary>Gets the number of selected rows in this window.</summary>
         private int SelectionCount => SelectedFileCount(_list);
 
@@ -108,6 +111,29 @@ internal sealed partial class Desktop
             return new(buffer, 0, count);
         }
 
+        /// <summary>Resolves an Alt gesture in the focused browser.</summary>
+        /// <param name="key">Virtual key.</param>
+        /// <param name="shift">Whether Shift is down.</param>
+        /// <param name="list">Whether Properties has a list target.</param>
+        /// <returns>The action, if assigned.</returns>
+        private static FilePart? AltAction(int key, bool shift, bool list)
+        {
+            if (shift)
+            {
+                return key == DetailsPaneKey[0] ? FilePart.Details : null;
+            }
+
+            return key switch
+            {
+                EnterKey when list => FilePart.Properties,
+                'D' => FilePart.Address,
+                LeftKey => FilePart.Back,
+                RightKey => FilePart.Forward,
+                PreviousKey => FilePart.Up,
+                _ => null,
+            };
+        }
+
         /// <summary>Handles keyboard and list input after routing wheel gestures.</summary>
         /// <param name="message">Original window message.</param>
         /// <returns>Whether the browser handled it.</returns>
@@ -121,18 +147,7 @@ internal sealed partial class Desktop
             const int AltDown = 0x104;
             if (message.Message == AltDown)
             {
-                if (message.Word == EnterKey && message.Window == _list)
-                {
-                    const int PreviousState = 1 << 30;
-                    if ((message.Data & PreviousState) == 0)
-                    {
-                        Activate(FilePart.Properties);
-                    }
-
-                    return true;
-                }
-
-                return HistoryKey((int)message.Word);
+                return AltShortcut(message);
             }
 
             if (message.Message != KeyDown)
@@ -150,53 +165,32 @@ internal sealed partial class Desktop
             return _host.KeyState(ControlKey) < 0 ? Control(key, message) : RegularKey(key, message.Window);
         }
 
-        /// <summary>Processes history navigation.</summary>
-        /// <param name="key">Virtual key.</param>
-        /// <returns>Whether a navigation command was recognized.</returns>
-        private bool HistoryKey(int key)
+        /// <summary>Leaves Windows, AltGr and unassigned Shift combinations with the system.</summary>
+        /// <param name="message">Native system key message.</param>
+        /// <returns>Whether the window owns the shortcut.</returns>
+        private bool AltShortcut(in NativeMessage message)
         {
-            switch (key)
+            const int Shift = 0x10;
+            const int LeftWindows = 0x5B;
+            const int RightWindows = 0x5C;
+            ReadOnlySpan<int> modifiers = [ControlKey, LeftWindows, RightWindows];
+            foreach (var modifier in modifiers)
             {
-                case 'D':
-                {
-                    const int Shift = 0x10;
-                    const int LeftWindows = 0x5B;
-                    const int RightWindows = 0x5C;
-                    ReadOnlySpan<int> modifiers = [ControlKey, Shift, LeftWindows, RightWindows];
-                    foreach (var modifier in modifiers)
-                    {
-                        if (_host.KeyState(modifier) < 0)
-                        {
-                            return false;
-                        }
-                    }
-
-                    Activate(FilePart.Address);
-                    break;
-                }
-
-                case LeftKey:
-                {
-                    Activate(FilePart.Back);
-                    break;
-                }
-
-                case RightKey:
-                {
-                    Activate(FilePart.Forward);
-                    break;
-                }
-
-                case PreviousKey:
-                {
-                    Activate(FilePart.Up);
-                    break;
-                }
-
-                default:
+                if (_host.KeyState(modifier) < 0)
                 {
                     return false;
                 }
+            }
+
+            var part = AltAction((int)message.Word, _host.KeyState(Shift) < 0, message.Window == _list);
+            if (part is null)
+            {
+                return false;
+            }
+
+            if ((message.Data & FileRepeat) == 0)
+            {
+                Activate(part.Value);
             }
 
             return true;
@@ -266,9 +260,9 @@ internal sealed partial class Desktop
         {
             const int Tab = 0x09;
             const int Shift = 0x10;
-            if (key is >= '5' and <= '8' && _host.KeyState(Shift) < 0)
+            if (key is >= '1' and <= '9' && _host.KeyState(Shift) < 0 && ExplorerRows.FromKey(key) is { } rows)
             {
-                return ViewShortcut(key, message.Data);
+                return ViewShortcut(rows, message.Data);
             }
 
             return key is Tab or 'T' or 'W' or (>= '1' and <= '9')
@@ -595,25 +589,19 @@ internal sealed partial class Desktop
         }
 
         /// <summary>Switches view without consuming protected system combinations.</summary>
-        /// <param name="key">Number pressed with Control and Shift.</param>
+        /// <param name="rows">Layout selected with Control and Shift.</param>
         /// <param name="data">Native repeat flags.</param>
         /// <returns>Whether the key was consumed.</returns>
-        private bool ViewShortcut(int key, nint data)
+        private bool ViewShortcut(ExplorerRows rows, nint data)
         {
-            if (_host.ProtectedChord(key, true))
+            if (_host.ProtectedChord(0, true))
             {
                 return false;
             }
 
             if ((data & FileRepeat) == 0)
             {
-                SetView(key switch
-                {
-                    '5' => ExplorerRows.List,
-                    '6' => ExplorerRows.Details,
-                    '7' => ExplorerRows.Tiles,
-                    _ => ExplorerRows.Content,
-                });
+                SetView(rows);
             }
 
             return true;

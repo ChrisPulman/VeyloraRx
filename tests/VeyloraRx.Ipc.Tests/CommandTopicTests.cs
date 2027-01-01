@@ -21,7 +21,7 @@ public sealed class CommandTopicTests
             await Assert.That(CommandTopics.TryParse(name, out var topic)).IsTrue();
             await Assert.That(topic).IsEqualTo(known[index]);
             index++;
-            await Assert.That(CommandTopics.Validate(topic, [])).IsEqualTo(topic is not (CommandTopic.Notify or CommandTopic.Folder or CommandTopic.Panel));
+            await Assert.That(CommandTopics.Validate(topic, [])).IsEqualTo(topic is not (CommandTopic.Notify or CommandTopic.Folder or CommandTopic.Panel or CommandTopic.SettingsPage));
         }
 
         await Assert.That(CommandTopics.TryParse(null, out var missing)).IsFalse();
@@ -104,14 +104,18 @@ public sealed class CommandTopicTests
     [Test]
     [Arguments(CommandTopic.Folder)]
     [Arguments(CommandTopic.Panel)]
+    [Arguments(CommandTopic.SettingsPage)]
     public async Task AcceptsOnlyOneDestinationIdentifier(CommandTopic topic)
     {
-        const int Oversized = 33;
+        const int MaximumDestination = 32;
+        const int MaximumPage = 48;
+        var maximum = topic == CommandTopic.SettingsPage ? MaximumPage : MaximumDestination;
+        await Assert.That(CommandTopics.Validate(topic, [new string('a', maximum)])).IsTrue();
         await Assert.That(CommandTopics.Validate(topic, ["this-pc"])).IsTrue();
         await Assert.That(CommandTopics.Validate(topic, ["documents", "downloads"])).IsFalse();
         await Assert.That(CommandTopics.Validate(topic, [null!])).IsFalse();
         await Assert.That(CommandTopics.Validate(topic, [string.Empty])).IsFalse();
-        await Assert.That(CommandTopics.Validate(topic, [new string('a', Oversized)])).IsFalse();
+        await Assert.That(CommandTopics.Validate(topic, [new string('a', maximum + 1)])).IsFalse();
         await Assert.That(CommandTopics.Validate(topic, ["shell:Desktop"])).IsFalse();
         await Assert.That(CommandTopics.Validate(topic, [@"C:\"])).IsFalse();
     }

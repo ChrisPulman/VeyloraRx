@@ -9,6 +9,9 @@ namespace VeyloraRx.Tests;
 /// <summary>Exercises Explorer handoffs without opening a user's folders.</summary>
 public sealed partial class DesktopTests
 {
+    /// <summary>Request identifier for rejected destination checks.</summary>
+    private const string RejectedDestination = "rejected";
+
     /// <summary>Checks every permitted destination and the rejection of unrelated controls.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
@@ -31,7 +34,7 @@ public sealed partial class DesktopTests
 
         foreach (var id in new[] { "restart", "task-manager", "shell:Downloads", "quit", "stop", @"C:\" })
         {
-            var rejected = host.ProcessRequest(new(1, "rejected", Topic, [id]));
+            var rejected = host.ProcessRequest(new(1, RejectedDestination, Topic, [id]));
             await Assert.That(rejected.Error!.Code).IsEqualTo(WorkerUnsupported);
         }
 
@@ -63,11 +66,49 @@ public sealed partial class DesktopTests
 
         foreach (var name in new[] { "downloads", "restart", "panel-region", "Microsoft.Mouse", "/name" })
         {
-            var response = host.ProcessRequest(new(1, "rejected", Topic, [name]));
+            var response = host.ProcessRequest(new(1, RejectedDestination, Topic, [name]));
             await Assert.That(response.Error!.Code).IsEqualTo(WorkerUnsupported);
         }
 
         await Assert.That(opened.Count).IsEqualTo(Destinations);
+    }
+
+    /// <summary>Restricts Settings handoffs to exact catalogue entries across all destination types.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task SettingsPageHandoffs()
+    {
+        const string Topic = "settings-page";
+        using var root = new SessionRoot();
+        using var model = new ShellModel(root.Path, root.Path);
+        using var recovery = new RecoverySession(new NoTakeover());
+        var opened = new List<string>();
+        using var host = new Desktop(model, recovery) { ExecuteControl = opened.Add };
+        var expected = 0;
+        foreach (var item in Controls.SystemControls.Items)
+        {
+            var response = host.ProcessRequest(new(1, "page", Topic, [item.Id]));
+            if (item.Target.StartsWith("ms-settings:", StringComparison.Ordinal))
+            {
+                expected++;
+                await Assert.That(response.Status).IsEqualTo(WorkerHandoff);
+                await Assert.That(response.Result).IsEqualTo(item.Id);
+                await Assert.That(opened[^1]).IsEqualTo(item.Id);
+            }
+            else
+            {
+                await Assert.That(response.Error!.Code).IsEqualTo(WorkerUnsupported);
+            }
+        }
+
+        foreach (var name in new[] { "unknown-page", "ms-settings:display", "Display", "display?x", "taskbar /switch" })
+        {
+            var response = host.ProcessRequest(new(1, RejectedDestination, Topic, [name]));
+            await Assert.That(response.Error!.Code).IsEqualTo(WorkerUnsupported);
+        }
+
+        await Assert.That(opened).Contains("privacy-graphicscapturewithoutborder");
+        await Assert.That(opened.Count).IsEqualTo(expected);
     }
 
     /// <summary>Checks Explorer refusal reaches the caller without exposing private diagnostics.</summary>
