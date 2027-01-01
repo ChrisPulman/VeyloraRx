@@ -9,42 +9,6 @@ namespace VeyloraRx.Ntfs;
 /// <summary>Validates and visits version two NTFS change journal records without allocating names.</summary>
 public static class NtfsRecords
 {
-    /// <summary>Byte count of the next USN or file reference cursor.</summary>
-    private const int CursorSize = sizeof(long);
-
-    /// <summary>Fixed portion of a version two record.</summary>
-    private const int HeaderSize = 60;
-
-    /// <summary>Native record alignment.</summary>
-    private const int Alignment = 8;
-
-    /// <summary>Version two record identifier.</summary>
-    private const ushort Version = 2;
-
-    /// <summary>Version field byte offset.</summary>
-    private const int VersionOffset = 4;
-
-    /// <summary>File reference byte offset.</summary>
-    private const int FileOffset = 8;
-
-    /// <summary>Parent file reference byte offset.</summary>
-    private const int ParentOffset = 16;
-
-    /// <summary>Update sequence number byte offset.</summary>
-    private const int UsnOffset = 24;
-
-    /// <summary>Reason flags byte offset.</summary>
-    private const int ReasonOffset = 40;
-
-    /// <summary>File attributes byte offset.</summary>
-    private const int AttributesOffset = 52;
-
-    /// <summary>Filename byte length field offset.</summary>
-    private const int LengthOffset = 56;
-
-    /// <summary>Filename byte offset field offset.</summary>
-    private const int NameOffset = 58;
-
     /// <summary>Visits records while the supplied input block remains alive.</summary>
     /// <param name="block">Native output beginning with its eight byte continuation cursor.</param>
     /// <param name="visitor">Receives file reference, parent reference, USN, reason, attributes and borrowed filename.</param>
@@ -65,23 +29,13 @@ public static class NtfsRecords
     internal static long Visit(ReadOnlySpan<byte> block, Action<ulong, ulong, long, uint, FileAttributes, ReadOnlySpan<char>> visitor, long? start, CancellationToken token)
     {
         ArgumentNullException.ThrowIfNull(visitor);
-        token.ThrowIfCancellationRequested();
-        if (block.Length < CursorSize)
+        var reader = new Reader(block, token);
+        while (reader.MoveNext())
         {
-            throw new InvalidDataException("The NTFS cursor is truncated.");
-        }
-
-        var cursor = BinaryPrimitives.ReadInt64LittleEndian(block);
-        var remaining = block[CursorSize..];
-        while (!remaining.IsEmpty)
-        {
-            token.ThrowIfCancellationRequested();
-            var length = RecordLength(remaining);
-            var record = remaining[..length];
-            var usn = BinaryPrimitives.ReadInt64LittleEndian(record[UsnOffset..]);
+            var usn = reader.Usn;
             if (start is { } minimum)
             {
-                if (usn < minimum || usn >= cursor)
+                if (usn < minimum || usn >= reader.Cursor)
                 {
                     throw new InvalidDataException("NTFS record outside its journal block.");
                 }
@@ -89,58 +43,155 @@ public static class NtfsRecords
                 start = usn + 1;
             }
 
-            visitor(
-                BinaryPrimitives.ReadUInt64LittleEndian(record[FileOffset..]),
-                BinaryPrimitives.ReadUInt64LittleEndian(record[ParentOffset..]),
-                usn,
-                BinaryPrimitives.ReadUInt32LittleEndian(record[ReasonOffset..]),
-                (FileAttributes)BinaryPrimitives.ReadUInt32LittleEndian(record[AttributesOffset..]),
-                Name(record));
-            remaining = remaining[length..];
+            visitor(reader.File, reader.Parent, usn, reader.Reason, reader.Attributes, reader.FileName);
         }
 
-        return cursor;
+        return reader.Cursor;
     }
 
-    /// <summary>Checks the fixed record header and bounded aligned length.</summary>
-    /// <param name="remaining">Unvisited output bytes.</param>
-    /// <returns>Validated record length.</returns>
-    /// <exception cref="InvalidDataException">The header or record extent is invalid.</exception>
-    private static int RecordLength(ReadOnlySpan<byte> remaining)
+    /// <summary>Walks one borrowed native block without allocating a visitor or copying filenames.</summary>
+    internal ref struct Reader
     {
-        if (remaining.Length < HeaderSize)
+        /// <summary>Byte count of the next USN or file reference cursor.</summary>
+        private const int CursorSize = sizeof(long);
+
+        /// <summary>Fixed portion of a version two record.</summary>
+        private const int HeaderSize = 60;
+
+        /// <summary>Native record alignment.</summary>
+        private const int Alignment = 8;
+
+        /// <summary>Version two record identifier.</summary>
+        private const ushort Version = 2;
+
+        /// <summary>Version field byte offset.</summary>
+        private const int VersionOffset = 4;
+
+        /// <summary>File reference byte offset.</summary>
+        private const int FileOffset = 8;
+
+        /// <summary>Parent file reference byte offset.</summary>
+        private const int ParentOffset = 16;
+
+        /// <summary>Update sequence number byte offset.</summary>
+        private const int UsnOffset = 24;
+
+        /// <summary>Reason flags byte offset.</summary>
+        private const int ReasonOffset = 40;
+
+        /// <summary>File attributes byte offset.</summary>
+        private const int AttributesOffset = 52;
+
+        /// <summary>Filename byte length field offset.</summary>
+        private const int LengthOffset = 56;
+
+        /// <summary>Filename byte offset field offset.</summary>
+        private const int NameOffset = 58;
+
+        /// <summary>Cancellation lifetime of the enclosing read.</summary>
+        private readonly CancellationToken _token;
+
+        /// <summary>Unconsumed native records.</summary>
+        private ReadOnlySpan<byte> _remaining;
+
+        /// <summary>Validated record at the current position.</summary>
+        private ReadOnlySpan<byte> _record;
+
+        /// <summary>Initializes a new instance of the <see cref="Reader"/> struct.</summary>
+        /// <param name="block">Native cursor followed by records.</param>
+        /// <param name="token">Read lifetime.</param>
+        /// <exception cref="InvalidDataException">The continuation is missing.</exception>
+        internal Reader(ReadOnlySpan<byte> block, CancellationToken token)
         {
-            throw new InvalidDataException("The NTFS record header is truncated.");
+            token.ThrowIfCancellationRequested();
+            if (block.Length < CursorSize)
+            {
+                throw new InvalidDataException("The NTFS cursor is truncated.");
+            }
+
+            _token = token;
+            Cursor = BinaryPrimitives.ReadInt64LittleEndian(block);
+            _remaining = block[CursorSize..];
         }
 
-        var length = BinaryPrimitives.ReadUInt32LittleEndian(remaining);
-        if (length < HeaderSize || length > remaining.Length || (length % Alignment) != 0
-            || BinaryPrimitives.ReadUInt16LittleEndian(remaining[VersionOffset..]) != Version)
+        /// <summary>Gets the exclusive native continuation.</summary>
+        internal readonly long Cursor { get; }
+
+        /// <summary>Gets the complete file reference.</summary>
+        internal readonly ulong File => BinaryPrimitives.ReadUInt64LittleEndian(_record[FileOffset..]);
+
+        /// <summary>Gets the parent reference.</summary>
+        internal readonly ulong Parent => BinaryPrimitives.ReadUInt64LittleEndian(_record[ParentOffset..]);
+
+        /// <summary>Gets the journal sequence number.</summary>
+        internal readonly long Usn => BinaryPrimitives.ReadInt64LittleEndian(_record[UsnOffset..]);
+
+        /// <summary>Gets the accumulated reasons.</summary>
+        internal readonly uint Reason => BinaryPrimitives.ReadUInt32LittleEndian(_record[ReasonOffset..]);
+
+        /// <summary>Gets the observed file attributes.</summary>
+        internal readonly FileAttributes Attributes => (FileAttributes)BinaryPrimitives.ReadUInt32LittleEndian(_record[AttributesOffset..]);
+
+        /// <summary>Gets the validated borrowed filename, possibly redacted.</summary>
+        internal ReadOnlySpan<char> FileName { get; private set; }
+
+        /// <summary>Validates the next record before exposing any fields.</summary>
+        /// <returns>Whether another record was available.</returns>
+        internal bool MoveNext()
         {
-            throw new InvalidDataException("The NTFS record length or version is invalid.");
+            if (_remaining.IsEmpty)
+            {
+                return false;
+            }
+
+            _token.ThrowIfCancellationRequested();
+            var length = RecordLength(_remaining);
+            _record = _remaining[..length];
+            FileName = Name(_record);
+            _remaining = _remaining[length..];
+            return true;
         }
 
-        return (int)length;
-    }
-
-    /// <summary>Checks filename bounds, retaining empty names from unprivileged journal output.</summary>
-    /// <param name="record">Validated complete record.</param>
-    /// <returns>The borrowed UTF-16 filename.</returns>
-    /// <exception cref="InvalidDataException">The filename range is invalid.</exception>
-    private static ReadOnlySpan<char> Name(ReadOnlySpan<byte> record)
-    {
-        var length = BinaryPrimitives.ReadUInt16LittleEndian(record[LengthOffset..]);
-        var offset = BinaryPrimitives.ReadUInt16LittleEndian(record[NameOffset..]);
-        if (length == 0 && offset == 0)
+        /// <summary>Checks the fixed record header and bounded aligned length.</summary>
+        /// <param name="remaining">Unvisited output bytes.</param>
+        /// <returns>Validated record length.</returns>
+        /// <exception cref="InvalidDataException">The header or record extent is invalid.</exception>
+        private static int RecordLength(ReadOnlySpan<byte> remaining)
         {
-            return [];
+            if (remaining.Length < HeaderSize)
+            {
+                throw new InvalidDataException("The NTFS record header is truncated.");
+            }
+
+            var length = BinaryPrimitives.ReadUInt32LittleEndian(remaining);
+            if (length < HeaderSize || length > remaining.Length || (length % Alignment) != 0
+                || BinaryPrimitives.ReadUInt16LittleEndian(remaining[VersionOffset..]) != Version)
+            {
+                throw new InvalidDataException("The NTFS record length or version is invalid.");
+            }
+
+            return (int)length;
         }
 
-        if (offset < HeaderSize || (offset % sizeof(char)) != 0 || (length % sizeof(char)) != 0 || offset > record.Length - length)
+        /// <summary>Checks filename bounds, retaining empty names from unprivileged journal output.</summary>
+        /// <param name="record">Validated complete record.</param>
+        /// <returns>The borrowed UTF-16 filename.</returns>
+        /// <exception cref="InvalidDataException">The filename range is invalid.</exception>
+        private static ReadOnlySpan<char> Name(ReadOnlySpan<byte> record)
         {
-            throw new InvalidDataException("The NTFS filename range is invalid.");
-        }
+            var length = BinaryPrimitives.ReadUInt16LittleEndian(record[LengthOffset..]);
+            var offset = BinaryPrimitives.ReadUInt16LittleEndian(record[NameOffset..]);
+            if (length == 0 && offset == 0)
+            {
+                return [];
+            }
 
-        return MemoryMarshal.Cast<byte, char>(record.Slice(offset, length));
+            if (offset < HeaderSize || (offset % sizeof(char)) != 0 || (length % sizeof(char)) != 0 || offset > record.Length - length)
+            {
+                throw new InvalidDataException("The NTFS filename range is invalid.");
+            }
+
+            return MemoryMarshal.Cast<byte, char>(record.Slice(offset, length));
+        }
     }
 }

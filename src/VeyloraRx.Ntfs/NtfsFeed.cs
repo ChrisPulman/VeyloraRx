@@ -143,9 +143,12 @@ public sealed partial class NtfsFeed
         const int Watermark = 2;
         token.ThrowIfCancellationRequested();
         Span<long> values = stackalloc long[Fields];
-        if (_read(Query, [], MemoryMarshal.AsBytes(values)) < Required)
+        var output = MemoryMarshal.AsBytes(values);
+        var count = _read(Query, [], output);
+        token.ThrowIfCancellationRequested();
+        if (count < Required || count > output.Length)
         {
-            throw new InvalidDataException("Incomplete NTFS journal header.");
+            throw new InvalidDataException("Invalid NTFS journal header length.");
         }
 
         var first = Math.Max(values[1], values[LowestValid]);
@@ -210,6 +213,11 @@ public sealed partial class NtfsFeed
                 else
                 {
                     return null;
+                }
+
+                if ((uint)count > (uint)block.Length)
+                {
+                    throw new InvalidDataException("Invalid NTFS read length.");
                 }
 
                 // An interrupted read has not changed the table. A visitor may have applied a prefix.

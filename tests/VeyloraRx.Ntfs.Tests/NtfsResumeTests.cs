@@ -62,6 +62,36 @@ public sealed partial class NtfsIndexTests
         await Assert.That(paused).IsNull();
     }
 
+    /// <summary>Withholds a generation cancelled inside the last position query and resumes without replaying completed work.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task InterruptedCheckpointResumesCompleteBlock()
+    {
+        using var stop = new CancellationTokenSource();
+        var source = new NtfsTableSource();
+        source.Files.Add(Record(FileId, Root, Inside));
+        var index = new NtfsIndex(source.Feed, Root);
+        var token = CancellationToken.None;
+        var previous = index.RefreshForPublication(token);
+        source.Changes.Add(Record(FileId, Root, "updated", previous.Next, Moved));
+        source.End++;
+        var blocks = 0;
+        source.AfterBlock = () =>
+        {
+            blocks++;
+            source.DuringQuery = stop.Cancel;
+        };
+
+        await Assert.That(() => index.RefreshForPublication(stop.Token)).Throws<OperationCanceledException>();
+        await Assert.That(() => Names(index)).Throws<InvalidOperationException>();
+        source.DuringQuery = null;
+        var result = index.RefreshForPublication(token);
+        await Assert.That(result.Next).IsEqualTo(source.End);
+        await Assert.That(source.Scans).IsEqualTo(1);
+        await Assert.That(blocks).IsEqualTo(1);
+        await Assert.That(Names(index)[0]).IsEqualTo(@"\updated");
+    }
+
     /// <summary>Two independent journal blocks and a distinguishable replacement baseline.</summary>
     /// <param name="stop">Cancellation at the second native read.</param>
     /// <param name="link">Whether the first block invalidates alias metadata.</param>

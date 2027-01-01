@@ -25,7 +25,7 @@ public sealed partial class NtfsFeed
     /// <param name="verify">Matches table identity and name, or null for a provisional preview.</param>
     /// <param name="token">Worker lifetime.</param>
     /// <returns>Whether the bounded interval contains only verified data writes.</returns>
-    internal bool HasOnlyDataChanges((long JournalId, long Next) cursor, long end, Func<ulong, ulong, ReadOnlySpan<char>, bool>? verify, CancellationToken token)
+    internal bool HasOnlyDataChanges((long JournalId, long Next) cursor, long end, NtfsIndex? verify, CancellationToken token)
     {
         const int MaximumBlocks = 16;
         const long VersionRange = 0x00020002;
@@ -83,23 +83,27 @@ public sealed partial class NtfsFeed
     /// <param name="token">Scan lifetime.</param>
     /// <param name="next">Continuation from the block header.</param>
     /// <returns>Whether every record is a regular file write, extension or truncation.</returns>
-    private static bool DataBlock(ReadOnlySpan<byte> block, long start, long end, Func<ulong, ulong, ReadOnlySpan<char>, bool>? verify, CancellationToken token, out long next)
+    private static bool DataBlock(ReadOnlySpan<byte> block, long start, long end, NtfsIndex? verify, CancellationToken token, out long next)
     {
         const uint Data = 0x7;
         const uint Close = 0x80000000;
         const FileAttributes Recall = (FileAttributes)0x00440000;
         const FileAttributes Excluded = FileAttributes.Directory | FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint | FileAttributes.Offline | Recall;
         var last = start - 1;
-        var valid = true;
-        next = NtfsRecords.Visit(
-            block,
-            (file, parent, usn, reason, attributes, name) =>
+        var reader = new NtfsRecords.Reader(block, token);
+        next = reader.Cursor;
+        while (reader.MoveNext())
+        {
+            var reason = reader.Reason;
+            if (reader.Usn <= last || (reason & Data) == 0 || (reason & ~(Data | Close)) != 0 || (reader.Attributes & Excluded) != 0
+                || (verify is not null && !verify.MatchesPrimary(reader.File, reader.Parent, reader.FileName)))
             {
-                valid &= usn > last && (reason & Data) != 0 && (reason & ~(Data | Close)) == 0 && (attributes & Excluded) == 0
-                    && (verify is null || verify(file, parent, name));
-                last = usn;
-            },
-            token);
-        return valid && last < next && next <= end;
+                return false;
+            }
+
+            last = reader.Usn;
+        }
+
+        return last < next && next <= end;
     }
 }

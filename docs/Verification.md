@@ -1,5 +1,11 @@
 # Windows x64 preview verification
 
+## NTFS publication under interruption
+
+Release run `05ce6ba842d046948125e306d93fcce3` used ReactiveDB 0.1.0-alpha.2. All 1,727 TUnit tests in 16 suites passed without skips. The verifier confirmed 100% line and branch coverage across 305 production files without exclusions. Both win-x64 Native AOT publishes contained zero DLLs.
+
+The publication test created a hard link during packing, supplied a simulated journal event and checked both authorized names and the checkpoint after reopening ReactiveDB. Other tests simulated drive loss, root replacement, invalid response lengths and cancellation during the final journal read. Each validation path allocated zero managed bytes over 256 warmed checks with synthetic journal blocks. These measurements cover validation alone. Physical unplug, live journal wrap and cross-session service testing remain outstanding.
+
 ## Control Panel access
 
 Release run `e1a81aac35054004b391eb066ed7aac2` resolved ReactiveDB 0.1.0-alpha.2. All 1,715 TUnit tests across 16 suites passed with zero skips. The verifier measured 100% line and branch coverage across 305 production files without exclusions. Both Windows x64 Native AOT publishes contained zero DLLs.

@@ -26,17 +26,22 @@ public sealed partial class NtfsIndex
     internal (long JournalId, long Next) Confirm((long JournalId, long Next) position, CancellationToken token)
     {
         var end = feed.Checkpoint(token);
-        if (!position.Equals(end) && (position.JournalId != end.JournalId || !feed.HasOnlyDataChanges(position, end.Next, Matches, token)))
+        if (!position.Equals(end) && (position.JournalId != end.JournalId || !feed.HasOnlyDataChanges(position, end.Next, this, token)))
         {
             throw new InvalidDataException("NTFS inventory changed during staging.");
         }
 
         return end;
-
-        bool Matches(ulong file, ulong parent, ReadOnlySpan<char> name) =>
-            _entries.TryGetValue(file, out var entry) && entry.Parent == parent && name.SequenceEqual(entry.Name)
-            && (entry.Attributes & (Excluded | FileAttributes.Directory)) == 0;
     }
+
+    /// <summary>Checks identity and visibility against the retained primary record.</summary>
+    /// <param name="file">Full file reference.</param>
+    /// <param name="parent">Expected containing directory.</param>
+    /// <param name="name">Exact indexed name.</param>
+    /// <returns>Whether the data write can preserve the staged filename.</returns>
+    internal bool MatchesPrimary(ulong file, ulong parent, ReadOnlySpan<char> name) =>
+        _entries.TryGetValue(file, out var entry) && entry.Parent == parent && name.SequenceEqual(entry.Name)
+        && (entry.Attributes & (Excluded | FileAttributes.Directory)) == 0;
 
     /// <summary>Stages primary names with verified hard-link metadata.</summary>
     /// <param name="drive">Trusted drive.</param>
