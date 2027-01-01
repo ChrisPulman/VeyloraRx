@@ -133,7 +133,9 @@ Windows controls the [accessibility shortcuts](https://support.microsoft.com/en-
 
 ## Administration and diagnostics
 
-Run `VeyloraRxCtl access native:` to find all eleven tools. Use the list arrows to page from [management consoles](Administration.png) to [diagnostic utilities](Diagnostics.png). Select a result and choose **Open**. Windows owns any consent prompt and the tool itself.
+Run `VeyloraRxCtl tool event-viewer` to open Event Viewer directly, or `VeyloraRxCtl tool resource-monitor --json` for a structured response. The shell accepts one exact lower-case ID from the table below. It rejects executable names, console paths, extra switches and IDs from other categories. A `handed_off` result confirms the launch request. Windows decides whether the console can finish opening.
+
+Run `VeyloraRxCtl access native:` to browse all eleven tools without launching one. Use the list arrows to page from [management consoles](Administration.png) to [diagnostic utilities](Diagnostics.png). Select a result and choose **Open**. Windows owns any consent prompt and the tool itself.
 
 | Look for | Catalogue IDs |
 | --- | --- |

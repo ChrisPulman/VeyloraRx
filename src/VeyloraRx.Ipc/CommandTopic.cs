@@ -91,4 +91,7 @@ public enum CommandTopic
 
     /// <summary>Opens one registered Windows Settings page by its catalogue identifier.</summary>
     SettingsPage = 38,
+
+    /// <summary>Opens one registered Windows administration or diagnostic tool.</summary>
+    Tool = 39,
 }

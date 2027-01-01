@@ -576,7 +576,7 @@ internal sealed partial class Desktop
     private bool IsSuperseded() => Volatile.Read(ref _queryGeneration) != _scanningGeneration;
 
     /// <summary>Opens only a destination registered for the requested topic.</summary>
-    /// <param name="topic">Folder, Settings or Control Panel command.</param>
+    /// <param name="topic">Folder, Settings, tool or Control Panel command.</param>
     /// <param name="id">The validated control identifier.</param>
     /// <returns>The delegated destination, or null for unknown identifiers.</returns>
     private string? OpenDestination(CommandTopic topic, string id)
@@ -592,7 +592,13 @@ internal sealed partial class Desktop
             return id;
         }
 
-        if (!(topic == CommandTopic.SettingsPage ? Controls.SystemControls.IsSettingsPage(id) : WindowsShortcuts.Folders.ContainsKey(id)))
+        var registered = topic switch
+        {
+            CommandTopic.SettingsPage => Controls.SystemControls.IsSettingsPage(id),
+            CommandTopic.Tool => WindowsShortcuts.Tools.ContainsKey(id),
+            _ => WindowsShortcuts.Folders.ContainsKey(id),
+        };
+        if (!registered)
         {
             return null;
         }

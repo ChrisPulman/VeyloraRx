@@ -64,6 +64,7 @@ internal static class Program
                 + "Use folder <id> for this-pc, downloads, documents, pictures, videos, music, desktop, recycle-bin, network-folder, control-panel,\n"
                 + "apps-folder, windows-tools, network-connections, printers-folder, fonts-folder, libraries, profile, recent-items, send-to or startup-folder.\n"
                 + "Use settings-page <id> for Windows Settings, such as display, network-wifi or taskbar. Use access ms-settings: to browse.\n"
+                + "Use tool <id> for Windows tools such as device-manager, event-viewer or resource-monitor. Use access native: to browse.\n"
                 + "Use panel <id> for Windows Control Panel items, such as folder-options or indexing-options. Use access panel: to browse them.\n"
                 + "Run and search open the launcher. Commands contact the running shell. Start VeyloraRx.exe when stopped. Recovery: VeyloraRx.exe --restore. No retries after timeout.");
         }
