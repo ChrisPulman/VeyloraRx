@@ -22,6 +22,13 @@ public interface IRecoveryPlatform
     /// <returns>The operation result.</returns>
     bool ArmGuard(nint hostWindow, uint revealMessage);
 
+    /// <summary>Allows guard startup to yield to an independent request to restore Windows.</summary>
+    /// <param name="hostWindow">Owning desktop window.</param>
+    /// <param name="revealMessage">Recovery notification message.</param>
+    /// <param name="revealRequest">Caller-owned manual-reset request, if available.</param>
+    /// <returns>Whether the guard completed its handshake.</returns>
+    bool ArmGuard(nint hostWindow, uint revealMessage, WaitHandle? revealRequest) => ArmGuard(hostWindow, revealMessage);
+
     /// <summary>Hides only verified Explorer taskbars after recovery is ready.</summary>
     /// <returns>The operation result.</returns>
     bool TakeOver();

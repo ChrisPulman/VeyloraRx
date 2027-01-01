@@ -99,7 +99,11 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
     public bool EnsureExplorer() => EnsureExplorerAvailable(_operations);
 
     /// <inheritdoc/>
-    public bool ArmGuard(nint hostWindow, uint revealMessage)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool ArmGuard(nint hostWindow, uint revealMessage) => ArmGuard(hostWindow, revealMessage, null);
+
+    /// <inheritdoc/>
+    public bool ArmGuard(nint hostWindow, uint revealMessage, WaitHandle? revealRequest)
     {
         if (HasGuardLease)
         {
@@ -138,7 +142,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         start.ArgumentList.Add(revealMessage.ToString(CultureInfo.InvariantCulture));
         start.ArgumentList.Add(token);
         _guard = _operations.StartProcess(start);
-        if (!_operations.WaitForReady(ready) || !GuardProcessAlive)
+        if (_guard is null || !_operations.AwaitGuard(_guard, _release, ready, revealRequest) || !GuardProcessAlive)
         {
             return false;
         }
@@ -152,7 +156,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         // Register before the first visibility intent. An exited process also signals
         // the wait if it died between readiness and event registration.
         _hostWindow = hostWindow;
-        _guard!.Exited += GuardExited;
+        _guard.Exited += GuardExited;
         _guard.EnableRaisingEvents = true;
         return IsGuardAlive;
     }
