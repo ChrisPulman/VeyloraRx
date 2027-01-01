@@ -289,11 +289,17 @@ The guard monitors parent process exit and its emergency key. It also uses [boun
 
 ## Guard queue priority
 
-The guard consumes up to 32 ordinary posts per pass. If the batch fills, a filtered queue check finds an outstanding recovery hotkey before a due UI probe. A quit message also requests restoration. After validating the owner and taskbars, the guard checks the independent request event and its private queue again. A request arriving after this last check may still wait for an in-flight 300 ms probe.
+The guard consumes up to 32 ordinary posts per pass. If the batch fills, a filtered queue check finds an outstanding recovery hotkey before a due UI probe. A quit message also requests restoration. After validating the owner and taskbars, the guard checks the independent request event and its private queue again. A request arriving after this check can wait for the current null message to return.
 
 The private desktop test posted 64 ordinary messages followed by a synthetic hotkey. The first pass detected the hotkey, leaving ordinary traffic for the next pass. Separate tests raised a repair event or a hotkey during the final identity check. Both skipped the UI probe and notified the host once.
 
 All 241 Recovery TUnit tests passed in Release and as a win-x64 Native AOT executable. Managed coverage reached 1,175 of 1,175 lines and 704 of 704 branches. The separate Native AOT probe passed 38 scenarios, including `queued-quit` with a responsive owner and `hotkey-late-show` with delayed replay. Both inject 64 ordinary posts before the urgent message. The probe uses simulated taskbars and leaves live Windows controls alone.
+
+### Interrupting a stalled UI probe
+
+Each null message requests a 50 ms timeout. A responsive owner needs one send. After a timed failure, the guard checks release, independent repair, the private queue and ownership before retrying. A failed send with no elapsed clock tick ends that observation immediately. The guard starts no more than six sends per observation and stops retrying once it observes 300 ms elapsed. Native scheduling can add time. Three failed observations still trigger automatic recovery, and a successful send resets the count.
+
+[Probe emergency tests](../tests/VeyloraRx.Recovery.Tests/ProbeEmergencyTests.cs) inject a hotkey, repair, release or owner loss during the first, third and sixth sends. [Budget tests](../tests/VeyloraRx.Recovery.Tests/ProbeBudgetTests.cs) check early returns, late scheduling and a responsive final send. [The hidden window test](../tests/VeyloraRx.Recovery.Tests/PrivateWindowTests.cs) uses a real Windows null message on an unpumped test window with a simulated repair request and clock. It checks the send count. End-to-end emergency latency on a stalled live shell remains unmeasured.
 
 ## Adjusted appbar reservations
 

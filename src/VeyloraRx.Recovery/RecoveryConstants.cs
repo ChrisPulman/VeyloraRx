@@ -84,6 +84,12 @@ internal static class RecoveryConstants
     /// <summary>Spaces sustained-stall checks independently from emergency wakeups.</summary>
     internal const int ProbeMilliseconds = 1500;
 
+    /// <summary>Maximum requested time for one synchronous null message.</summary>
+    internal const int ProbeSliceMilliseconds = 50;
+
+    /// <summary>Total requested time for a single watchdog observation.</summary>
+    internal const int ProbeBudgetMilliseconds = 300;
+
     /// <summary>Defines HotKeyMessage.</summary>
     internal const int HotKeyMessage = 0x0312;
 }

@@ -268,8 +268,7 @@ internal static partial class NativeMethods
     internal static bool Responds(nint window)
     {
         const uint AbortIfHung = 2;
-        const uint DeadlineMilliseconds = 300;
-        return SendMessageTimeout(window, 0, 0, 0, AbortIfHung, DeadlineMilliseconds, 0) != 0;
+        return SendMessageTimeout(window, 0, 0, 0, AbortIfHung, RecoveryConstants.ProbeSliceMilliseconds, 0) != 0;
     }
 
     /// <summary>Performs a time-limited cross-thread send.</summary>
