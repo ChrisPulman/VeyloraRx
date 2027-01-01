@@ -1,5 +1,20 @@
 # Windows x64 preview verification
 
+## Bounded icon redraws
+
+Release run `ce2ff1594ca04fd3bc98cad35aec763d` on `10e060a` passed all 1,766 TUnit tests in 16 suites with no skips. Combined line and branch coverage reached 100% across 309 production files without exclusions. The 16 warm cache-only passes allocated zero managed bytes on the calling thread.
+
+The [original pressure probe](#thumbnail-lookup-and-icon-pressure) used demand lookups on every pass. The follow-up used the same sequence of 48-pixel identities with one ordinary demand pass and four worker-completion passes. Each initial lookup finished before the next key. At capacity the completion passes read the cache without changing recency.
+
+| Keys | Initial requests | New requests per completion pass | Fallback symbols per completion pass |
+| --- | ---: | ---: | ---: |
+| 128 | 128 | 0 | 0 |
+| 129 | 129 | 0 | 1 |
+
+The 129th key still requires one eviction. The four completion passes together avoid 516 extra loads in this synthetic sequence. Repeating the entire sequence as ordinary demand can still cycle the cache.
+
+The TUnit pressure test reads 129 entries for 16 warm passes and checks calling-thread allocations, worker counts, eviction order and releases. It also requests the displaced item again through ordinary demand. A separate private desktop test opens two Explorer windows and exercises native launcher painting with 129 targets. It sends four completion messages and checks that a pending navigation paint still schedules discovery. These tests use a controlled icon loader. They do not measure real shell extraction or sustained input latency.
+
 ## Thumbnail lookup and icon pressure
 
 Release run `eacf36d02c2f4435ab5b270524d70c4e` on `978218f` passed 1,763 TUnit tests across 16 suites with no skips. Combined coverage reached 100% of lines and branches across 309 production files without exclusions.

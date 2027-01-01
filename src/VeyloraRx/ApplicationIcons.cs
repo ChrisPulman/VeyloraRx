@@ -56,6 +56,18 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
         _ready = ready;
     }
 
+    /// <summary>Gets a value indicating whether one new request would evict an existing entry.</summary>
+    internal bool AtCapacity
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _entries.Count == Limit;
+            }
+        }
+    }
+
     /// <inheritdoc/>
     public void Dispose()
     {
@@ -132,6 +144,21 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     internal ApplicationIcon? Get(WindowItem? window, string path, int pixels, long now, (long Modified, long Size) version = default) =>
         Find(window, path, pixels, now, version)?.Icon;
 
+    /// <summary>Reads a published icon without scheduling, evicting or promoting entries during a completion paint.</summary>
+    /// <param name="window">The application identity, if present.</param>
+    /// <param name="path">The file or application path.</param>
+    /// <param name="pixels">Physical icon size.</param>
+    /// <param name="version">Metadata from the visible folder snapshot.</param>
+    /// <returns>A borrowed handle for the current paint, or null for fallback artwork.</returns>
+    internal ApplicationIcon? Peek(WindowItem? window, string path, int pixels, (long Modified, long Size) version = default)
+    {
+        var key = KeyFor(window, path, pixels, version);
+        lock (_gate)
+        {
+            return _entries.GetValueOrDefault(key)?.Value.Icon;
+        }
+    }
+
     /// <summary>Consumes a batch of resolved dock pins.</summary>
     /// <returns>Whether the dock needs to regroup.</returns>
     internal bool ConsumeGroupChanges() => Interlocked.Exchange(ref _groupsChanged, 0) != 0;
@@ -180,6 +207,17 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
         }
     }
 
+    /// <summary>Shares the identity between demand lookups and completion paints.</summary>
+    /// <param name="window">Owner of an application icon.</param>
+    /// <param name="path">Target path.</param>
+    /// <param name="pixels">Physical icon size.</param>
+    /// <param name="version">Current file metadata.</param>
+    /// <returns>Exact process or file identity.</returns>
+    private static Identity KeyFor(WindowItem? window, string path, int pixels, (long Modified, long Size) version) =>
+        window is null
+            ? new Identity(path, pixels, 0, 0, 0, 0, version)
+            : new Identity(path, pixels, window.Handle, window.ProcessId, window.ProcessStartTime, window.ThreadId, default);
+
     /// <summary>Finds a cached lookup or queues it on the bounded discovery worker.</summary>
     /// <param name="window">The window identity for a live task.</param>
     /// <param name="path">The application or shortcut path.</param>
@@ -189,9 +227,7 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     /// <returns>A cached entry, or null on a miss.</returns>
     private Entry? Find(WindowItem? window, string path, int pixels, long now, (long Modified, long Size) version = default)
     {
-        var key = window is null
-            ? new Identity(path, pixels, 0, 0, 0, 0, version)
-            : new Identity(path, pixels, window.Handle, window.ProcessId, window.ProcessStartTime, window.ThreadId, default);
+        var key = KeyFor(window, path, pixels, version);
         lock (_gate)
         {
             if (_disposed)
