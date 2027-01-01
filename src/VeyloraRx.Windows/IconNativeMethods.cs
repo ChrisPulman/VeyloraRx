@@ -66,8 +66,15 @@ internal static unsafe partial class NativeMethods
     /// <param name="root">The drive root.</param>
     /// <returns>Drive type.</returns>
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-    [LibraryImport("kernel32.dll", StringMarshalling = StringMarshalling.Utf16)]
-    internal static partial uint GetDriveTypeW(string root);
+    [LibraryImport("kernel32.dll")]
+    internal static partial uint GetDriveTypeW(char* root);
+
+    /// <summary>Reads attributes from a temporary null-terminated path.</summary>
+    /// <param name="path">Local path or ancestor.</param>
+    /// <returns>Attributes, or all bits set on failure.</returns>
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [LibraryImport("kernel32.dll")]
+    internal static partial FileAttributes GetFileAttributesW(char* path);
 
     /// <summary>Requests an owned Windows stock icon.</summary>
     /// <param name="id">Windows stock icon identifier.</param>

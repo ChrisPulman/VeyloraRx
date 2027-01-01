@@ -1,5 +1,13 @@
 # Windows x64 preview verification
 
+## Thumbnail lookup and icon pressure
+
+Release run `eacf36d02c2f4435ab5b270524d70c4e` on `978218f` passed 1,763 TUnit tests across 16 suites with no skips. Combined coverage reached 100% of lines and branches across 309 production files without exclusions.
+
+The 17 additional suffixes passed size, casing, locality and cloud recall checks. The tests observed zero managed bytes on the calling thread during 1,024 warmed eligibility passes over all added suffixes and during 32 local path validations at both one and twelve child directories. These figures exclude pool warm-up, COM, icon creation and drawing. Native empty PDF and CR3 fixtures exercised cache misses and type fallback. Real provider artwork depends on the Windows thumbnail cache.
+
+A separate synthetic probe visited distinct 48-pixel keys in fixed order five times, waiting for a fake loader to complete each miss before proceeding. With 128 keys the first pass missed 128 times and the next four missed zero times. With 129 keys every pass missed 129 times. This establishes an eviction problem in the shared icon cache under sequential scans. Actual asynchronous repaint frequency across several Explorer windows still needs measurement.
+
 ## Desktop theme layouts and motion
 
 Run `d987f5d986dd4096bb87a2459fb951fc` included the shortcut changes from `db57832` in the desktop and Windows suites. All 1,752 TUnit tests in 16 suites passed with no skips. The combined verifier reported 100% line and branch coverage across 309 production files without exclusions. Both win-x64 Native AOT publish directories contained zero DLLs. The combined Release build finished with zero warnings and errors.

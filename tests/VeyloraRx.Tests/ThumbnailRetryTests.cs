@@ -116,13 +116,16 @@ public sealed class ThumbnailRetryTests
     }
 
     /// <summary>Discards a thumbnail already loading when its folder is refreshed.</summary>
+    /// <param name="image">Path being refreshed.</param>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
-    public async Task RefreshImagesDiscardsLateResult()
+    [Arguments(@"C:\Photos\Late.png")]
+    [Arguments(@"C:\Photos\Late.xlsx")]
+    [Arguments(@"C:\Photos\Late.dng")]
+    public async Task RefreshImagesDiscardsLateResult(string image)
     {
         const int ExpectedAttempts = 2;
         const string Folder = @"C:\Photos";
-        const string Image = @"C:\Photos\Late.png";
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var resume = new ManualResetEventSlim();
@@ -142,14 +145,14 @@ public sealed class ThumbnailRetryTests
             },
             () => _ = ready.Release());
 
-        _ = icons.Get(null, Image, Large, 0);
+        _ = icons.Get(null, image, Large, 0);
         await started.Task.WaitAsync(Deadline);
         icons.RefreshImages(Folder);
-        _ = icons.Get(null, Image, Large, 0);
+        _ = icons.Get(null, image, Large, 0);
         resume.Set();
         await released.Task.WaitAsync(Deadline);
         await Assert.That(await ready.WaitAsync(Deadline)).IsTrue();
         await Assert.That(attempts).IsEqualTo(ExpectedAttempts);
-        await Assert.That(icons.Get(null, Image, Large, 0)).IsNotNull();
+        await Assert.That(icons.Get(null, image, Large, 0)).IsNotNull();
     }
 }
