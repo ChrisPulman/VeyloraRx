@@ -24,20 +24,11 @@ internal sealed partial class DriveCatalog
     /// <summary>Maximum packed bytes retained by the active generation.</summary>
     private const int DefaultBudget = 48 * 1024 * 1024;
 
-    /// <summary>Serializes use of the shared scratch buffers across launcher and browser workers.</summary>
-    private readonly Lock _rankingGate = new();
+    /// <summary>Bound retained scratch storage independently of the number of Explorer windows.</summary>
+    private const int RetainedRankings = 4;
 
-    /// <summary>Per-ranking-worker scratch names.</summary>
-    private readonly List<string> _matches = [with(capacity: Limit)];
-
-    /// <summary>Collects live names under the ranking gate without allocating a callback per keystroke.</summary>
-    private readonly Func<string, bool> _collectLive;
-
-    /// <summary>Reused result builder.</summary>
-    private readonly List<SearchResult> _ranked = [with(capacity: Limit)];
-
-    /// <summary>Deduplicates cached and personal files.</summary>
-    private readonly HashSet<string> _seen = [with(StringComparer.OrdinalIgnoreCase)];
+    /// <summary>Idle buffers, accessed only while holding the snapshot lock.</summary>
+    private readonly Stack<Ranking> _idle = new(RetainedRankings);
 
     /// <summary>User-local database directory.</summary>
     private readonly string _directory;
@@ -65,15 +56,7 @@ internal sealed partial class DriveCatalog
 
     /// <summary>Initializes a new instance of the <see cref="DriveCatalog"/> class.</summary>
     /// <param name="directory">Private cache directory.</param>
-    internal DriveCatalog(string directory)
-    {
-        _directory = directory;
-        _collectLive = path =>
-        {
-            _matches.Add(path);
-            return _matches.Count < Limit;
-        };
-    }
+    internal DriveCatalog(string directory) => _directory = directory;
 
     /// <summary>Gets the root discovery strategy.</summary>
     internal Func<string[]> Roots { get; init; } = DriveScan.Roots;
@@ -283,57 +266,47 @@ internal sealed partial class DriveCatalog
     /// <returns>Bounded results.</returns>
     internal IReadOnlyList<SearchResult> Search(string term, IReadOnlyList<SearchResult> local, Func<bool> obsolete, CancellationToken token)
     {
-        if (FileQuery.Parse(term) is { } query)
+        if (term.Length == 0)
         {
-            return Filter(query, obsolete, token);
+            return local;
         }
 
-        lock (_rankingGate)
+        token.ThrowIfCancellationRequested();
+        DriveUpdates? live;
+        DrivePage[] pages;
+        Ranking? ranking;
+        lock (_snapshotGate)
         {
-            if (term.Length == 0)
+            live = _updates;
+            pages = _pages;
+            _ = _idle.TryPop(out ranking);
+        }
+
+        ranking ??= new();
+        try
+        {
+            if (FileQuery.Parse(term) is { } query)
             {
-                return local;
+                ranking.Filter(pages, live, query, obsolete, token);
+            }
+            else
+            {
+                ranking.Rank(pages, live, term, local, obsolete, token);
             }
 
-            DriveUpdates? live;
-            DrivePage[] pages;
+            token.ThrowIfCancellationRequested();
+            return ranking.Snapshot();
+        }
+        finally
+        {
+            ranking.Clear();
             lock (_snapshotGate)
             {
-                live = _updates;
-                pages = _pages;
-            }
-
-            var matches = _matches;
-            var results = _ranked;
-            var seen = _seen;
-            matches.Clear();
-            results.Clear();
-            seen.Clear();
-            if (live is not null && !live.Visit(term, _collectLive, obsolete, token))
-            {
-                matches.Clear();
-                return [];
-            }
-
-            foreach (var path in matches)
-            {
-                _ = seen.Add(path);
-                results.Add(new(Path.GetFileName(path), path, SearchResultKind.File));
-            }
-
-            AddLocal(local, live);
-            foreach (var page in pages)
-            {
-                token.ThrowIfCancellationRequested();
-                if (results.Count == Limit || obsolete())
+                if (_idle.Count < RetainedRankings)
                 {
-                    break;
+                    _idle.Push(ranking);
                 }
-
-                Append(page, term, live, matches, seen, results);
             }
-
-            return [.. results];
         }
     }
 
@@ -509,72 +482,6 @@ internal sealed partial class DriveCatalog
             {
                 System.Buffers.ArrayPool<char>.Shared.Return(rented);
             }
-        }
-    }
-
-    /// <summary>Evaluates live changes and indexed candidates without holding shared locks during file I/O.</summary>
-    /// <param name="query">Parsed predicates.</param>
-    /// <param name="obsolete">Whether a newer launcher request is pending.</param>
-    /// <param name="token">Search lifetime.</param>
-    /// <returns>Matching files in publication order, with live changes first.</returns>
-    private List<SearchResult> Filter(FileQuery query, Func<bool> obsolete, CancellationToken token)
-    {
-        DriveUpdates? live;
-        DrivePage[] pages;
-        lock (_snapshotGate)
-        {
-            live = _updates;
-            pages = _pages;
-        }
-
-        var results = new List<SearchResult>(Limit);
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (live is not null)
-        {
-            live.TrackWrites();
-            if (!live.Visit(query.Name, path => Accept(path, path), obsolete, token))
-            {
-                results.Clear();
-                return results;
-            }
-        }
-
-        Func<ReadOnlySpan<char>, string?, bool> accept = Accept;
-        Func<ReadOnlySpan<char>, ReadOnlySpan<char>, bool> visit = (directory, name) => VisitCandidate(directory, name, live, accept);
-        foreach (var page in pages)
-        {
-            token.ThrowIfCancellationRequested();
-            if (results.Count == Limit || obsolete())
-            {
-                break;
-            }
-
-            page.Visit(query.Name, visit);
-        }
-
-        return results;
-
-        bool Accept(ReadOnlySpan<char> candidate, string? existing)
-        {
-            token.ThrowIfCancellationRequested();
-            if (obsolete())
-            {
-                return false;
-            }
-
-            if (!query.MatchesPath(candidate) || seen.GetAlternateLookup<ReadOnlySpan<char>>().Contains(candidate))
-            {
-                return true;
-            }
-
-            var path = existing ?? new string(candidate);
-            if (query.MatchesData(path, null, obsolete, token))
-            {
-                _ = seen.Add(path);
-                results.Add(new(Path.GetFileName(path), path, SearchResultKind.File));
-            }
-
-            return results.Count < Limit;
         }
     }
 
@@ -790,21 +697,6 @@ internal sealed partial class DriveCatalog
         {
             volumes[index].Pages = pages;
             Publish(volumes, "Indexing", changed, token);
-        }
-    }
-
-    /// <summary>Fills unused positions from the personal ranking.</summary>
-    /// <param name="local">Ranked matches.</param>
-    /// <param name="live">Pending changes.</param>
-    private void AddLocal(IReadOnlyList<SearchResult> local, DriveUpdates? live)
-    {
-        for (var i = 0; i < local.Count && _ranked.Count < Limit; i++)
-        {
-            var item = local[i];
-            if (live?.Contains(item.Target) != true && _seen.Add(item.Target))
-            {
-                _ranked.Add(item);
-            }
         }
     }
 
