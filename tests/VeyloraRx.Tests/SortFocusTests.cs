@@ -2,6 +2,7 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using VeyloraRx.Shelf;
 using static VeyloraRx.NativeMethods;
 
 namespace VeyloraRx.Tests;
@@ -19,6 +20,32 @@ public sealed partial class DesktopTests
     {
         var trace = await SessionTrace(() => CheckReverseSortFocus(selected));
         await Assert.That(trace).IsEqualTo("True|True|True|True|True|True");
+    }
+
+    /// <summary>Prevents a filtered-out focus target from selecting the row left in its place.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task FilterRemovesUnselectedFocus()
+    {
+        var trace = await SessionTrace(static () =>
+        {
+            const uint SetCaret = 0x19E;
+            const uint SetAnchor = 0x19C;
+            using var fixture = new FilesFixture();
+            using var browser = fixture.Host.OpenExplorer(fixture.Data);
+            WaitBrowser(fixture, browser, InitialFileCount);
+            var list = GetDlgItem(browser.Window, Desktop.FolderList);
+            _ = SendMessage(list, SetBrowserSelection, 0, -1);
+            _ = SendMessage(list, SetCaret, 0, 0);
+            _ = SendMessage(list, SetAnchor, 0, 0);
+            var token = CancellationToken.None;
+            var snapshot = FolderSnapshot.Read(fixture.Data, FolderOrder.Name, token);
+            var previous = new FolderView(snapshot, string.Empty, token);
+            var filtered = new FolderView(snapshot, Path.GetFileName(fixture.File), token);
+            fixture.Host.RefreshSelection(list, previous, filtered);
+            return [SendMessage(list, FileCountMessage, 0, 0).ToString(), SendMessage(list, SelectedFileCount, 0, 0).ToString()];
+        });
+        await Assert.That(trace).IsEqualTo("1|0");
     }
 
     /// <summary>Changes the display order in a private Explorer window.</summary>

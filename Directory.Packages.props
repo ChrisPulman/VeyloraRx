@@ -5,7 +5,7 @@
     <PrimitivesVersion>11.2.0</PrimitivesVersion>
   </PropertyGroup>
   <ItemGroup>
-    <PackageVersion Include="ReactiveDB" Version="0.1.0-alpha.1" />
+    <PackageVersion Include="ReactiveDB" Version="0.1.0-alpha.2" />
     <PackageVersion Include="ReactiveUI.Primitives" Version="$(PrimitivesVersion)" />
     <PackageVersion Include="ReactiveUI.Primitives.Async" Version="$(PrimitivesVersion)" />
     <PackageVersion Include="CP.ReactiveUI.Primitives.Windows" Version="3.0.0" />

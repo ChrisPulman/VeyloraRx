@@ -31,7 +31,7 @@ VeyloraRx owns its C# implementation, branding, configuration and release proces
 | Pin in [Directory.Packages.props](Directory.Packages.props) | Intended use |
 |---|---|
 | ReactiveUI.Primitives 11.2.0 | Reactive state and UI signals. Includes transitive Primitives.Core and ReactiveUI.Disposables. |
-| ReactiveDB 0.1.0-alpha.1 | Drive search persistence. Keep the database and serialization on the worker and query published packed pages in memory. |
+| ReactiveDB 0.1.0-alpha.2 | Drive search persistence. Keep the database and serialization on the worker and query published packed pages in memory. |
 | ReactiveUI.Primitives.Async 11.2.0 | Available for a proven asynchronous observable boundary. Use normal cancellable BCL I/O first. Add a reference only if it simplifies a measured pipeline and passes publish checks. |
 | CP.ReactiveUI.Primitives.Windows 3.0.0 | Unreferenced in delivered projects. The successful theme probe also published six DLLs totalling 8,398,488 bytes. |
 | TUnit 1.96.0 and Microsoft.Testing.Extensions.CodeCoverage 18.12.0 | Test projects and coverage only. All assertions use TUnit. |
