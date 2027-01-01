@@ -44,6 +44,9 @@ public sealed record UserSettings
     /// <summary>Gets whether the dock hides automatically.</summary>
     public bool DockAutoHide { get; init; }
 
+    /// <summary>Gets whether Windows-style taskbar applications align left instead of centre.</summary>
+    public bool WindowsLeftAligned { get; init; }
+
     /// <summary>Gets the bar screen edge.</summary>
     public string BarEdge { get; init; } = "top";
 

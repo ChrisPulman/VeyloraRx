@@ -149,8 +149,8 @@ public sealed class SettingsTests
         }
 
         await Assert.That(ThemePresets.Resolve("System", false)).IsEqualTo(ThemePresets.Resolve("Light", false));
-        await Assert.That(ThemePresets.Resolve("Dark", true).Background).IsEqualTo("#202020");
-        await Assert.That(ThemePresets.Resolve("Dark", true).Foreground).IsEqualTo("#FAFAFA");
+        await Assert.That(ThemePresets.Resolve("Dark", true).Background).IsEqualTo("#111723");
+        await Assert.That(ThemePresets.Resolve("Dark", true).Foreground).IsEqualTo("#F0F5FD");
         await Assert.That(static () => ThemePresets.Resolve("bad", false)).Throws<ArgumentException>();
 
         foreach (var edge in new[] { "left", "right", "top", "bottom" })
@@ -203,9 +203,9 @@ public sealed class SettingsTests
     {
         var families = new[]
         {
-            (Name: "Windows11", Family: ThemeFamily.Windows, Light: new ThemePalette("#F3F6FC", "#182335", "#005FB8"), Dark: new ThemePalette("#20242C", "#F4F7FD", "#65BFFF")),
-            (Name: "macOS27", Family: ThemeFamily.Mac, Light: new ThemePalette("#F5F3FC", "#241D36", "#6441C1"), Dark: new ThemePalette("#1B1926", "#FAF7FF", "#BEA3FF")),
-            (Name: "Plasma45", Family: ThemeFamily.Plasma, Light: new ThemePalette("#EFF1F4", "#23262B", "#00679C"), Dark: new ThemePalette("#23262B", "#EFF3F7", "#49BCFF")),
+            (Name: "Windows11", Family: ThemeFamily.Windows, Light: new ThemePalette("#F3F3F3", "#1A1A1A", "#005FB8"), Dark: new ThemePalette("#202020", "#FFFFFF", "#60CDFF")),
+            (Name: "macOS27", Family: ThemeFamily.Mac, Light: new ThemePalette("#F5F5F7", "#1D1D1F", "#0064D2"), Dark: new ThemePalette("#232326", "#F5F5F7", "#64B5FF")),
+            (Name: "Plasma45", Family: ThemeFamily.Plasma, Light: new ThemePalette("#EFF0F1", "#232629", "#006B9E"), Dark: new ThemePalette("#232629", "#FCFCFC", "#3DAEE9")),
         };
         var context = new SettingsJsonContext();
         const int PresetCount = 14;

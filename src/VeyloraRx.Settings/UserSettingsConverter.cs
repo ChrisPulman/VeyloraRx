@@ -58,6 +58,7 @@ internal sealed class UserSettingsConverter : JsonConverter<UserSettings>
         writer.WriteBoolean("showClock", value.ShowClock);
         writer.WriteBoolean("dockReserve", value.DockReserve);
         writer.WriteBoolean("dockAutoHide", value.DockAutoHide);
+        writer.WriteBoolean("windowsLeftAligned", value.WindowsLeftAligned);
         writer.WriteString("barEdge", value.BarEdge);
         writer.WriteString("revealShortcut", value.RevealShortcut);
         writer.WriteBoolean("windowsIndex", value.WindowsIndex);
@@ -118,6 +119,11 @@ internal sealed class UserSettingsConverter : JsonConverter<UserSettings>
     /// <returns>Updated settings.</returns>
     private static UserSettings ApplyOther(UserSettings settings, JsonProperty property)
     {
+        if (property.NameEquals("windowsLeftAligned"))
+        {
+            return settings with { WindowsLeftAligned = property.Value.GetBoolean() };
+        }
+
         if (property.NameEquals("persistDriveCache"))
         {
             return settings with { PersistDriveCache = property.Value.GetBoolean() };
@@ -133,11 +139,17 @@ internal sealed class UserSettingsConverter : JsonConverter<UserSettings>
             return settings with { DockReserve = property.Value.GetBoolean() };
         }
 
-        if (property.NameEquals("dockAutoHide"))
-        {
-            return settings with { DockAutoHide = property.Value.GetBoolean() };
-        }
+        return property.NameEquals("dockAutoHide")
+            ? settings with { DockAutoHide = property.Value.GetBoolean() }
+            : ApplyBar(settings, property);
+    }
 
+    /// <summary>Reads bar and session options.</summary>
+    /// <param name="settings">Current settings.</param>
+    /// <param name="property">JSON field.</param>
+    /// <returns>Updated settings.</returns>
+    private static UserSettings ApplyBar(UserSettings settings, JsonProperty property)
+    {
         if (property.NameEquals("barEdge"))
         {
             return settings with { BarEdge = property.Value.GetString()! };

@@ -192,7 +192,7 @@ public sealed partial class DesktopTests
             "workspace", "open", "prefix", ShellModel.EditPlanVerb, ShellModel.ZoneVerb, RoutingRevealVerb, "quit", "plan", "task", "dismiss", "copy", "explorer",
             RoutingLaunchVerb, RoutingShelfVerb, RoutingControlVerb, ShellModel.NativeVerb, ShellModel.ConflictVerb,
             OutputReading.Verb, ShellModel.CacheVerb, ShellModel.RebuildVerb,
-            "rescan", "autohide", "reserve", RoutingWindowVerb, "desktop", "layout", "screens", "takeover", "history", "clock", "edge", "theme", "reload",
+            "rescan", "windows-alignment", "autohide", "reserve", RoutingWindowVerb, "desktop", "layout", "screens", "takeover", "history", "clock", "edge", "theme", "reload",
         ];
         foreach (var action in actions)
         {

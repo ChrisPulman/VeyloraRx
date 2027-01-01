@@ -1,5 +1,11 @@
 # Windows x64 preview verification
 
+## Desktop theme layouts and motion
+
+Run `d987f5d986dd4096bb87a2459fb951fc` included the shortcut changes from `db57832` in the desktop and Windows suites. All 1,752 TUnit tests in 16 suites passed with no skips. The combined verifier reported 100% line and branch coverage across 309 production files without exclusions. Both win-x64 Native AOT publish directories contained zero DLLs. The combined Release build finished with zero warnings and errors.
+
+Private desktop tests checked the taskbar button positions after switching families and alignment, displaced appbar grants, timer failure, delayed frames and return to the resting bounds. The trajectory calculation allocated zero managed bytes across 1,024 warmed samples per family. The [light and dark previews](Appearance.md) were rendered offscreen using the production gallery and button painters. These checks do not establish frame rates or visual parity with other operating systems.
+
 ## Windows shortcut creation
 
 Release run `6cc5fab658ef412088cc6047dca565ad` on base `d6985f1` used ReactiveDB 0.1.0-alpha.2. All 1,746 TUnit tests in 16 suites passed without skips. The combined verifier confirmed 100% line and branch coverage across 307 production files without exclusions.

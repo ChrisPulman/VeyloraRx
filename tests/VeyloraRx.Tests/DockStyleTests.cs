@@ -20,9 +20,9 @@ public sealed class DockStyleTests
         const int Tile = 44;
         const int Padding = 8;
         const int MediumCapacity = 4;
-        const int DesktopIcon = 32;
+        const int DesktopIcon = 24;
         const int MacIcon = 48;
-        const int PlasmaRadius = 5;
+        const int PlasmaRadius = 10;
         await Assert.That(DockStyle.Capacity(Wide, Tile, Padding)).IsEqualTo(DisplayStrip.Capacity);
         await Assert.That(DockStyle.Capacity(Medium, Tile, Padding)).IsEqualTo(MediumCapacity);
         await Assert.That(DockStyle.Capacity(Tiny, Tile, Padding)).IsEqualTo(0);

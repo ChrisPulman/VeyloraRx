@@ -32,9 +32,14 @@ Open **Settings → Appearance and themes** or type `#` in the launcher. Click a
 
 Choose **Automatic**, **Light** or **Dark** for each style. Automatic follows the Windows app colour preference. The original VeyloraRx presets are still available. The choice applies to VeyloraRx on all displays and leaves the Windows theme and wallpaper alone.
 
-[![VeyloraRx appearance gallery showing all three desktop styles and the five original themes](docs/Appearance.png)](docs/Appearance.md)
+<a href="docs/Appearance.md">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/ThemeGalleryDark.png">
+    <img src="docs/ThemeGalleryLight.png" alt="VeyloraRx theme gallery with Windows, macOS, Plasma and original choices">
+  </picture>
+</a>
 
-[Compare all six light and dark previews and see the theme commands](docs/Appearance.md).
+[Compare the presets and see the theme commands](docs/Appearance.md). The Windows 11 style starts centred. Choose **Windows taskbar alignment** in VeyloraRx Settings to move the group to the left. [Desktop research and motion](docs/Desktop-themes.md) covers the four layouts and how Windows accessibility preferences affect animation.
 
 ## Displays, desktops and layouts
 

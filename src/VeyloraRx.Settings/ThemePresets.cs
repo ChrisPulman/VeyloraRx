@@ -32,19 +32,19 @@ public static class ThemePresets
     public static ThemePalette Resolve(string name, bool systemDark) => name switch
     {
         "System" => Resolve(systemDark ? "Dark" : "Light", systemDark),
-        "Light" => new("#F5F5F5", "#151515", "#0067C0"),
-        "Dark" => new("#202020", "#FAFAFA", "#60CDFF"),
+        "Light" => new("#FCFDFF", "#15263D", "#155DAE"),
+        "Dark" => new("#111723", "#F0F5FD", "#79E1DA"),
         "Midnight" => new("#101827", "#E6EDF7", "#A5B4FC"),
         "HighContrast" => new("#000000", "#FFFFFF", "#FFFF00"),
         "Windows11" => Resolve(systemDark ? "Windows11Dark" : "Windows11Light", systemDark),
-        "Windows11Light" => new("#F3F6FC", "#182335", "#005FB8"),
-        "Windows11Dark" => new("#20242C", "#F4F7FD", "#65BFFF"),
+        "Windows11Light" => new("#F3F3F3", "#1A1A1A", "#005FB8"),
+        "Windows11Dark" => new("#202020", "#FFFFFF", "#60CDFF"),
         "macOS27" => Resolve(systemDark ? "macOS27Dark" : "macOS27Light", systemDark),
-        "macOS27Light" => new("#F5F3FC", "#241D36", "#6441C1"),
-        "macOS27Dark" => new("#1B1926", "#FAF7FF", "#BEA3FF"),
+        "macOS27Light" => new("#F5F5F7", "#1D1D1F", "#0064D2"),
+        "macOS27Dark" => new("#232326", "#F5F5F7", "#64B5FF"),
         "Plasma45" => Resolve(systemDark ? "Plasma45Dark" : "Plasma45Light", systemDark),
-        "Plasma45Light" => new("#EFF1F4", "#23262B", "#00679C"),
-        "Plasma45Dark" => new("#23262B", "#EFF3F7", "#49BCFF"),
+        "Plasma45Light" => new("#EFF0F1", "#232629", "#006B9E"),
+        "Plasma45Dark" => new("#232629", "#FCFCFC", "#3DAEE9"),
         _ => throw new ArgumentException("theme: unknown preset.", nameof(name)),
     };
 }

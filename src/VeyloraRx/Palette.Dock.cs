@@ -2,6 +2,7 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using VeyloraRx.Core;
 using VeyloraRx.Settings;
 using static VeyloraRx.NativeMethods;
 using static VeyloraRx.PanelGrid;
@@ -20,21 +21,30 @@ internal sealed partial class Palette
     internal void DockButton(in DrawRequest item, string label, bool selected, bool running, Windows.ApplicationIcon? applicationIcon)
     {
         const int TileInset = 4;
-        const int MarkerSpace = 10;
-        const int AngularRadius = 3;
-        const int SoftRadius = 8;
         const int BadgeHeight = 18;
         var dc = item.Context;
         var bounds = item.Bounds;
         _ = FillRect(dc, in bounds, Brush);
         var inset = Scale(TileInset);
         var tile = Box(bounds.Left + inset, bounds.Top + inset, bounds.Right - inset, bounds.Bottom - inset);
-        if (selected)
+        if (item.Id == (uint)ShellPage.Calendar)
         {
-            Round(dc, tile, Tint, Tint, Scale(Family == ThemeFamily.Plasma ? AngularRadius : SoftRadius));
+            Text(dc, label, bounds, Small, Foreground, Center);
+            return;
         }
 
-        var image = bounds with { Bottom = bounds.Bottom - Scale(MarkerSpace) };
+        if (item.Id == (uint)ShellPage.Search)
+        {
+            DockSearch(dc, tile, selected);
+            return;
+        }
+
+        if (selected)
+        {
+            SelectedTile(dc, tile);
+        }
+
+        var image = DockImage(bounds);
         var style = DockStyle.For(Family);
         if (!DrawApplication(dc, applicationIcon, image, style.Icon))
         {
@@ -51,6 +61,49 @@ internal sealed partial class Palette
         {
             Text(dc, label, bounds with { Top = bounds.Bottom - Scale(BadgeHeight) }, Small, Accent, Center);
         }
+    }
+
+    /// <summary>Paints the active tile background.</summary>
+    /// <param name="dc">Device context.</param>
+    /// <param name="tile">Tile bounds.</param>
+    private void SelectedTile(nint dc, NativeRect tile)
+    {
+        const int AngularRadius = 3;
+        const int SoftRadius = 8;
+        if (Family == ThemeFamily.Mac)
+        {
+            GlassRim(dc, tile, Tint, Scale(SoftRadius));
+            return;
+        }
+
+        Round(dc, tile, Tint, Tint, Scale(Family == ThemeFamily.Plasma ? AngularRadius : SoftRadius));
+    }
+
+    /// <summary>Reserves the Mac running indicator gutter.</summary>
+    /// <param name="bounds">Button bounds.</param>
+    /// <returns>Art bounds.</returns>
+    private NativeRect DockImage(NativeRect bounds)
+    {
+        const int MarkerSpace = 10;
+        return Family == ThemeFamily.Mac ? bounds with { Bottom = bounds.Bottom - Scale(MarkerSpace) } : bounds;
+    }
+
+    /// <summary>Draws the Fluent search capsule or the compact Plasma launcher.</summary>
+    /// <param name="dc">Paint target.</param>
+    /// <param name="tile">Button content area.</param>
+    /// <param name="selected">Pressed or focused state.</param>
+    private void DockSearch(nint dc, NativeRect tile, bool selected)
+    {
+        if (Family == ThemeFamily.Windows)
+        {
+            var box = tile with { Top = tile.Top + Scale(DotSize), Bottom = tile.Bottom - Scale(DotSize) };
+            Round(dc, box, Surface, selected ? Accent : Line, Scale(PillCorner));
+            Text(dc, TileText.Search, box with { Right = box.Left + Scale(TileSize) }, Symbols, Foreground, Center);
+            Text(dc, "Search", box with { Left = box.Left + Scale(TileSize) }, Font, Foreground, SingleLine);
+            return;
+        }
+
+        Text(dc, TileText.Search, tile, Symbols, Accent, Center);
     }
 
     /// <summary>Paints dots on Mac, a top highlight on Plasma and a bottom bar on Windows.</summary>

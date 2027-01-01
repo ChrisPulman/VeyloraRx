@@ -131,7 +131,7 @@ public sealed partial class DesktopTests
         var valid = true;
         foreach (var name in ThemePresets.Names)
         {
-            using var colors = new Palette(name, dark ? Larger : Normal, dark);
+            using var colors = new Palette(name, dark ? Larger : Normal, dark) { LeftAligned = dark };
             var grid = new PanelGrid(colors.Scale(metrics.Width), colors.Scale(metrics.Height), colors, metrics);
             var row = new Tile("Settings", "open", "Settings");
             colors.Panel(dc, grid, ShellPage.Settings, row, 1, "Display");

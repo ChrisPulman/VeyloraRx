@@ -20,6 +20,9 @@ internal sealed partial class Palette : IDisposable
     /// <summary>Defines the text size.</summary>
     private const int TextSize = 15;
 
+    /// <summary>Standard Fluent body size.</summary>
+    private const int FluentBody = 14;
+
     /// <summary>Defines the regular.</summary>
     private const int Regular = 400;
 
@@ -119,19 +122,9 @@ internal sealed partial class Palette : IDisposable
         SyncError = Swatch("#B82032", "#FF858D");
         SyncBlue = Swatch("#0068AF", "#62B9FF");
         SyncGreen = Swatch("#007542", "#60D78E");
-        if (Family != ThemeFamily.VeyloraRx || theme is "HighContrast" or "Midnight")
-        {
-            Background = Color(colors.Background);
-            Foreground = Color(colors.Foreground);
-            Accent = Color(colors.Accent);
-        }
-        else
-        {
-            Background = Swatch("#FCFDFF", "#111723");
-            Foreground = Swatch("#15263D", "#F0F5FD");
-            Accent = Swatch("#155DAE", "#79E1DA");
-        }
-
+        Background = Color(colors.Background);
+        Foreground = Color(colors.Foreground);
+        Accent = Color(colors.Accent);
         if (theme == "HighContrast")
         {
             Muted = Foreground;
@@ -160,8 +153,9 @@ internal sealed partial class Palette : IDisposable
 
         Brush = CreateSolidBrush(Background);
         Field = CreateSolidBrush(Surface);
-        Font = FontFor(TextSize, Regular);
-        Strong = FontFor(TextSize, Semibold);
+        var body = Family == ThemeFamily.Windows ? FluentBody : TextSize;
+        Font = FontFor(body, Regular);
+        Strong = FontFor(body, Semibold);
         Small = FontFor(SmallSize, Regular);
         SearchFont = FontFor(QuerySize, Regular);
         Heading = FontFor(HeadingSize, Semibold);
@@ -171,6 +165,9 @@ internal sealed partial class Palette : IDisposable
 
     /// <summary>Gets the family used to arrange and draw this surface.</summary>
     internal ThemeFamily Family { get; }
+
+    /// <summary>Gets or sets the Windows taskbar preference sampled when rebuilding display resources.</summary>
+    internal bool LeftAligned { get; set; }
 
     /// <summary>Gets the Windows preference sampled when the palette was created.</summary>
     internal bool SystemDark { get; }

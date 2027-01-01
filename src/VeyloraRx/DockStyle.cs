@@ -23,17 +23,20 @@ internal readonly record struct DockStyle(int Tile, int Height, int Padding, int
     /// <summary>Windows task tile width.</summary>
     private const int WindowsTile = 44;
 
-    /// <summary>Windows floating dock height.</summary>
-    private const int WindowsHeight = 56;
+    /// <summary>Windows edge panel height.</summary>
+    private const int WindowsHeight = 48;
 
     /// <summary>Windows content inset.</summary>
     private const int WindowsPadding = 8;
 
     /// <summary>Windows outer rounding.</summary>
-    private const int WindowsRadius = 14;
+    private const int WindowsRadius = 0;
 
     /// <summary>Standard desktop icon size.</summary>
     private const int DesktopIcon = 32;
+
+    /// <summary>Windows taskbar icons measured at standard scale.</summary>
+    private const int WindowsIcon = 24;
 
     /// <summary>Mac task tile width.</summary>
     private const int MacTile = 58;
@@ -54,16 +57,19 @@ internal readonly record struct DockStyle(int Tile, int Height, int Padding, int
     private const int PlasmaTile = 46;
 
     /// <summary>Plasma floating dock height.</summary>
-    private const int PlasmaHeight = 54;
+    private const int PlasmaHeight = 48;
 
     /// <summary>Plasma content inset.</summary>
     private const int PlasmaPadding = 4;
 
     /// <summary>Plasma outer rounding.</summary>
-    private const int PlasmaRadius = 5;
+    private const int PlasmaRadius = 10;
 
     /// <summary>Opposite content edges.</summary>
     private const int Twice = 2;
+
+    /// <summary>Gets the monitor inset for floating docks and edge-aligned taskbars.</summary>
+    internal int Inset => Radius == 0 ? 0 : Edge;
 
     /// <summary>Chooses the silhouette and icon scale for a desktop family.</summary>
     /// <param name="family">Selected desktop family.</param>
@@ -72,7 +78,7 @@ internal readonly record struct DockStyle(int Tile, int Height, int Padding, int
     {
         ThemeFamily.Mac => new(MacTile, MacHeight, MacPadding, MacRadius, MacIcon),
         ThemeFamily.Plasma => new(PlasmaTile, PlasmaHeight, PlasmaPadding, PlasmaRadius, DesktopIcon),
-        _ => new(WindowsTile, WindowsHeight, WindowsPadding, WindowsRadius, DesktopIcon),
+        _ => new(WindowsTile, WindowsHeight, WindowsPadding, WindowsRadius, WindowsIcon),
     };
 
     /// <summary>Fits tasks to the complete monitor width before compacting the visible dock.</summary>
