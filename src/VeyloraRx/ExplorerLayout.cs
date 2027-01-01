@@ -2,6 +2,7 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using VeyloraRx.Search;
 using VeyloraRx.Shelf;
 using static VeyloraRx.PanelGrid;
 
@@ -244,12 +245,41 @@ internal sealed class ExplorerLayout
         FilePart.Home => Known(Environment.SpecialFolder.UserProfile),
         FilePart.Desktop => Known(Environment.SpecialFolder.DesktopDirectory),
         FilePart.Documents => Known(Environment.SpecialFolder.MyDocuments),
-        FilePart.Downloads => Path.Combine(Known(Environment.SpecialFolder.UserProfile), "Downloads"),
+        FilePart.Downloads => SearchIndexOptions.DownloadsPath,
         FilePart.Pictures => Known(Environment.SpecialFolder.MyPictures),
         FilePart.Music => Known(Environment.SpecialFolder.MyMusic),
         FilePart.Videos => Known(Environment.SpecialFolder.MyVideos),
         _ => string.Empty,
     };
+
+    /// <summary>Resolves visible tab and sidebar targets without opening folders or switching tabs.</summary>
+    /// <param name="point">Packed signed client coordinates.</param>
+    /// <param name="tabs">The open histories used by this layout.</param>
+    /// <param name="places">Current sync roots in display order.</param>
+    /// <returns>A folder path, empty for a non-folder control, or null for the list and background.</returns>
+    internal string? DropLocation(long point, ExplorerTabs tabs, ReadOnlySpan<Tile> places)
+    {
+        const int CoordinateBits = 32;
+        var x = (int)point;
+        var y = (int)(point >> CoordinateBits);
+        for (var part = FilePart.Home; part < FilePart.End; part++)
+        {
+            var bounds = this[part].Bounds;
+            if (x < bounds.Left || x >= bounds.Right || y < bounds.Top || y >= bounds.Bottom)
+            {
+                continue;
+            }
+
+            return part switch
+            {
+                >= FilePart.Tab1 and <= FilePart.Tab8 => tabs[part - FilePart.Tab1],
+                >= FilePart.Cloud1 => places[part - FilePart.Cloud1].Target,
+                _ => Location(part),
+            };
+        }
+
+        return null;
+    }
 
     /// <summary>Updates text and state for the selected tab.</summary>
     /// <param name="tabs">Folder history.</param>

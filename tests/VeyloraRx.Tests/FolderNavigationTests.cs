@@ -11,6 +11,9 @@ namespace VeyloraRx.Tests;
 /// <summary>Checks folder-only navigation on isolated native file controls.</summary>
 public sealed partial class DesktopTests
 {
+    /// <summary>Shared layout setting for folder navigation tests.</summary>
+    private const string NavigationDensity = "Balanced";
+
     /// <summary>Checks tab order, history isolation and all-or-nothing limits.</summary>
     /// <returns>Assertion completion.</returns>
     [Test]
@@ -64,7 +67,7 @@ public sealed partial class DesktopTests
     {
         const int Height = 800;
         using var palette = new Palette("Dark", dpi);
-        var grid = new PanelGrid(width, Height, palette, ViewMetrics.Resolve("Balanced"));
+        var grid = new PanelGrid(width, Height, palette, ViewMetrics.Resolve(NavigationDensity));
         var layout = new ExplorerLayout(grid, palette, true);
         var edge = 0;
         foreach (var part in new[]
@@ -82,6 +85,40 @@ public sealed partial class DesktopTests
         await Assert.That(edge).IsLessThanOrEqualTo(width);
     }
 
+    /// <summary>Checks physical sidebar targets, virtual controls and refreshed account geometry.</summary>
+    /// <returns>Layout assertions.</returns>
+    [Test]
+    public async Task SidebarDropTargets()
+    {
+        const int Width = 1280;
+        const int Height = 800;
+        const int Dpi = 144;
+        const int ShiftBits = 32;
+        using var palette = new Palette("Dark", Dpi);
+        var grid = new PanelGrid(Width, Height, palette, ViewMetrics.Resolve(NavigationDensity));
+        var layout = new ExplorerLayout(grid, palette, false);
+        var tabs = new ExplorerTabs();
+        Tile[] places = [new("Work", BrowseLocation, @"D:\Work"), new("Personal", BrowseLocation, @"C:\Sync")];
+        layout.Update(tabs, FolderOrder.Name, false, places, false);
+        long Point(FilePart part)
+        {
+            var bounds = layout[part].Bounds;
+            return ((long)bounds.Top << ShiftBits) | (uint)bounds.Left;
+        }
+
+        var cloud = Point(FilePart.Cloud2);
+        await Assert.That(layout.DropLocation(cloud, tabs, places)).IsEqualTo(places[1].Target);
+        await Assert.That(layout.DropLocation(Point(FilePart.Documents), tabs, places)).IsEqualTo(ExplorerLayout.Location(FilePart.Documents));
+        foreach (var part in new[] { FilePart.Network, FilePart.Computer, FilePart.RecycleBin, FilePart.Drives, FilePart.NewTab, FilePart.CloseTab })
+        {
+            await Assert.That(layout.DropLocation(Point(part), tabs, places)).IsEmpty();
+        }
+
+        layout.Update(tabs, FolderOrder.Name, false, [], false);
+        await Assert.That(layout.DropLocation(cloud, tabs, [])).IsNotEqualTo(places[1].Target);
+        await Assert.That(layout.DropLocation(-1, tabs, [])).IsNull();
+    }
+
     /// <summary>Checks the full sidebar at laptop height with four sync accounts.</summary>
     /// <returns>Layout assertions.</returns>
     [Test]
@@ -91,7 +128,7 @@ public sealed partial class DesktopTests
         const int Height = 680;
         const int Dpi = 96;
         using var palette = new Palette("Dark", Dpi);
-        var grid = new PanelGrid(Width, Height, palette, ViewMetrics.Resolve("Balanced"));
+        var grid = new PanelGrid(Width, Height, palette, ViewMetrics.Resolve(NavigationDensity));
         var layout = new ExplorerLayout(grid, palette, false);
         var root = new Tile("Account", BrowseLocation, "root");
         layout.Update(new(), FolderOrder.Name, false, [root, root, root, root], false);

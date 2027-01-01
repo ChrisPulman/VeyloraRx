@@ -14,6 +14,12 @@ Recovery tests distinguish missing paths from a directory at the journal locatio
 
 The compact file list and Explorer resolve Ctrl+A, Ctrl+I, Ctrl+C, Ctrl+X and Ctrl+V from the same constants used to compile the native menu labels. The tests cover assigned and unassigned keys. Physical keyboard layouts and IME use remain to be qualified.
 
+## Folder tab and sidebar drops
+
+Release run `e7bcecbea0e4417f8cf52c05884a158c` on base `3235b2a` with ReactiveDB 0.1.0-alpha.2 passed 1,736 TUnit cases across 16 suites without skips. Combined line and branch coverage reached 100% across 306 production files without exclusions.
+
+A private desktop received a native file list at the coordinates of an inactive folder tab. The copy appeared in that folder and the current tab stayed selected. A drop on an inactive This PC tab started no transfer. Layout tests mapped two synthetic sync accounts and rejected virtual targets. A separate test set the offline attribute on a temporary file and verified that the destination stayed empty. Search tests checked the live Downloads registration and an unregistered identifier. These checks do not exercise a live sync provider or change folder redirection.
+
 ## NTFS publication under interruption
 
 Release run `05ce6ba842d046948125e306d93fcce3` used ReactiveDB 0.1.0-alpha.2. All 1,727 TUnit tests in 16 suites passed without skips. The verifier confirmed 100% line and branch coverage across 305 production files without exclusions. Both win-x64 Native AOT publishes contained zero DLLs.

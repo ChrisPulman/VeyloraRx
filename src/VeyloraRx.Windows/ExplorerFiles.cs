@@ -109,11 +109,11 @@ public static partial class ExplorerFiles
         var sourcePath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
         var destination = Destination(sourcePath, destinationDirectory);
         var attributes = File.GetAttributes(sourcePath);
+        CheckEntry(attributes, sourcePath);
         var directory = (attributes & FileAttributes.Directory) != 0;
         var parent = Path.GetDirectoryName(destination)!;
         if (directory)
         {
-            CheckEntry(attributes, sourcePath);
             sourcePath = ResolveDirectory(sourcePath);
             parent = ResolveDirectory(parent);
             if (parent.Equals(sourcePath, StringComparison.OrdinalIgnoreCase) || parent.StartsWith(sourcePath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
