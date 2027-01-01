@@ -35,6 +35,9 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     /// <summary>Posts a coalesced notification without waiting for the UI.</summary>
     private readonly Action _ready;
 
+    /// <summary>Most recently drawn pending request in the same eviction list.</summary>
+    private LinkedListNode<Entry>? _next;
+
     /// <summary>Limits concurrency to one shell lookup at a time.</summary>
     private bool _running;
 
@@ -139,7 +142,7 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal string? Executable(string path) => Find(null, path, 0, Environment.TickCount64)?.Executable;
 
-    /// <summary>Retries only immediate image previews on an explicit folder refresh.</summary>
+    /// <summary>Retries only immediate image and video previews on an explicit folder refresh.</summary>
     /// <param name="directory">Open directory, or empty for a virtual list.</param>
     internal void RefreshImages(string directory)
     {
@@ -200,8 +203,16 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
             {
                 if (node.Value.Expires > now)
                 {
-                    _recent.Remove(node);
-                    _recent.AddFirst(node);
+                    if (node != _recent.First)
+                    {
+                        _recent.Remove(node);
+                        _recent.AddFirst(node);
+                        if (node.Value.Pending)
+                        {
+                            _next = node;
+                        }
+                    }
+
                     return node.Value;
                 }
 
@@ -213,7 +224,8 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
                 Remove(_recent.Last!);
             }
 
-            _entries.Add(key, _recent.AddFirst(new Entry(key, window)));
+            _next = _recent.AddFirst(new Entry(key, window));
+            _entries.Add(key, _next);
             if (!_running)
             {
                 _running = ThreadPool.UnsafeQueueUserWorkItem(this, false);
@@ -229,14 +241,10 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     {
         lock (_gate)
         {
-            for (var node = _recent.First; node is not null; node = node.Next)
+            if (_next is { } node)
             {
-                if (!node.Value.Pending)
-                {
-                    continue;
-                }
-
                 node.Value.Pending = false;
+                Advance(node.Next);
                 return node;
             }
 
@@ -245,10 +253,27 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
         }
     }
 
+    /// <summary>Skips completed entries once when draining a batch, without a second queue.</summary>
+    /// <param name="candidate">First older entry after the request just taken or evicted.</param>
+    private void Advance(LinkedListNode<Entry>? candidate)
+    {
+        while (candidate is { Value.Pending: false })
+        {
+            candidate = candidate.Next;
+        }
+
+        _next = candidate;
+    }
+
     /// <summary>Removes an expired or displaced image on its owning thread.</summary>
     /// <param name="node">The entry to retire.</param>
     private void Remove(LinkedListNode<Entry> node)
     {
+        if (_next == node)
+        {
+            Advance(node.Next);
+        }
+
         _ = _entries.Remove(node.Value.Key);
         _recent.Remove(node);
         node.Value.Icon?.Dispose();
@@ -262,6 +287,7 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
             entry.Icon?.Dispose();
         }
 
+        _next = null;
         _recent.Clear();
         _entries.Clear();
     }

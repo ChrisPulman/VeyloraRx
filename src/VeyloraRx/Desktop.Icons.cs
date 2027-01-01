@@ -47,14 +47,20 @@ internal sealed partial class Desktop
         _ => null,
     };
 
-    /// <summary>Schedules a nonblocking notification on the window thread.</summary>
-    private void IconsReady()
+    /// <summary>Allows another worker completion to retry delivery after window loss or queue saturation.</summary>
+    /// <param name="panel">Destination window for the redraw.</param>
+    /// <param name="posted">Shared flag cleared when the UI processes the notification.</param>
+    internal static void PostIcons(nint panel, ref int posted)
     {
-        if (Interlocked.Exchange(ref _iconsPosted, 1) == 0)
+        if (panel != 0 && Interlocked.Exchange(ref posted, 1) == 0 && PostMessage(panel, IconsMessage, 0, 0) == 0)
         {
-            _ = PostMessage(Panel, IconsMessage, 0, 0);
+            Volatile.Write(ref posted, 0);
         }
     }
+
+    /// <summary>Schedules a nonblocking notification on the window thread.</summary>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private void IconsReady() => PostIcons(Panel, ref _iconsPosted);
 
     /// <summary>Invalidates the visible list, preview and populated dock buttons.</summary>
     private void RepaintIcons()

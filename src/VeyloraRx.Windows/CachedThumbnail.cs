@@ -7,7 +7,7 @@ using System.Runtime.InteropServices;
 
 namespace VeyloraRx.Windows;
 
-/// <summary>Reads existing Windows image previews on the bounded icon worker.</summary>
+/// <summary>Reads existing Windows image and video previews on the bounded icon worker.</summary>
 internal static unsafe partial class CachedThumbnail
 {
     /// <summary>Minimum physical size for preview artwork.</summary>
@@ -20,11 +20,12 @@ internal static unsafe partial class CachedThumbnail
     private static readonly Guid FactoryId = new("bcc18b79-ba16-442f-80c4-8a59c30c463b");
 
     /// <summary>File types eligible for a cache lookup.</summary>
-    private static readonly FrozenSet<string> Images = FrozenSet.ToFrozenSet(
-        [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".avif"],
+    private static readonly FrozenSet<string> Media = FrozenSet.ToFrozenSet(
+        [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".avif",
+         ".mp4", ".m4v", ".mov", ".avi", ".wmv", ".mkv", ".webm", ".mpeg", ".mpg"],
         StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Rejects small requests, cloud recall and non-image targets before entering COM.</summary>
+    /// <summary>Rejects small requests, cloud recall and unsupported targets before entering COM.</summary>
     /// <param name="extension">File suffix including the dot.</param>
     /// <param name="attributes">Verified local entry attributes.</param>
     /// <param name="pixels">Requested physical icon size.</param>
@@ -34,11 +35,11 @@ internal static unsafe partial class CachedThumbnail
         const FileAttributes Recall = (FileAttributes)0x00440000;
         const FileAttributes Skip = FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Offline | Recall;
         return pixels is >= Minimum and <= Maximum && (attributes & Skip) == 0
-            && Images.GetAlternateLookup<ReadOnlySpan<char>>().Contains(extension);
+            && Media.GetAlternateLookup<ReadOnlySpan<char>>().Contains(extension);
     }
 
     /// <summary>Queries IShellItemImageFactory without requesting extraction or shell icon fallback.</summary>
-    /// <param name="path">Previously validated ordinary local image.</param>
+    /// <param name="path">Previously validated ordinary local media file.</param>
     /// <param name="pixels">Physical icon size.</param>
     /// <returns>An owned icon or zero on a cache miss.</returns>
     internal static nint Read(string path, int pixels)
@@ -168,7 +169,7 @@ internal static unsafe partial class CachedThumbnail
     private static partial class NativeMethods
     {
         /// <summary>Obtains an owned shell interface.</summary>
-        /// <param name="path">Local image.</param>
+        /// <param name="path">Local media file.</param>
         /// <param name="context">Optional bind context.</param>
         /// <param name="iid">Requested interface.</param>
         /// <param name="factory">Owned result.</param>

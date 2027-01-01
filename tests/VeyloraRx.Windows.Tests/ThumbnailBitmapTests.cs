@@ -62,7 +62,7 @@ public sealed partial class ThumbnailBitmapTests
         await Assert.That(icon.IsInvalid).IsFalse();
     }
 
-    /// <summary>Limits cache requests to large local picture icons without cloud recall.</summary>
+    /// <summary>Limits cache requests to supported local media without cloud recall.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
     public async Task ThumbnailRequestPolicy()
@@ -78,6 +78,30 @@ public sealed partial class ThumbnailBitmapTests
         {
             await Assert.That(CachedThumbnail.Eligible(Picture, flags, Preview)).IsFalse();
         }
+    }
+
+    /// <summary>Accepts common video formats under the same size and locality restrictions as images.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task VideoThumbnailRequestPolicy()
+    {
+        const int Preview = 48;
+        const int Maximum = 256;
+        const FileAttributes RecallOnOpen = (FileAttributes)0x00040000;
+        const FileAttributes RecallOnDataAccess = (FileAttributes)0x00400000;
+        foreach (var extension in new[] { ".mp4", ".M4V", ".mov", ".avi", ".wmv", ".mkv", ".webm", ".mpeg", ".mpg" })
+        {
+            await Assert.That(CachedThumbnail.Eligible(extension, FileAttributes.Normal, Preview)).IsTrue();
+            await Assert.That(CachedThumbnail.Eligible(extension, FileAttributes.Normal, Maximum)).IsTrue();
+            await Assert.That(CachedThumbnail.Eligible(extension, FileAttributes.Normal, Preview - 1)).IsFalse();
+            await Assert.That(CachedThumbnail.Eligible(extension, FileAttributes.Normal, TooLarge)).IsFalse();
+            foreach (var flags in new[] { FileAttributes.Offline, FileAttributes.Directory, FileAttributes.ReparsePoint, RecallOnOpen, RecallOnDataAccess })
+            {
+                await Assert.That(CachedThumbnail.Eligible(extension, flags, Preview)).IsFalse();
+            }
+        }
+
+        await Assert.That(CachedThumbnail.Eligible(".mp3", FileAttributes.Normal, Preview)).IsFalse();
     }
 
     /// <summary>Creates an opaque bitmap and transfers ownership to the thumbnail converter.</summary>

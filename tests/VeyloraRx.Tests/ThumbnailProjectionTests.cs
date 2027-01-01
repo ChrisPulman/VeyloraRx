@@ -9,23 +9,34 @@ namespace VeyloraRx.Tests;
 /// <summary>Checks thumbnail refresh against the actual filtered folder projection.</summary>
 public sealed partial class DesktopTests
 {
-    /// <summary>Uses the displayed file metadata across a filter, a reorder and a same-path edit.</summary>
+    /// <summary>Failed notification delivery must not latch all future icon updates.</summary>
     /// <returns>Asynchronous assertions.</returns>
     [Test]
-    public async Task ThumbnailFollowsVisibleFile()
+    public async Task RetriesIconNotificationAfterPanelLoss()
+    {
+        var trace = await SessionTrace(CheckIconDelivery);
+        await Assert.That(trace).IsEqualTo("True|True|True");
+    }
+
+    /// <summary>Uses the displayed file metadata across a filter, a reorder and a same-path edit.</summary>
+    /// <param name="imageName">Name of the snapshot entry to track.</param>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    [Arguments("B.png")]
+    [Arguments("B.MP4")]
+    public async Task ThumbnailFollowsVisibleFile(string imageName)
     {
         const int Preview = 48;
         const int Small = 24;
         const int Iterations = 1024;
-        const string ImageName = "B.png";
         using var root = new SessionRoot();
-        var path = Path.Combine(root.Path, ImageName);
+        var path = Path.Combine(root.Path, imageName);
         await File.WriteAllTextAsync(Path.Combine(root.Path, "A.txt"), "document", CancellationToken.None);
         await File.WriteAllTextAsync(path, "first", CancellationToken.None);
         var token = CancellationToken.None;
         var snapshot = FolderSnapshot.Read(root.Path, FolderOrder.Name, token);
         var normal = new FolderView(snapshot, string.Empty, token);
-        var filtered = new FolderView(snapshot, ImageName, token);
+        var filtered = new FolderView(snapshot, imageName, token);
         var reverse = new FolderView(snapshot.Reorder(FolderOrder.Name, true, token), string.Empty, token);
         var expected = (File.GetLastWriteTimeUtc(path).Ticks, new FileInfo(path).Length);
         await Assert.That(normal.ImageVersion(1, Preview)).IsEqualTo(expected);
@@ -48,8 +59,30 @@ public sealed partial class DesktopTests
         await Assert.That(same).IsTrue();
         await File.AppendAllTextAsync(path, " update", CancellationToken.None);
         File.SetLastWriteTimeUtc(path, new(expected.Ticks, DateTimeKind.Utc));
-        var updated = new FolderView(FolderSnapshot.Read(root.Path, FolderOrder.Name, token), ImageName, token);
+        var updated = new FolderView(FolderSnapshot.Read(root.Path, FolderOrder.Name, token), imageName, token);
         await Assert.That(updated.ImageVersion(0, Preview).Size).IsGreaterThan(expected.Length);
         await Assert.That(filtered.ImageVersion(0, Preview)).IsEqualTo(expected);
+    }
+
+    /// <summary>Posts to a temporary panel before and after disposal.</summary>
+    /// <returns>Notification state before creation, during coalescing and after teardown.</returns>
+    private static List<string> CheckIconDelivery()
+    {
+        var posted = 0;
+        Desktop.PostIcons(0, ref posted);
+        List<string> trace = [(posted == 0).ToString()];
+        nint expired;
+        using (var fixture = new RoutingFixture())
+        {
+            expired = fixture.Host.Panel;
+            Desktop.PostIcons(expired, ref posted);
+            Desktop.PostIcons(expired, ref posted);
+        }
+
+        trace.Add((posted == 1).ToString());
+        posted = 0;
+        Desktop.PostIcons(expired, ref posted);
+        trace.Add((posted == 0).ToString());
+        return trace;
     }
 }
