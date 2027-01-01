@@ -206,7 +206,9 @@ In a folder, type an expression into the search box to filter that folder. At **
 
 Size accepts bytes, KB and MB in powers of 1,024. Use `<`, `<=`, `=`, `>=` or `>`. A date without a time means midnight UTC. An unqualified word alongside an operator is another filename condition.
 
-The worker uses a required filename or extension fragment to skip unrelated pages. Folder filters reuse the folder's size and modification time. Drive filters read those values on demand after path checks. Only `content:` opens files for text matching. Narrow by extension or path first, especially on mapped drives. A broad text search can read many files. The result limit applies after filtering.
+The worker uses a required filename or extension fragment to skip unrelated pages. On pages of at least 256 filenames, three-character ASCII fragments also identify candidate groups within each page. Both result collection and metadata searches check those groups in original order. Every candidate still needs an exact substring match. All-digit searches use ordinal comparison. Other searches retain case-insensitive ordinal matching. The [grouped search measurements](Native-AOT-evidence.md#grouped-filename-search) include the extra memory cost.
+
+Folder filters reuse the folder's size and modification time. Drive filters read those values on demand after path checks. Only `content:` opens files for text matching. Narrow by extension or path first, especially on mapped drives. A broad text search can read many files. The result limit applies after filtering.
 
 Combine several terms to require all of them in the same file. For example, `ext:md content:"release notes" content:Windows` finds Markdown files containing both phrases in either order. The worker opens each candidate once, remembers which terms matched and stops when it has found them all.
 
