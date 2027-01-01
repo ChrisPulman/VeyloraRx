@@ -26,7 +26,7 @@ Select **Windows shortcuts and settings** in the launcher or open it with `Veylo
 | `privacy-voiceactivation`, `privacy-broadfilesystemaccess` | Voice activation or file system privacy |
 | `windowsupdate-history`, `windowsupdate-options` | Update history or advanced update options |
 
-The catalogue includes 285 actions. VeyloraRx uses application icons where available and [Segoe Fluent Icons](https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font) for the remaining commands. The [accessibility results](Accessibility.png) show the distinct symbols for this group.
+The catalogue includes 289 actions. VeyloraRx uses application icons where available and [Segoe Fluent Icons](https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font) for the remaining commands. The [accessibility results](Accessibility.png) show the distinct symbols for this group.
 
 Windows resolves the [documented Settings destinations](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings) according to operating system version, policy and device capabilities. Shortcuts beginning with the Windows key release VeyloraRx takeover first. Start and tray behaviour remains subject to the OS and its policies. Volume and media keys leave takeover unchanged. A held modifier prevents a synthetic chord. **Show Windows controls** remains the fallback for direct interaction, including tray overflow and original notification actions. These routes still require the matrix checks below.
 
@@ -62,10 +62,16 @@ Opening a page leaves the decision to change a setting with the user. Windows ma
 
 Type a phrase or chord in the launcher or Windows access panel. For example, `VeyloraRxCtl access "jump list"` shows the available positions. Activating a row reveals Windows before sending the [Windows shortcut](https://support.microsoft.com/en-us/windows/keyboard-shortcuts-in-windows-dcc61a57-8ff0-cffe-9796-cb9706c75eec). The Resume window is shown without requesting activation. On failure the shell records a local alert and leaves the panel closed. Resume explicitly to see the alert.
 
+For a desktop action, run `VeyloraRxCtl access "Win+M"` and select **Minimize all windows**. Use `Win+Shift+M` to restore minimized windows. To open the Windows file manager at its configured start page, search for `Win+E`. The **Desktop** folder and VeyloraRx File Explorer remain separate destinations. Searching for a shortcut previews it without sending keys.
+
 Use Windows taskbar order for the numbered actions. Positions 1 to 9 use the matching number key. Position 10 uses **0**. For example, `VeyloraRxCtl access "Win+Shift+0"` previews the new-instance command for position 10. Empty positions can do nothing. VeyloraRx dock pins have their own order. Windows and the target application determine whether multiple instances are supported.
 
 | Search by ID | Shortcut | Windows action |
 | --- | --- | --- |
+| `show-desktop` | Win+D | Show or hide the Windows desktop. |
+| `minimize-all` | Win+M | Minimize all windows. |
+| `restore-minimized` | Win+Shift+M | Restore minimized windows. |
+| `file-explorer` | Win+E | Open Windows File Explorer. |
 | `taskbar-focus` | Win+T | Focus taskbar applications. Repeat the physical shortcut to cycle through them. |
 | `jump-list-1` through `jump-list-10` | Win+Alt+number | Show the pinned app's jump list. |
 | `taskbar-open-1` through `taskbar-open-10` | Win+number | Open the app or switch to it. |

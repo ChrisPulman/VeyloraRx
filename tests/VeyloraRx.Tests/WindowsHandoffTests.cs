@@ -18,21 +18,29 @@ public sealed partial class DesktopTests
         await Assert.That(trace).IsEqualTo("True|True|True|True");
     }
 
-    /// <summary>Checks that preview is passive and activation hands off to the Windows taskbar.</summary>
+    /// <summary>Checks that preview is passive and activation hands off to Windows.</summary>
+    /// <param name="shortcut">The requested Windows shortcut.</param>
+    /// <param name="id">The control that receives the activation.</param>
+    /// <param name="badge">The displayed keyboard shortcut.</param>
     /// <returns>Asynchronous assertions.</returns>
     [Test]
-    public async Task PreviewPinnedAction()
+    [Arguments("Win+Ctrl+Shift+0", "taskbar-admin-10", "Win + Ctrl + Shift + 0")]
+    [Arguments("Win+D", "show-desktop", "Win + D")]
+    [Arguments("Win+M", "minimize-all", "Win + M")]
+    [Arguments("Win+Shift+M", "restore-minimized", "Win + Shift + M")]
+    [Arguments("Win+E", "file-explorer", "Win + E")]
+    public async Task PreviewWindowsAction(string shortcut, string id, string badge)
     {
-        var trace = await SessionTrace(static () =>
+        var trace = await SessionTrace(() =>
         {
             using var fixture = new RoutingFixture();
-            _ = fixture.Host.ProcessRequest(new(1, "preview", WorkerAccess, ["Win+Ctrl+Shift+0"]));
+            _ = fixture.Host.ProcessRequest(new(1, "preview", WorkerAccess, [shortcut]));
             var row = fixture.Model.Rows[0];
             var passive = fixture.Controls.Count == 0;
             fixture.Invoke(row);
             return [passive.ToString(), row.Verb, row.Target, WindowsShortcuts.Badge(row), fixture.Controls[0], (IsWindowVisible(fixture.Host.ResumeWindow) != 0).ToString()];
         });
-        await Assert.That(trace).IsEqualTo("True|native|taskbar-admin-10|Win + Ctrl + Shift + 0|taskbar-admin-10|True");
+        await Assert.That(trace).IsEqualTo($"True|native|{id}|{badge}|{id}|True");
     }
 
     /// <summary>Checks unassigned chords, repeats and native editing without executing a transfer.</summary>
