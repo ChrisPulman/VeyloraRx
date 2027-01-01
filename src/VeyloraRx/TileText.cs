@@ -41,7 +41,7 @@ internal static class TileText
         "reveal" => "\uE8A9",
         ShellModel.NativeVerb => WindowsShortcuts.Icon(row.Target),
         ShellModel.ConflictVerb => "\uE7BA",
-        "control" or "screens" => row.Chart.IsEmpty ? WindowsShortcuts.ControlIcon(row.Target) ?? "\uE7F4" : "\uE9D9",
+        OutputReading.Verb or "control" or "screens" => row.Chart.IsEmpty ? WindowsShortcuts.ControlIcon(row.Target) ?? "\uE7F4" : "\uE9D9",
         "launch" => "\uE8A5",
         "workspace" or "desktop" => Desktops,
         "window" => Windows,
@@ -83,7 +83,7 @@ internal static class TileText
         "quit" => "Quit VeyloraRx",
         "reveal" => "Show controls",
         "dismiss" => "Dismiss",
-        "theme" or "layout" or "screens" or ShellModel.ArrangeVerb => "Apply",
+        OutputReading.Verb or "theme" or "layout" or "screens" or ShellModel.ArrangeVerb => "Apply",
         null or "none" => "Waiting",
         _ => "Open",
     };
@@ -112,6 +112,7 @@ internal static class TileText
     private static string StandardHint(in Tile row) => row.Verb switch
     {
         "open" => PageHint(row.Target),
+        OutputReading.Verb => row.Metadata ?? "Adjust the default sound output. Open Sound in Windows for device settings.",
         "reveal" => "Restore the Windows taskbar, Start menu and system tray. Resume VeyloraRx when ready.",
         "launch" => "Press Ctrl + P to pin or unpin. In Pinned apps, Ctrl + Up or Down changes the order.",
         "window" => "Switch to this window. Ctrl + S picks a snap zone. Ctrl + G groups this app.",

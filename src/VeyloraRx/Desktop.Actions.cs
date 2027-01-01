@@ -136,6 +136,7 @@ internal sealed partial class Desktop
         _wheelRemainder = 0;
         _removal = null;
         FilePage(page);
+        OutputPage(page);
         if (page != ShellPage.Snap)
         {
             _model.SnapTarget = null;
@@ -657,11 +658,7 @@ internal sealed partial class Desktop
         {
             case "copy":
             {
-                if (WriteClipboard(Bar, row.Target))
-                {
-                    State.Close();
-                }
-
+                CopySelection(row.Target);
                 break;
             }
 
@@ -681,6 +678,12 @@ internal sealed partial class Desktop
             {
                 Reveal();
                 ExecuteControl(row.Target);
+                break;
+            }
+
+            case OutputReading.Verb:
+            {
+                AdjustOutput(row.Target);
                 break;
             }
 
@@ -710,6 +713,16 @@ internal sealed partial class Desktop
                 Preference(row, true);
                 break;
             }
+        }
+    }
+
+    /// <summary>Closes the panel after a successful copy.</summary>
+    /// <param name="target">Selected text.</param>
+    private void CopySelection(string target)
+    {
+        if (WriteClipboard(Bar, target))
+        {
+            State.Close();
         }
     }
 

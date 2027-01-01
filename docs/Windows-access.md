@@ -30,6 +30,14 @@ The catalogue includes 245 actions. VeyloraRx uses application icons where avail
 
 Windows resolves the [documented Settings destinations](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings) according to operating system version, policy and device capabilities. Shortcuts beginning with the Windows key release VeyloraRx takeover first. Start and tray behaviour remains subject to the OS and its policies. Volume and media keys leave takeover unchanged. A held modifier prevents a synthetic chord. **Show Windows controls** remains the fallback for direct interaction, including tray overflow and original notification actions. These routes still require the matrix checks below.
 
+## Default output controls
+
+Open Control centre and search for **volume**. Choose **Mute output**, **Unmute output**, **Volume down** or **Volume up**. Each step uses the device's own increment. The three rows show the level Windows reports. While a request is pending, wait for confirmation before making another adjustment. If access is denied or playback is unavailable, activate a row to open Windows Sound settings. Sound and Volume mixer remain searchable independently.
+
+A background thread subscribes to [Core Audio notifications](https://learn.microsoft.com/en-us/windows/win32/api/endpointvolume/nn-endpointvolume-iaudioendpointvolumecallback). Callbacks wake the worker and repeated changes share one pending desktop update. While the panel is open the worker also checks the default multimedia endpoint every two seconds. A request for a previous device is discarded when the worker detects a switch. Closing the panel invalidates queued actions and readings, releases the subscription and suspends polling. A native call already in progress can finish. Shutdown restores Windows access before stopping observation.
+
+Automated write tests use simulated devices. For hardware validation, check external mute changes, unplug the default device and verify that a new output receives no stale command. Use the Windows mixer for per-app levels.
+
 ## Direct Settings pages
 
 Type a filter in **Windows shortcuts and settings** or prefix it with a comma in the launcher to search only Windows controls. For example, `,sound-defaultinputproperties` finds the default microphone properties. From a terminal, `VeyloraRxCtl access "optional updates"` shows the matching row. Select it to open the Windows page. These filters cannot supply arbitrary launch arguments.

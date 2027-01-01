@@ -132,6 +132,9 @@ internal sealed partial class ShellModel : IDisposable
     /// <summary>Gets the state.</summary>
     internal ShellState State { get; } = new();
 
+    /// <summary>Gets or sets the observed default output on the UI thread.</summary>
+    internal OutputReading Output { get; set; }
+
     /// <summary>Gets the rows.</summary>
     internal List<Tile> Rows { get; } = [with(capacity: MaximumResults)];
 
@@ -256,6 +259,13 @@ internal sealed partial class ShellModel : IDisposable
 
             case ShellPage.Controls:
             {
+                if ("Output volume up volume down mute unmute louder quieter audio".Contains(query, StringComparison.OrdinalIgnoreCase))
+                {
+                    Rows.Add(Output.Row(OutputReading.Toggle));
+                    Rows.Add(Output.Row(OutputReading.Down));
+                    Rows.Add(Output.Row(OutputReading.Up));
+                }
+
                 AddControls(query);
                 break;
             }
