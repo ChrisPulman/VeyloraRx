@@ -759,6 +759,7 @@ internal sealed partial class Desktop : IDisposable
     private void StopObservers()
     {
         CloseExplorers();
+        _output?.Dispose();
         CompleteQueries();
         _lifetime.Cancel();
         EndFiles();
