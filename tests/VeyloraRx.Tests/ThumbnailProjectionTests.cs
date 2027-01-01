@@ -24,6 +24,9 @@ public sealed partial class DesktopTests
     [Test]
     [Arguments("B.png")]
     [Arguments("B.MP4")]
+    [Arguments("B.PDF")]
+    [Arguments("B.docx")]
+    [Arguments("B.NEF")]
     public async Task ThumbnailFollowsVisibleFile(string imageName)
     {
         const int Preview = 48;

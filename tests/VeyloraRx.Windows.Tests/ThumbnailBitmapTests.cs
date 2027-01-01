@@ -48,13 +48,17 @@ public sealed partial class ThumbnailBitmapTests
     }
 
     /// <summary>Exercises real shell binding, an uncached file and registered icon fallback.</summary>
+    /// <param name="suffix">File type for the preview request.</param>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
-    public async Task UncachedThumbnailFallsBack()
+    [Arguments(".png")]
+    [Arguments(".pdf")]
+    [Arguments(".cr3")]
+    public async Task UncachedThumbnailFallsBack(string suffix)
     {
         const int Preview = 48;
         var api = new ApplicationIconApi();
-        var path = Path.Combine(Path.GetTempPath(), $"VeyloraRx-{Guid.NewGuid():N}.png");
+        var path = Path.Combine(Path.GetTempPath(), $"VeyloraRx-{Guid.NewGuid():N}{suffix}");
         await Assert.That(CachedThumbnail.Read(path, Preview)).IsEqualTo((nint)0);
         await using var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete, 1, FileOptions.DeleteOnClose);
         await Assert.That(CachedThumbnail.Read(path, Preview)).IsEqualTo((nint)0);
@@ -102,6 +106,66 @@ public sealed partial class ThumbnailBitmapTests
         }
 
         await Assert.That(CachedThumbnail.Eligible(".mp3", FileAttributes.Normal, Preview)).IsFalse();
+    }
+
+    /// <summary>Applies preview size and locality restrictions to documents and camera formats.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task DocumentAndCameraThumbnailRequestPolicy()
+    {
+        const int Preview = 48;
+        const int Maximum = 256;
+        const FileAttributes RecallOnOpen = (FileAttributes)0x00040000;
+        const FileAttributes RecallOnDataAccess = (FileAttributes)0x00400000;
+        string[] extensions = [
+            ".pdf", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp",
+            ".dng", ".cr2", ".cr3", ".nef", ".arw", ".orf", ".rw2", ".raf", ".heif", ".jxl"];
+        foreach (var extension in extensions)
+        {
+            await Assert.That(CachedThumbnail.Eligible(extension, FileAttributes.Normal, Preview)).IsTrue();
+            await Assert.That(CachedThumbnail.Eligible(extension.ToUpperInvariant(), FileAttributes.Normal, Maximum)).IsTrue();
+            await Assert.That(CachedThumbnail.Eligible(extension, FileAttributes.Normal, Preview - 1)).IsFalse();
+            await Assert.That(CachedThumbnail.Eligible(extension, FileAttributes.Normal, TooLarge)).IsFalse();
+            foreach (var flags in new[] { FileAttributes.Offline, FileAttributes.Directory, FileAttributes.ReparsePoint, RecallOnOpen, RecallOnDataAccess })
+            {
+                await Assert.That(CachedThumbnail.Eligible(extension, flags, Preview)).IsFalse();
+            }
+        }
+
+        foreach (var extension in new[] { ".pdf.exe", ".heifx", ".jxlx" })
+        {
+            await Assert.That(CachedThumbnail.Eligible(extension, FileAttributes.Normal, Preview)).IsFalse();
+        }
+    }
+
+    /// <summary>Keeps warmed thumbnail eligibility checks allocation-free for new formats.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task DocumentAndCameraThumbnailEligibilityDoesNotAllocate()
+    {
+        const int Preview = 48;
+        const int Iterations = 1024;
+        string[] extensions = [
+            ".pdf", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp",
+            ".dng", ".cr2", ".cr3", ".nef", ".arw", ".orf", ".rw2", ".raf", ".heif", ".jxl"];
+        var eligible = 0;
+        foreach (var extension in extensions)
+        {
+            eligible += CachedThumbnail.Eligible(extension, FileAttributes.Normal, Preview) ? 1 : 0;
+        }
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < Iterations; i++)
+        {
+            foreach (var extension in extensions)
+            {
+                eligible += CachedThumbnail.Eligible(extension, FileAttributes.Normal, Preview) ? 1 : 0;
+            }
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        await Assert.That(eligible).IsEqualTo(extensions.Length * (Iterations + 1));
+        await Assert.That(allocated).IsEqualTo(0L);
     }
 
     /// <summary>Creates an opaque bitmap and transfers ownership to the thumbnail converter.</summary>

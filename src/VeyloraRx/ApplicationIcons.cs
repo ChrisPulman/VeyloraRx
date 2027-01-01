@@ -142,7 +142,7 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal string? Executable(string path) => Find(null, path, 0, Environment.TickCount64)?.Executable;
 
-    /// <summary>Retries only immediate image and video previews on an explicit folder refresh.</summary>
+    /// <summary>Retries only immediate cached file previews on an explicit folder refresh.</summary>
     /// <param name="directory">Open directory, or empty for a virtual list.</param>
     internal void RefreshImages(string directory)
     {

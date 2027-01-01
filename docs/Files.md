@@ -112,11 +112,13 @@ List and Tiles use a single vertical list. The headings still sort folder entrie
 
 ### Cached image thumbnails
 
-Content and Tiles rows and the details pane can show [cached Windows thumbnails](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ishellitemimagefactory-getimage) for ordinary image and video files on fixed local drives. The shared icon worker checks the cache for requests between 48 and 256 physical pixels. Supported extensions include PNG, JPEG, GIF, BMP, TIFF, WebP, HEIC and AVIF. Video previews support MP4, M4V, MOV, AVI, WMV, MKV, WebM, MPEG and MPG. A cache miss falls back to the registered file type icon.
+Content and Tiles rows and the details pane can show [cached Windows thumbnails](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ishellitemimagefactory-getimage) for ordinary image, video and document files on fixed local drives. The shared icon worker checks the cache for requests between 48 and 256 physical pixels. Supported extensions include PNG, JPEG, GIF, BMP, TIFF, WebP, HEIC and AVIF. Video previews support MP4, M4V, MOV, AVI, WMV, MKV, WebM, MPEG and MPG. A cache miss falls back to the registered file type icon.
+
+Additional supported cache lookups include PDF, DOCX, XLSX, PPTX, ODT, ODS and ODP documents, HEIF and JPEG XL images, and DNG, CR2, CR3, NEF, ARW, ORF, RW2 and RAF camera files. Actual artwork depends on the thumbnail already available in Windows. VeyloraRx does not open Office, parse the document or decode the original photograph to populate this cache.
 
 The shared cache holds up to 128 entries across windows. When a folder update reports a different file size or modification time, standalone Explorer and the compact launcher request the latest cached preview on the next draw. They reuse the folder listing's metadata, so painting requires no additional file reads.
 
-Use Refresh in the folder to retry image and video previews immediately, even if the file size and timestamp stayed the same. This also retries previous cache misses. Small icons, subfolders and other folders keep their entries. Indexed search results without folder metadata and unchanged files otherwise use the two-minute expiry, checked on the next lookup.
+Use Refresh in the folder to retry supported file previews immediately, even if the file size and timestamp stayed the same. This also retries previous cache misses. Small icons, subfolders and other folders keep their entries. Indexed search results without folder metadata and unchanged files otherwise use the two-minute expiry, checked on the next lookup.
 
 Thumbnail requests do not ask Windows to generate a new image. Remote files, offline placeholders and paths through reparse points do not use this thumbnail lookup. Icon grids and larger preview panes remain available in Windows Explorer.
 

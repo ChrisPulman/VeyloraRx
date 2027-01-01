@@ -2,9 +2,11 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers;
+
 namespace VeyloraRx.Windows;
 
-/// <summary>Reads application icons and existing local image thumbnails.</summary>
+/// <summary>Reads application icons and existing local thumbnails.</summary>
 [System.Diagnostics.DebuggerDisplay("Windows icon calls")]
 internal sealed unsafe class ApplicationIconApi : IApplicationIconApi
 {
@@ -288,7 +290,15 @@ internal sealed unsafe class ApplicationIconApi : IApplicationIconApi
     private static bool IsLocalPath(string path, out FileAttributes attributes)
     {
         attributes = default;
-        if (!HasLocalSyntax(path) || NativeMethods.GetDriveTypeW(path[..RootLength]) != FixedDrive)
+        if (!HasLocalSyntax(path))
+        {
+            return false;
+        }
+
+        var root = stackalloc char[RootLength + 1];
+        path.AsSpan(0, RootLength).CopyTo(new(root, RootLength));
+        root[RootLength] = '\0';
+        if (NativeMethods.GetDriveTypeW(root) != FixedDrive)
         {
             return false;
         }
@@ -327,16 +337,61 @@ internal sealed unsafe class ApplicationIconApi : IApplicationIconApi
     /// <returns>Whether every component is ordinary.</returns>
     private static bool HasNoReparsePoints(string path, out FileAttributes attributes)
     {
-        attributes = default;
-        for (var offset = RootLength; offset < path.Length; offset++)
+        const int ShortPath = 260;
+        const string Extended = @"\\?\";
+        var prefix = path.Length < ShortPath ? string.Empty : Extended;
+        var length = prefix.Length + path.Length;
+        char[]? lease = null;
+        Span<char> buffer = length < ShortPath ? stackalloc char[ShortPath] : (lease = ArrayPool<char>.Shared.Rent(length + 1));
+        try
         {
-            if (path[offset] == '\\' && (File.GetAttributes(path[..offset]) & FileAttributes.ReparsePoint) != 0)
+            prefix.CopyTo(buffer);
+            path.CopyTo(buffer[prefix.Length..]);
+            buffer[length] = '\0';
+            fixed (char* start = buffer)
+            {
+                return CheckComponents(start, prefix.Length + RootLength, length, out attributes);
+            }
+        }
+        finally
+        {
+            if (lease is not null)
+            {
+                buffer[..length].Clear();
+                ArrayPool<char>.Shared.Return(lease);
+            }
+        }
+    }
+
+    /// <summary>Temporarily terminates each parent without allocating substrings.</summary>
+    /// <param name="path">Private writable path buffer.</param>
+    /// <param name="offset">First character after the root.</param>
+    /// <param name="length">Path length excluding the terminator.</param>
+    /// <param name="attributes">Leaf attributes when valid.</param>
+    /// <returns>Whether all components were accessible without following a reparse point.</returns>
+    private static bool CheckComponents(char* path, int offset, int length, out FileAttributes attributes)
+    {
+        attributes = default;
+        for (var index = offset; index < length; index++)
+        {
+            if (path[index] != '\\')
+            {
+                continue;
+            }
+
+            path[index] = '\0';
+            var parent = NativeMethods.GetFileAttributesW(path);
+
+            // INVALID_FILE_ATTRIBUTES sets every bit, including ReparsePoint.
+            if ((parent & FileAttributes.ReparsePoint) != 0)
             {
                 return false;
             }
+
+            path[index] = '\\';
         }
 
-        attributes = File.GetAttributes(path);
+        attributes = NativeMethods.GetFileAttributesW(path);
         return (attributes & FileAttributes.ReparsePoint) == 0;
     }
 }
