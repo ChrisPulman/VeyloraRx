@@ -18,6 +18,15 @@ public sealed partial class DesktopTests
         await Assert.That(trace).IsEqualTo("False|False|False|False|False|True|1|0|1|2|2|2|2");
     }
 
+    /// <summary>Requests a shortcut drag while preserving the selected batch.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task BrowserShortcutDrag()
+    {
+        var trace = await SessionTrace(DragShortcut);
+        await Assert.That(trace).IsEqualTo("False|False|True|2|True|2|False");
+    }
+
     /// <summary>Closing the source inside the modal loop must not repaint a destroyed frame.</summary>
     /// <returns>Asynchronous assertions.</returns>
     [Test]
@@ -30,7 +39,7 @@ public sealed partial class DesktopTests
             const uint Move = 0x200;
             Desktop.ExplorerWindow? target = null;
             string[] sent = [];
-            using var fixture = new FilesFixture(drag: paths =>
+            using var fixture = new FilesFixture(drag: (paths, _) =>
             {
                 sent = paths;
                 target!.Dispose();
@@ -48,6 +57,50 @@ public sealed partial class DesktopTests
         await Assert.That(trace).IsEqualTo("True|0");
     }
 
+    /// <summary>Captures copy and shortcut gestures using a private Explorer.</summary>
+    /// <returns>Ordered selection and gesture observations.</returns>
+    private static List<string> DragShortcut()
+    {
+        const uint Down = 0x201;
+        const uint Move = 0x200;
+        const uint Mark = 0x185;
+        const uint Selected = 0x190;
+        const int ShiftClick = 5;
+        const int ControlClick = 9;
+        const int ShortcutClick = 13;
+        const int Bits = 16;
+        const int High = 32;
+        const int Far = 4096;
+        var offers = new List<(int Count, bool Link)>();
+        using var fixture = new FilesFixture(drag: (paths, link) =>
+        {
+            offers.Add((paths.Length, link));
+            return "Accepted";
+        });
+        using var browser = fixture.Host.OpenExplorer(fixture.Data);
+        WaitBrowser(fixture, browser, InitialFileCount);
+        var frame = browser.Window;
+        var list = GetDlgItem(frame, Desktop.FolderList);
+        var press = new NativeMessage { Window = list, Message = Down, Word = ShortcutClick, Data = (1 << Bits) | 1 };
+        _ = SendMessage(list, Mark, 1, -1);
+        var trace = new List<string>
+        {
+            browser.Key(press with { Word = ShiftClick }).ToString(),
+            browser.Key(press with { Word = ControlClick }).ToString(),
+            browser.Key(press).ToString(),
+            SendMessage(list, Selected, 0, 0).ToString(),
+        };
+        var origin = RowPoint(browser, 0);
+        var point = (nint)(((origin >> High) << Bits) | (ushort)origin);
+        _ = SendMessage(frame, Move, 1, point + Far);
+        trace.Add(offers[0].Link.ToString());
+        trace.Add(offers[0].Count.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        _ = browser.Key(press with { Word = 1 });
+        _ = SendMessage(frame, Move, 1, point + Far);
+        trace.Add(offers[1].Link.ToString());
+        return trace;
+    }
+
     /// <summary>Captures a batch from the list and substitutes only the modal drag loop.</summary>
     /// <returns>Observed message handling and selection counts.</returns>
     private static List<string> DragIcons()
@@ -62,9 +115,9 @@ public sealed partial class DesktopTests
         const int Bits = 16;
         const int High = 32;
         var calls = 0;
-        using var fixture = new FilesFixture(drag: paths =>
+        using var fixture = new FilesFixture(drag: (paths, link) =>
         {
-            calls += paths.Length == InitialFileCount ? 1 : -1;
+            calls += paths.Length == InitialFileCount && !link ? 1 : -1;
             return "Accepted";
         });
         using var browser = fixture.Host.OpenExplorer(fixture.Data);

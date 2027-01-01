@@ -10,13 +10,16 @@ namespace VeyloraRx;
 internal sealed partial class Desktop
 {
     /// <summary>Gets the shell drop operation for file icons.</summary>
-    internal Func<string[], string> DragFiles { get; init; } = FileDrag.Start;
+    internal Func<string[], bool, string> DragFiles { get; init; } = FileDrag.Start;
 
     /// <summary>Tracks a press in the icon gutter without changing native range gestures.</summary>
     internal sealed partial class ExplorerWindow
     {
         /// <summary>Row held until drag, click or loss of capture.</summary>
         private int _dragRow = -1;
+
+        /// <summary>Shortcut intent captured at mouse down for the entire gesture.</summary>
+        private bool _dragLink;
 
         /// <summary>Origin in frame coordinates.</summary>
         private long _dragOrigin;
@@ -37,7 +40,8 @@ internal sealed partial class Desktop
         private bool ArmDrag(in NativeMessage message)
         {
             const uint GetSelected = 0x187;
-            if (message.Window != _list || message.Word != 1 || !_acceptsDrops)
+            const nuint LeftControlShift = 0x0001 | 0x0008 | 0x0004;
+            if (message.Window != _list || message.Word is not (1 or LeftControlShift) || !_acceptsDrops)
             {
                 return false;
             }
@@ -58,6 +62,7 @@ internal sealed partial class Desktop
             }
 
             _ = MapWindowPoints(_list, Window, ref point, 1);
+            _dragLink = message.Word == LeftControlShift;
             _dragOrigin = point;
             _dragRow = row;
             _ = SetCapture(Window);
@@ -142,7 +147,7 @@ internal sealed partial class Desktop
 
             CancelDrag();
             var paths = CapturePaths(_list, _view, SelectionCount);
-            var status = _host.DragFiles(paths);
+            var status = _host.DragFiles(paths, _dragLink);
             if (_owner.IsClosed)
             {
                 return;

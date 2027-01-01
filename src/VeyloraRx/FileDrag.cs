@@ -23,15 +23,17 @@ internal static class FileDrag
 
     /// <summary>Offers an Explorer selection to Windows.</summary>
     /// <param name="paths">Frozen file references.</param>
+    /// <param name="link">Offer only shortcut creation.</param>
     /// <returns>Footer feedback.</returns>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    internal static string Start(string[] paths) => Start(paths, SHDoDragDrop);
+    internal static string Start(string[] paths, bool link) => Start(paths, link, SHDoDragDrop);
 
     /// <summary>Runs the native drag loop while the bounded selection is owned by OLE.</summary>
     /// <param name="paths">Frozen paths in display order.</param>
+    /// <param name="link">Offer only shortcut creation.</param>
     /// <param name="loop">Windows drag operation.</param>
     /// <returns>Feedback for the Explorer footer.</returns>
-    internal static string Start(string[] paths, DragLoop loop)
+    internal static string Start(string[] paths, bool link, DragLoop loop)
     {
         const int Dropped = 0x40100;
         const int Cancelled = 0x40101;
@@ -48,7 +50,7 @@ internal static class FileDrag
             var result = Windows.ExplorerSelection.ShowData(status, data, Present);
             return result switch
             {
-                Dropped => "Drop accepted",
+                Dropped => link ? "Shortcut drop accepted" : "Drop accepted",
                 Cancelled => "Drag cancelled",
                 _ => Failed,
             };
@@ -61,13 +63,15 @@ internal static class FileDrag
         int Present(nint target, uint _)
         {
             const uint Copy = 1;
+            const uint Link = 4;
             if (!ClipboardText.OfferFiles(target, paths, SetFiles))
             {
                 return -1;
             }
 
-            var result = loop(0, target, 0, Copy, out var accepted);
-            return result == Dropped && (accepted & Copy) == 0 ? Cancelled : result;
+            var allowed = link ? Link : Copy;
+            var result = loop(0, target, 0, allowed, out var accepted);
+            return result == Dropped && accepted != allowed ? Cancelled : result;
         }
     }
 
