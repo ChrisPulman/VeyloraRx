@@ -4,6 +4,8 @@ The release checks include simulated taskbars, a separate Native AOT guard proce
 
 ## Automated coverage
 
+When a simulated appbar removal throws during Reveal or a layout change, the desktop hides its strips and returns taskbar control before the message pump exits with code 1. A shutdown test injects failures on both edges of two displays and checks that the host retires the strips and reports all four errors. The reentrancy test delivers Reveal and Resume inside removal, then verifies a later explicit Resume still works. These checks exercise exceptions from the platform interface. They cannot establish that Explorer honoured a native request.
+
 TUnit uses private desktop windows, simulated Explorer and appbar interfaces, real synchronization handles and temporary journals. The checks include guard rejection, recovery before retry, interrupted writes, a live journal owner, stale cleanup, a failed display callback, reconfiguration and shutdown. They leave the signed-in user's Explorer and taskbar alone.
 
 The desktop checks for pending Reveal after ensuring Explorer is available. A pending request skips guard launch. After launch a single kernel wait observes the exact guard process, its release event, the optional external reveal event and readiness, in that priority order. An exit or cancellation already signaled alongside readiness wins. A null launch result fails immediately. The five-second ceiling still applies when a live guard never responds. The wait leaves the manual-reset events latched. A successful acknowledgement still requires a live guard and a valid snapshot before takeover.

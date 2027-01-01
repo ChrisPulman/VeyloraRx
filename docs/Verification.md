@@ -1,5 +1,11 @@
 # Windows x64 preview verification
 
+## Appbar removal and reentrant recovery
+
+Release run `0d629c9ea7004fb7962f870fb966f894` on the changes based on `25363b2` passed all 1,774 TUnit tests across 16 suites with no skips. All 309 production files reached 100% combined line and branch coverage without exclusions. The desktop project covered 7,455 lines and 5,125 branches.
+
+Four [recovery cases](Recovery-qualification.md#automated-coverage) use isolated windows and simulated taskbar ownership. During shutdown each of four throwing removal callbacks sends a layout message. The checks require four original registrations, four reported errors and no remaining claims. Real desktop crash qualification remains open.
+
 ## Ordinary icon scans and native scrolling
 
 Release verification `fbf68749efdf498cbb9c87d392828d3a` on `d41edfc` passed all 1,770 TUnit tests in 16 suites. No tests were skipped. Combined line and branch coverage reached 100% across 309 production files without exclusions.

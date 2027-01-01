@@ -83,10 +83,27 @@ internal sealed class DisplayStrip : IDisposable
             return;
         }
 
-        Release();
-        _footer.Dispose();
-        _header.Dispose();
-        Colors.Dispose();
+        try
+        {
+            ReportFailures(Release(null));
+        }
+        finally
+        {
+            _footer.Dispose();
+            _header.Dispose();
+            Colors.Dispose();
+        }
+    }
+
+    /// <summary>Reports removal errors after every edge has been attempted.</summary>
+    /// <param name="failures">Collected errors, if any.</param>
+    /// <exception cref="AggregateException">At least one removal failed.</exception>
+    internal static void ReportFailures(List<Exception>? failures)
+    {
+        if (failures is not null)
+        {
+            throw new AggregateException(failures);
+        }
     }
 
     /// <summary>Replaces the palette after a monitor or theme change.</summary>
@@ -109,11 +126,33 @@ internal sealed class DisplayStrip : IDisposable
     }
 
     /// <summary>Releases the negotiated appbar reservations.</summary>
-    internal void Release()
+    /// <param name="failures">Earlier removal errors.</param>
+    /// <returns>The accumulated errors, allocating only on failure.</returns>
+    internal List<Exception>? Release(List<Exception>? failures)
     {
-        Upper?.Dispose();
+        // Native removal can deliver synchronous appbar callbacks.
+        var upper = Upper;
+        var lower = Lower;
         Upper = null;
-        Lower?.Dispose();
         Lower = null;
+        return Remove(lower, Remove(upper, failures));
+    }
+
+    /// <summary>Records one failure without preventing removal of the remaining claims.</summary>
+    /// <param name="claim">Optional appbar reservation.</param>
+    /// <param name="failures">Earlier failures.</param>
+    /// <returns>All failures so far.</returns>
+    private static List<Exception>? Remove(AppBarReservation? claim, List<Exception>? failures)
+    {
+        try
+        {
+            claim?.Dispose();
+        }
+        catch (Exception error)
+        {
+            (failures ??= []).Add(error);
+        }
+
+        return failures;
     }
 }

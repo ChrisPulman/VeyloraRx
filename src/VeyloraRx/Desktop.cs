@@ -132,6 +132,9 @@ internal sealed partial class Desktop : IDisposable
     /// <summary>Tracks the revealed.</summary>
     private bool _revealed;
 
+    /// <summary>Prevents nested activation while Windows controls are being restored.</summary>
+    private int _releasing;
+
     /// <summary>Tracks the disposed.</summary>
     private int _disposed;
 
@@ -214,39 +217,22 @@ internal sealed partial class Desktop : IDisposable
             return;
         }
 
+        Volatile.Write(ref _releasing, 1);
         try
         {
             ReleaseEdges();
         }
         finally
         {
-            _recovery.Restore();
+            try
+            {
+                _recovery.Restore();
+            }
+            finally
+            {
+                DisposeResources();
+            }
         }
-
-        _commands.Stop();
-        _inbox.Attach(0);
-        StopObservers();
-        foreach (var subscription in _subscriptions)
-        {
-            subscription.Dispose();
-        }
-
-        if (Bar != 0)
-        {
-            _ = KillTimer(Bar, 1);
-            _ = UnregisterHotKey(Bar, 1);
-            _ = RemoveClipboardFormatListener(Bar);
-        }
-
-        StopPanelMotion();
-        _panelOwner?.Dispose();
-        _resumeOwner?.Dispose();
-        RetireStrips(0);
-        _arrangements?.Dispose();
-        _desktops.Dispose();
-        _palette?.Dispose();
-        _lifetime.Dispose();
-        SetHost(null);
     }
 
     /// <summary>Preserves WM_QUIT exit codes and reports GetMessage failure.</summary>
@@ -452,43 +438,113 @@ internal sealed partial class Desktop : IDisposable
         return true;
     }
 
-    /// <summary>Releases both negotiated work area reservations.</summary>
+    /// <summary>Retires the host resources even if restoration reports an error.</summary>
+    private void DisposeResources()
+    {
+        _commands.Stop();
+        _inbox.Attach(0);
+        StopObservers();
+        foreach (var subscription in _subscriptions)
+        {
+            subscription.Dispose();
+        }
+
+        if (Bar != 0)
+        {
+            _ = KillTimer(Bar, 1);
+            _ = UnregisterHotKey(Bar, 1);
+            _ = RemoveClipboardFormatListener(Bar);
+        }
+
+        StopPanelMotion();
+        _panelOwner?.Dispose();
+        _resumeOwner?.Dispose();
+        RetireStrips(0);
+        _arrangements?.Dispose();
+        _desktops.Dispose();
+        _palette?.Dispose();
+        _lifetime.Dispose();
+        SetHost(null);
+    }
+
+    /// <summary>Attempts every monitor even when an earlier removal fails.</summary>
+    /// <exception cref="AggregateException">One or more displays could not release their reservations.</exception>
     private void ReleaseEdges()
     {
+        List<Exception>? failures = null;
         foreach (var strip in _strips)
         {
-            strip.Release();
+            failures = strip.Release(failures);
         }
+
+        DisplayStrip.ReportFailures(failures);
     }
 
     /// <summary>Releases shell ownership until explicit resume.</summary>
     private void Reveal()
     {
         _ = Interlocked.Increment(ref _revealGeneration);
+        if (Interlocked.Exchange(ref _releasing, 1) != 0)
+        {
+            return;
+        }
+
         _revealed = true;
-        CancelFileInput();
-
-        // The owner now holds the latch. A later independent signal must remain
-        // distinguishable from this one, even if its window message is delayed.
-        _ = RevealRequest?.Reset();
-        State.Close();
-        ReleaseEdges();
-        foreach (var strip in _strips)
+        try
         {
-            strip.Show(Hide);
-        }
+            try
+            {
+                CancelFileInput();
+                _ = RevealRequest?.Reset();
+                State.Close();
+            }
+            finally
+            {
+                WithdrawSurfaces();
+            }
 
-        if (_recovery.IsActive)
+            _ = ShowWindow(ResumeWindow, ShowWithoutActivation);
+        }
+        finally
         {
-            _recovery.Reveal();
+            Volatile.Write(ref _releasing, 0);
         }
+    }
 
-        _ = ShowWindow(ResumeWindow, ShowWithoutActivation);
+    /// <summary>Returns taskbar ownership even when a reservation callback fails.</summary>
+    private void WithdrawSurfaces()
+    {
+        try
+        {
+            ReleaseEdges();
+        }
+        finally
+        {
+            try
+            {
+                foreach (var strip in _strips)
+                {
+                    strip.Show(Hide);
+                }
+            }
+            finally
+            {
+                if (_recovery.IsActive)
+                {
+                    _recovery.Reveal();
+                }
+            }
+        }
     }
 
     /// <summary>Checks the takeover prerequisites again after revealing Windows.</summary>
     private void Resume()
     {
+        if (Volatile.Read(ref _releasing) != 0 || !_revealed)
+        {
+            return;
+        }
+
         if (RevealPending)
         {
             Reveal();
