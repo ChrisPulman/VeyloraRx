@@ -91,6 +91,9 @@ internal sealed partial class Desktop
         /// <summary>Per-window logical row height and accessible View caption.</summary>
         private ExplorerRows _rows = ExplorerRows.Details;
 
+        /// <summary>Show folder shortcuts when the window is wide enough.</summary>
+        private bool _navigation = true;
+
         /// <summary>Show selected metadata.</summary>
         private bool _details = true;
 
@@ -348,7 +351,7 @@ internal sealed partial class Desktop
 
             _client = bounds;
             var grid = new PanelGrid(bounds.Right, bounds.Bottom, _colors, _host.Metrics);
-            _layout = new(grid, _colors, _details);
+            _layout = new(grid, _colors, _details, _navigation);
             MoveControl(_list, _layout.Results);
             MoveControl(_edit, _layout.Input);
             MoveControl(GetDlgItem(Window, ActionButton), _layout.Action);

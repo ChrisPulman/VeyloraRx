@@ -141,7 +141,8 @@ public sealed class RecoverySession : IDisposable
                 && revealRequest?.WaitOne(0) != true
                 && _platform.ArmGuard(_hostWindow, _revealMessage, revealRequest)
                 && revealRequest?.WaitOne(0) != true
-                && _platform.TakeOver(revealRequest);
+                && _platform.TakeOver(revealRequest)
+                && RetainsOwnership(revealRequest);
         }
         finally
         {
@@ -153,4 +154,10 @@ public sealed class RecoverySession : IDisposable
 
         return IsActive;
     }
+
+    /// <summary>Closes the final takeover boundary before latching active ownership.</summary>
+    /// <param name="revealRequest">Independent request to return to Windows.</param>
+    /// <returns>Whether the guard still permits ownership and no reveal is pending.</returns>
+    private bool RetainsOwnership(WaitHandle? revealRequest) =>
+        revealRequest?.WaitOne(0) != true && _platform.HasGuardLease;
 }

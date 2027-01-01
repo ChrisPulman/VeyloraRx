@@ -69,13 +69,13 @@ public sealed partial class FolderFeedTests
         await Assert.That(new FolderView(descending, ".txt", token).CountVisibleFolders()).IsEqualTo(1);
         await Assert.That(new FolderView(descending, "other", token).CountVisibleFolders()).IsEqualTo(1);
         await Assert.That(new FolderView(descending, "missing", token).CountVisibleFolders()).IsZero();
-        await Assert.That(new FolderView("Locations").MatchingType(0, rows)).IsZero();
-        await Assert.That(view.MatchingType(-1, rows)).IsZero();
-        await Assert.That(view.MatchingType(0, rows)).IsEqualTo(Pair);
+        await Assert.That(new FolderView("Locations").MatchingFiles(0, rows, Desktop.MarkType)).IsZero();
+        await Assert.That(view.MatchingFiles(-1, rows, Desktop.MarkType)).IsZero();
+        await Assert.That(view.MatchingFiles(0, rows, Desktop.MarkType)).IsEqualTo(Pair);
         await Assert.That(rows[1]).IsEqualTo(1);
-        await Assert.That(view.MatchingType(Pair, rows)).IsEqualTo(Pair);
+        await Assert.That(view.MatchingFiles(Pair, rows, Desktop.MarkType)).IsEqualTo(Pair);
         await Assert.That(rows[1]).IsEqualTo(ThirdFile);
-        await Assert.That(view.MatchingType(view.Count - 1, rows)).IsEqualTo(Pair);
+        await Assert.That(view.MatchingFiles(view.Count - 1, rows, Desktop.MarkType)).IsEqualTo(Pair);
         await Assert.That(rows[0]).IsEqualTo(ThirdFile - 1);
     }
 

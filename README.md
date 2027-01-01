@@ -175,6 +175,8 @@ The command verifies the two native x64 executable headers, rejects DLLs and che
 
 The optional command client talks to a running VeyloraRx session over a local named pipe. Try `VeyloraRxCtl status --json`, `VeyloraRxCtl search calculator`, `VeyloraRxCtl access privacy`, `VeyloraRxCtl layouts`, `VeyloraRxCtl reveal`, `VeyloraRxCtl resume` or `VeyloraRxCtl help`. The search and run commands open the launcher for user selection. Use `VeyloraRxCtl pins` to see pinned apps and `VeyloraRxCtl plans` to review plans without creating one.
 
+If a command reports `handler_failed`, its outcome is uncertain. Check the current state before retrying. VeyloraRx keeps listening for other commands and does not automatically repeat the failed request.
+
 Use `VeyloraRxCtl access shell:` to browse 20 [Explorer destinations](docs/Windows-access.md#explorer-destinations) or `VeyloraRxCtl folder downloads` to open Downloads directly. `folder` accepts a registered ID only. A `handed_off` response means Windows accepted the request or VeyloraRx queued shutdown.
 
 ## Project guides

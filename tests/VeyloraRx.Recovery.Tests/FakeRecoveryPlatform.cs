@@ -22,6 +22,9 @@ internal sealed class FakeRecoveryPlatform : IRecoveryPlatform
     /// <summary>Gets or sets a fault at an initialization boundary.</summary>
     public char Fault { get; set; }
 
+    /// <summary>Gets or sets an event delivered during the final visibility mutation.</summary>
+    public Action? DuringTakeover { get; set; }
+
     /// <inheritdoc/>
     public bool IsGuardAlive
     {
@@ -53,6 +56,7 @@ internal sealed class FakeRecoveryPlatform : IRecoveryPlatform
     {
         Calls += "T";
         Fail('T');
+        DuringTakeover?.Invoke();
         return Takeover;
     }
 

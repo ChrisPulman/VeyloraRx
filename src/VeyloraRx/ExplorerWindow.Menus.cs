@@ -34,6 +34,12 @@ internal sealed partial class Desktop
     /// <summary>Toggle file suffixes for common document and media types.</summary>
     internal const int ViewExtensions = 15;
 
+    /// <summary>Toggle the places rail independently of the details pane.</summary>
+    internal const int ViewNavigation = 16;
+
+    /// <summary>First command in the folder filter menu.</summary>
+    internal const int FilterStart = 17;
+
     /// <summary>Attaches a child to the root menu or releases it immediately on failure.</summary>
     /// <param name="parent">Menu that owns all attached children until tracking ends.</param>
     /// <param name="child">Newly allocated popup or zero.</param>
@@ -59,6 +65,22 @@ internal sealed partial class Desktop
     /// <summary>Builds the menu from the current window's presentation state.</summary>
     internal sealed partial class ExplorerWindow
     {
+        /// <summary>Search expressions shared by menu construction and dispatch.</summary>
+        private static readonly (string Label, string Query)[] Filters =
+        [
+            ("Clear search", string.Empty),
+            ("Pinned", "attr:pinned"),
+            ("Unpinned", "attr:unpinned"),
+            ("Offline", "attr:offline"),
+            ("Read-only", "attr:readonly"),
+            ("Archive", "attr:archive"),
+            ("Compressed", "attr:compressed"),
+            ("Encrypted", "attr:encrypted"),
+            ("Reparse point", "attr:reparse"),
+            ("Hidden", "attr:hidden"),
+            ("System", "attr:system"),
+        ];
+
         /// <summary>Whether common file extensions are visible in this window.</summary>
         private bool _showExtensions = true;
 
@@ -92,6 +114,16 @@ internal sealed partial class Desktop
                 return;
             }
 
+            var filter = AttachSubmenu(parent, _host.CreateFileMenu(), "&Filter");
+            if (filter != 0)
+            {
+                for (var i = 0; i < Filters.Length; i++)
+                {
+                    var option = Filters[i];
+                    Choice(filter, FilterStart + i, option.Label, option.Query.Equals(_filter, StringComparison.OrdinalIgnoreCase));
+                }
+            }
+
             var sort = AttachSubmenu(parent, _host.CreateFileMenu(), "Sort &by");
             if (sort != 0)
             {
@@ -122,6 +154,7 @@ internal sealed partial class Desktop
             Choice(menu, ViewCompact, "&Compact", _rows == ExplorerRows.Compact);
             _ = AppendMenu(menu, Separator, 0, string.Empty);
             Choice(menu, (int)FilePart.Checks, "&Item check boxes", _checks);
+            Choice(menu, ViewNavigation, "Na&vigation pane", _navigation);
             Choice(menu, (int)FilePart.Details, "Details &pane", _details);
             Choice(menu, ViewExtensions, "File name &extensions", _showExtensions);
             Choice(menu, Exposure, "&Hidden items", _hidden);
@@ -142,20 +175,26 @@ internal sealed partial class Desktop
             Choice(menu, SortDescending, "&Descending", Descending);
         }
 
+        /// <summary>Maps the five row commands to their layout.</summary>
+        /// <param name="command">Validated view command.</param>
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+        private void ApplyRowLayout(int command) =>
+            SetView(command switch
+            {
+                ViewDetails => ExplorerRows.Details,
+                ViewCompact => ExplorerRows.Compact,
+                ViewContent => ExplorerRows.Content,
+                ViewList => ExplorerRows.List,
+                _ => ExplorerRows.Tiles,
+            });
+
         /// <summary>Dispatches only commands revalidated by the root tracking loop.</summary>
         /// <param name="command">Enabled command.</param>
         private void ApplyPopupCommand(int command)
         {
             if (command is >= ViewDetails and <= ViewTiles)
             {
-                SetView(command switch
-                {
-                    ViewDetails => ExplorerRows.Details,
-                    ViewCompact => ExplorerRows.Compact,
-                    ViewContent => ExplorerRows.Content,
-                    ViewList => ExplorerRows.List,
-                    _ => ExplorerRows.Tiles,
-                });
+                ApplyRowLayout(command);
             }
             else if (command is SortAscending or SortDescending)
             {
@@ -163,6 +202,15 @@ internal sealed partial class Desktop
                 {
                     Sort(SortColumn);
                 }
+            }
+            else if (command == ViewNavigation)
+            {
+                _navigation = !_navigation;
+                Resize();
+            }
+            else if ((uint)(command - FilterStart) < (uint)Filters.Length)
+            {
+                _ = SetWindowText(_edit, Filters[command - FilterStart].Query);
             }
             else if (command == ViewExtensions)
             {

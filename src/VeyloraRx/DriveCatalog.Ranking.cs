@@ -76,7 +76,7 @@ internal sealed partial class DriveCatalog
                     break;
                 }
 
-                Append(page, term, live, matches, seen, results);
+                Append(page, term, live, matches, seen, results, token);
             }
         }
 
@@ -110,7 +110,7 @@ internal sealed partial class DriveCatalog
                     break;
                 }
 
-                page.Visit(query.Name, visit);
+                page.Visit(query.Name, visit, token);
             }
 
             bool Accept(ReadOnlySpan<char> candidate, string? existing)

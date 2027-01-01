@@ -1,5 +1,15 @@
 # Windows x64 preview verification
 
+## Recovery, drive cancellation and Explorer commands
+
+Release run `82197aa5dee94e8b8a1ec2f3df003822` resolved ReactiveDB 0.1.0-alpha.2. All 1,705 TUnit tests across 16 suites passed with zero skips. The verifier measured 100% line and branch coverage across 305 production files without exclusions. Both Windows x64 Native AOT publishes contained zero DLLs.
+
+- The published recovery probe passed 38 scenarios with real processes, guard messages and journals. It simulated shell controls. The interrupted reservation tests also covered losing the guard and receiving Reveal between the final takeover check and reserving screen space.
+- The published cache probe recovered the original one-page generation after interruption during journal staging. Interrupting after acknowledgement or during checkpoint recovered all 32 new pages. These were process interruptions on synthetic databases. Physical power loss remains unqualified.
+- Isolated named pipes remained available after repeated synchronous and asynchronous handler exceptions and delivery callback failures. The client received a correlated `handler_failed` response without internal exception text for handler errors. Cancellation retained its existing connection behavior.
+- A warmed loop of 1,024 packed page search and visitor misses with a live cancellation token allocated zero managed bytes on the calling thread. This measurement excludes indexing, result construction and UI work.
+- Isolated desktop tests exercised the navigation pane, filtering and clearing search, size and attribute selection, and preserving selection while resizing the visible list.
+
 ## Explorer attribute search
 
 Release run `0af0151acfab4140895fff124569da33` used ReactiveDB 0.1.0-alpha.2. All 1,693 TUnit tests across 16 suites passed with zero skips. The verifier measured 100% line and branch coverage across 305 production files without exclusions. Both Windows x64 Native AOT publishes contained zero DLLs.

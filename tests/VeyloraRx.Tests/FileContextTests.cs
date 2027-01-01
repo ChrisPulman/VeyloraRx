@@ -16,7 +16,7 @@ public sealed partial class DesktopTests
     public async Task SelectVisibleGroups()
     {
         var trace = await SessionTrace(TraceGroupSelection);
-        await Assert.That(trace).IsEqualTo("0111|0111|1000|1000|0110|11|11|00|11|True");
+        await Assert.That(trace).IsEqualTo("0111|0111|1000|1000|1000|0110|0011|11|11|00|11|00|11|True");
     }
 
     /// <summary>Invokes only edit prompts and injected clipboard or shell boundaries.</summary>
@@ -69,6 +69,7 @@ public sealed partial class DesktopTests
     private static List<string> TraceGroupSelection()
     {
         const int Total = 4;
+        const int BravoIndex = 2;
         const uint GetSelected = 0x187;
         const string Filter = ".txt";
         using var fixture = new FilesFixture();
@@ -97,10 +98,14 @@ public sealed partial class DesktopTests
         Choose(Desktop.MarkFiles);
         Choose(Desktop.MarkType);
         Choose(Desktop.MarkFolders);
+        Choose(Desktop.MarkSize);
         Choose(Desktop.MarkType);
         _ = SendMessage(list, SetBrowserSelection, 0, -1);
         _ = SendMessage(list, SetBrowserSelection, 1, 1);
         Choose(Desktop.MarkType);
+        _ = SendMessage(list, SetBrowserSelection, 0, -1);
+        _ = SendMessage(list, SetBrowserSelection, 1, BravoIndex);
+        Choose(Desktop.MarkSize);
         fixture.Open();
         host.Navigate(fixture.Data);
         fixture.Wait(Total);
@@ -114,6 +119,9 @@ public sealed partial class DesktopTests
         Choose(Desktop.MarkNone);
         _ = SendMessage(list, SetBrowserSelection, 1, 0);
         Choose(Desktop.MarkType);
+        Choose(Desktop.MarkNone);
+        _ = SendMessage(list, SetBrowserSelection, 1, 0);
+        Choose(Desktop.MarkAttributes);
         trace.Add((fixture.Model.State.Query == Filter && fixture.PropertyRequests.Count == 0).ToString());
         return trace;
     }

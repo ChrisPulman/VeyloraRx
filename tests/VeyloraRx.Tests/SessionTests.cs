@@ -65,6 +65,8 @@ public sealed partial class DesktopTests
     [Test]
     [Arguments("hide", false, 0)]
     [Arguments("hide", false, 1)]
+    [Arguments("lease", false, 0)]
+    [Arguments("lease", false, 1)]
     [Arguments("register", false, 0)]
     [Arguments("register", false, 1)]
     [Arguments("register", false, 2)]
@@ -212,7 +214,7 @@ public sealed partial class DesktopTests
             _ = Call(host, ResumeCommand);
         }
 
-        var expected = boundary is "hide" or "release" or "display" ? 0 : 1;
+        var expected = boundary is "register" or "reserve" or "move" ? 1 : 0;
         var trace = new List<string>
         {
             (interrupted && probe.Registered - before == expected).ToString(),
@@ -274,6 +276,12 @@ public sealed partial class DesktopTests
             case "hide":
             {
                 probe.DuringHide = interrupt;
+                break;
+            }
+
+            case "lease":
+            {
+                probe.AfterLeaseRead = interrupt;
                 break;
             }
 
@@ -471,6 +479,20 @@ public sealed partial class DesktopTests
     {
         /// <inheritdoc/>
         public bool IsGuardAlive => Ready;
+
+        /// <inheritdoc/>
+        public bool HasGuardLease
+        {
+            get
+            {
+                var observed = Ready;
+                AfterLeaseRead?.Invoke();
+                return observed;
+            }
+        }
+
+        /// <summary>Gets or sets a simulated ownership change after the guard probe.</summary>
+        internal Action? AfterLeaseRead { get; set; }
 
         /// <summary>Gets or sets a value indicating whether recovery can be armed.</summary>
         internal bool Ready { get; set; }
