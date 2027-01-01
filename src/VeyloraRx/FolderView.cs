@@ -342,7 +342,7 @@ internal sealed class FolderView
     /// <returns>Number of surviving indexes in current display order.</returns>
     internal int Remap(FolderView previous, Span<int> rows, int read, HashSet<(string Name, bool Folder)> keys)
     {
-        if (read != rows.Length || (!rows.IsEmpty && rows[^1] >= previous.Count))
+        if (read != rows.Length || (!rows.IsEmpty && (uint)rows[^1] >= (uint)previous.Count))
         {
             return 0;
         }
