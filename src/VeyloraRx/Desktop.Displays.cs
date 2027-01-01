@@ -365,7 +365,7 @@ internal sealed partial class Desktop
     private void Reposition()
     {
         StopPanelMotion();
-        if (Interlocked.Exchange(ref _arranging, 1) != 0)
+        if (Volatile.Read(ref _releasing) != 0 || Interlocked.Exchange(ref _arranging, 1) != 0)
         {
             return;
         }
@@ -402,6 +402,11 @@ internal sealed partial class Desktop
             }
 
             _ = InvalidateRect(Panel, 0, 1);
+        }
+        catch
+        {
+            Reveal();
+            throw;
         }
         finally
         {

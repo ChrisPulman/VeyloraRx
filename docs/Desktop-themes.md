@@ -21,6 +21,17 @@ A read-only inspection of a Windows 11 taskbar and available Explorer personalis
 
 VeyloraRx uses a 48-unit minimum panel, 8-unit popup corners and 4-unit control corners. The leading window command precedes the search capsule. Applications centre within the available space, shifting away from the clock when necessary. **Windows taskbar alignment** in VeyloraRx Settings stores an independent left-alignment flag, off by default. No personal taskbar layout, pin list or accent is imported. Automatic colour follows the Windows app colour preference. Use **Show Windows controls** for Windows-specific widgets, notification area extensions and native taskbar settings.
 
+### Windows options and their equivalents
+
+Use **Settings → Personalisation → Taskbar** in Windows to explore the choices available on a particular device. The following examples from [Microsoft's taskbar settings](https://support.microsoft.com/en-us/windows/experience/personalization/customize-the-taskbar-in-windows) describe capabilities. Selecting the VeyloraRx theme leaves the Windows settings alone.
+
+| Windows capability | Where to use it |
+| --- | --- |
+| Centre or left alignment | Choose independently in VeyloraRx. A change in Explorer does not move the VeyloraRx dock. |
+| Search box, icon with label, icon alone or hidden | Windows controls its own search presentation. The VeyloraRx capsule opens the launcher. Use **Win+S** for Windows Search. |
+| Taskbar across displays and automatic hiding | Configure Windows taskbar behaviour in Windows. VeyloraRx has separate display and dock auto-hide controls. |
+| App badges, tray overflow, privacy indicators and touch keyboard | Reveal Windows controls to use the live system tray and taskbar. A running indicator in the theme reports window activity only. |
+
 ## Fedora 45 KDE Plasma
 
 [Fedora's release overview](https://fedoramagazine.org/whats-new-in-fedora-kde-plasma-desktop-45/) identifies Plasma 6.8 and describes Breeze's rounded item highlights and menu click feedback. [KDE's panel documentation](https://docs.kde.org/stable_kf6/en/plasma-desktop/plasma-desktop/panel.html) separates the launcher, task manager and system tray. [Plasma 6](https://kde.org/announcements/megarelease/6/) introduced a floating panel by default.
