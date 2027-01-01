@@ -47,9 +47,15 @@ public sealed partial class DesktopTests
         var report = Path.Join(root.Path, ReportName);
         var other = Path.Join(root.Path, "blank.txt");
         await File.WriteAllTextAsync(report, "Find this INDEX PHRASE");
+        File.SetAttributes(report, FileAttributes.Archive);
         await File.WriteAllTextAsync(other, string.Empty);
         _ = Directory.CreateDirectory(Path.Join(root.Path, "folder.txt"));
         var folder = FolderSnapshot.Read(root.Path, FolderOrder.Name, token);
+        const string AttributeFilter = "name:report attr:archive";
+        await Assert.That(new FolderView(folder, "attr:invalid", token).Count).IsEqualTo(0);
+        var matches = new FolderView(folder, AttributeFilter, token);
+        await Assert.That(matches.Count).IsEqualTo(1);
+        await Assert.That(matches.Row(0).Target).IsEqualTo(report);
         var view = new FolderView(folder, Query, token);
         await Assert.That(view.Count).IsEqualTo(1);
         await Assert.That(view.Row(0).Target).IsEqualTo(report);
@@ -72,6 +78,9 @@ public sealed partial class DesktopTests
         var counts = new List<int>();
         await catalog.RefreshAsync([root.Path], false, () => counts.Add(catalog.Search(Query, [], static () => false, token).Count), token);
         await Assert.That(counts[0]).IsEqualTo(1);
+        var indexed = catalog.Search(AttributeFilter, [], static () => false, token);
+        await Assert.That(indexed.Count).IsEqualTo(1);
+        await Assert.That(indexed[0].Target).IsEqualTo(report);
         await Assert.That(catalog.Search(Query, [], static () => false, token)[0].Target).IsEqualTo(report);
         await Assert.That(catalog.Search("ext:txt", [], static () => false, token).Count).IsEqualTo(DriveLimit);
         await Assert.That(catalog.Search("name:absent-fragment", [], static () => false, token).Count).IsEqualTo(0);

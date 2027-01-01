@@ -1,5 +1,11 @@
 # Windows x64 preview verification
 
+## Explorer attribute search
+
+Release run `0af0151acfab4140895fff124569da33` used ReactiveDB 0.1.0-alpha.2. All 1,693 TUnit tests across 16 suites passed with zero skips. The verifier measured 100% line and branch coverage across 305 production files without exclusions. Both Windows x64 Native AOT publishes contained zero DLLs.
+
+The drive catalog test checked the same archive flag filter against a folder snapshot and indexed results after refresh. Synthetic metadata tests covered all ten flags, missing metadata, cancellation, misspellings and offline content rejection. The warmed `ext:txt size:>1 attr:archive` predicate allocated zero managed bytes on the calling thread across 1,024 matches. This measurement excludes parsing, result storage and live drive metadata queries. Live cloud provider testing remains open.
+
 ## Thumbnail refresh
 
 Release run `7b9784d9af874bfba612675475c21424` used ReactiveDB 0.1.0-alpha.2. All 1,677 TUnit tests across 16 suites passed with zero skips. The verifier measured 100% line and branch coverage across 305 production files without exclusions. Both Windows x64 Native AOT publishes contained zero DLLs.

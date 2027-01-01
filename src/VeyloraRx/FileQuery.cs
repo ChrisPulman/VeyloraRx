@@ -17,14 +17,26 @@ internal sealed class FileQuery
     /// <summary>Modification time operator.</summary>
     private const string Modified = "modified";
 
+    /// <summary>Attribute operator.</summary>
+    private const string AttributeKey = "attr";
+
+    /// <summary>Sentinel for an unknown attribute name.</summary>
+    private const FileAttributes Invalid = (FileAttributes)(-1);
+
+    /// <summary>Whether to include the parent directory during folder matching.</summary>
+    private readonly bool _needsPath;
+
     /// <summary>Parsed conditions, evaluated in inexpensive-first order.</summary>
     private readonly (string Kind, string Value)[] _conditions;
 
-    /// <summary>All required literals in a single streaming search.</summary>
-    private readonly List<string>? _literals;
-
     /// <summary>Comparison operands parsed once for the entire search.</summary>
     private readonly List<(string Kind, string Operator, long Expected)> _comparisons = [];
+
+    /// <summary>Required Windows flags, combined once per query.</summary>
+    private FileAttributes _required;
+
+    /// <summary>All required literals in a single streaming search.</summary>
+    private List<string>? _literals;
 
     /// <summary>Initializes a new instance of the <see cref="FileQuery"/> class.</summary>
     /// <param name="conditions">Parsed conditions.</param>
@@ -34,20 +46,20 @@ internal sealed class FileQuery
         Name = string.Empty;
         foreach (var condition in conditions)
         {
-            if (condition.Kind is "size" or Modified)
+            _needsPath |= condition.Kind is "path" or Content;
+            if (condition.Kind == "path")
             {
-                Compile(condition.Kind, condition.Value);
                 continue;
             }
 
-            if (condition.Kind == Content)
+            if (condition.Kind is not ("name" or "ext"))
             {
-                (_literals ??= []).Add(condition.Value);
+                CompileCondition(condition);
                 continue;
             }
 
             var literal = condition.Kind == "ext" ? $".{condition.Value.TrimStart('.')}" : condition.Value;
-            if (condition.Kind is "name" or "ext" && literal.Length > Name.Length)
+            if (literal.Length > Name.Length)
             {
                 Name = literal;
             }
@@ -128,11 +140,37 @@ internal sealed class FileQuery
         return MatchesPath(path) && MatchesData(path, entry, obsolete, token);
     }
 
+    /// <summary>Skips the entire folder if any requested flag is absent.</summary>
+    /// <param name="snapshot">Enumerated folder and aggregate attributes.</param>
+    /// <param name="token">Query lifetime.</param>
+    /// <returns>Rows matching all conditions.</returns>
+    internal FolderMatches Filter(FolderSnapshot snapshot, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        return (snapshot.Attributes & _required) == _required
+            ? snapshot.Match(Name, item => MatchesFolder(snapshot.Directory, item, token), token)
+            : default;
+    }
+
+    /// <summary>Reuses the enumerated name for predicates that need no full path.</summary>
+    /// <param name="directory">Snapshot directory.</param>
+    /// <param name="item">Enumerated file metadata.</param>
+    /// <param name="token">Query lifetime.</param>
+    /// <returns>Whether the row matches.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal bool MatchesFolder(string directory, in FolderItem item, CancellationToken token) =>
+        Matches(_needsPath ? Path.Join(directory, item.Name) : item.Name, item, static () => false, token);
+
     /// <summary>Tests packed path text before allocating a file system path.</summary>
     /// <param name="path">The complete candidate path.</param>
     /// <returns>Whether all literal path conditions match.</returns>
     internal bool MatchesPath(ReadOnlySpan<char> path)
     {
+        if (_required == Invalid)
+        {
+            return false;
+        }
+
         foreach (var condition in _conditions)
         {
             if (!Cheap(path, condition.Kind, condition.Value))
@@ -177,7 +215,7 @@ internal sealed class FileQuery
     /// <summary>Recognizes supported operators.</summary>
     /// <param name="kind">Operator name.</param>
     /// <returns>Whether the operator is supported.</returns>
-    private static bool Recognized(string kind) => kind is "name" or "path" or "ext" or "size" or Modified or Content;
+    private static bool Recognized(string kind) => kind is "name" or "path" or "ext" or "size" or Modified or Content or AttributeKey;
 
     /// <summary>Matches a condition without opening the candidate.</summary>
     /// <param name="path">Candidate path.</param>
@@ -273,6 +311,38 @@ internal sealed class FileQuery
         }
     }
 
+    /// <summary>Prepares a metadata or content predicate once.</summary>
+    /// <param name="condition">Parsed operator and operand.</param>
+    private void CompileCondition((string Kind, string Value) condition)
+    {
+        if (condition.Kind == AttributeKey)
+        {
+            _required |= condition.Value.ToLowerInvariant() switch
+            {
+                "offline" => FileAttributes.Offline,
+                "pinned" => SyncState.Pinned,
+                "unpinned" => SyncState.Unpinned,
+                "readonly" => FileAttributes.ReadOnly,
+                "hidden" => FileAttributes.Hidden,
+                "archive" => FileAttributes.Archive,
+                "compressed" => FileAttributes.Compressed,
+                "encrypted" => FileAttributes.Encrypted,
+                "reparse" => FileAttributes.ReparsePoint,
+                "system" => FileAttributes.System,
+                _ => Invalid,
+            };
+            return;
+        }
+
+        if (condition.Kind == Content)
+        {
+            (_literals ??= []).Add(condition.Value);
+            return;
+        }
+
+        Compile(condition.Kind, condition.Value);
+    }
+
     /// <summary>Separates the comparison and operand before scanning candidates.</summary>
     /// <param name="kind">Size or last modification time.</param>
     /// <param name="expression">Comparison and value.</param>
@@ -294,12 +364,25 @@ internal sealed class FileQuery
     /// <returns>Whether metadata matches.</returns>
     private bool MetadataMatches(string path, FolderItem? entry)
     {
-        if (_comparisons.Count == 0)
+        if (_required == 0 && _comparisons.Count == 0)
         {
             return true;
         }
 
-        if ((entry ?? Inspect(path)) is not { } item || item.IsDirectory || (item.Attributes & (SyncState.Remote | FileAttributes.ReparsePoint)) != 0)
+        if ((entry ?? Inspect(path)) is not { } item || item.IsDirectory || (item.Attributes & _required) != _required)
+        {
+            return false;
+        }
+
+        return MatchesValues(item);
+    }
+
+    /// <summary>Checks file values after matching the required flags.</summary>
+    /// <param name="item">Existing metadata.</param>
+    /// <returns>Whether file comparisons pass.</returns>
+    private bool MatchesValues(in FolderItem item)
+    {
+        if ((_comparisons.Count != 0 || ReadsContent) && (item.Attributes & (SyncState.Remote | FileAttributes.ReparsePoint)) != 0)
         {
             return false;
         }

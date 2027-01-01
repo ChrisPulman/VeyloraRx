@@ -37,7 +37,7 @@ internal sealed class FolderView
     {
         _snapshot = snapshot;
         _matches = FileQuery.Parse(filter) is { } query
-            ? snapshot.Match(query.Name, item => query.Matches(Path.Join(snapshot.Directory, item.Name), item, static () => false, token), token)
+            ? query.Filter(snapshot, token)
             : snapshot.Match(filter, token);
         Count = _matches.Count;
         Directory = snapshot.Directory;
