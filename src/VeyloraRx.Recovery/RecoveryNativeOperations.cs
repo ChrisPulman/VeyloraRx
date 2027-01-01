@@ -37,7 +37,7 @@ public sealed class RecoveryNativeOperations
     public Func<nint, RecoveryWindowIdentity> Capture { get; init; } = WindowsRecoveryJournalPlatform.Capture;
 
     /// <summary>Gets the exact host-window withdrawal operation.</summary>
-    public Action<nint> HideHost { get; init; } = static window => NativeMethods.HideOwnedWindow(window, Environment.ProcessId);
+    public Action<nint> HideHost { get; init; } = static window => NativeMethods.WithdrawHost(window, Environment.ProcessId);
 
     /// <summary>Gets the in-memory fallback restoration operation.</summary>
     public Func<nint[], bool> RestoreTaskbars { get; init; } = NativeMethods.RestoreTaskbars;

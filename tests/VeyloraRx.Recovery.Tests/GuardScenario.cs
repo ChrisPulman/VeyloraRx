@@ -66,6 +66,7 @@ internal sealed class GuardScenario : IDisposable
                 return true;
             },
             HideHost = (_, _) => Withdrawals++,
+            HostWithdrawn = CheckVisibility,
             Journal = Journal,
             JournalPlatform = Platform,
             Native = new()
@@ -165,6 +166,12 @@ internal sealed class GuardScenario : IDisposable
     /// <summary>Gets whether the real revocation event was signalled.</summary>
     public bool Released => _release.WaitOne(0);
 
+    /// <summary>Gets or sets how many checks still observe a visible shell.</summary>
+    internal int VisiblePolls { get; init; }
+
+    /// <summary>Gets the number of host visibility observations.</summary>
+    internal int VisibilityChecks { get; private set; }
+
     /// <summary>Gets or sets a simulated owner action after the guard becomes ready.</summary>
     internal Action? OnWait { get; set; }
 
@@ -207,6 +214,16 @@ internal sealed class GuardScenario : IDisposable
     {
         IDisposable[] handles = [_snapshot, _ready, _release];
         handles[mode].Dispose();
+    }
+
+    /// <summary>Simulates delayed window withdrawal.</summary>
+    /// <param name="host">Host window.</param>
+    /// <param name="process">Owner process.</param>
+    /// <returns>Whether withdrawal is complete.</returns>
+    private bool CheckVisibility(nint host, int process)
+    {
+        VisibilityChecks++;
+        return VisibilityChecks > VisiblePolls;
     }
 
     /// <summary>Runs the simulated launch without starting a Windows process.</summary>

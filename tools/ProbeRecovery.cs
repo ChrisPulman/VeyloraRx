@@ -465,6 +465,7 @@ namespace VeyloraRx.Tools
                 Responds = _ => _fault is not ("stalled" or StalledShow),
                 PostMessage = (_, _, _, _) => _fault == LostWindow ? throw new InvalidOperationException("Notification to a reassigned window.") : _fault == RequestShow,
                 HideHost = static (_, _) => { },
+                HostWithdrawn = static (_, _) => true,
             };
             var status = RecoveryGuard.Run(int.Parse(arguments[1], CultureInfo.InvariantCulture), 1, Reveal, arguments[4], operations);
             _ = trigger?.Unregister(null);
