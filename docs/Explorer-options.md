@@ -6,10 +6,10 @@ A read-only inspection of Windows 11 File Explorer on 31 December 2026 used a lo
 
 | Surface | Observed Windows options | VeyloraRx preview |
 | --- | --- | --- |
-| View | Extra large, large, medium and small icons, list, details, tiles, content | Standalone **View** cycles through Details, Compact, Content, List and Tiles. [Keyboard shortcuts](Files.md#view-shortcuts) select four views directly. Use Windows Explorer for icon grids and multi-column layouts. |
+| View | Extra large, large, medium and small icons, list, details, tiles, content | The standalone **View** context menu selects Details, Compact, Content, List and Tiles. The toolbar button cycles through the same choices. [Keyboard shortcuts](Files.md#view-shortcuts) select four views directly. Use Windows Explorer for icon grids and multi-column layouts. |
 | Panes | Navigation, details, preview | Places and a responsive details pane with application icons. Content previews remain in Windows Explorer. |
 | Show | Compact view, item check boxes, file name extensions, hidden items | Standalone windows offer **Item check boxes** beside **View**. Density and hidden items are selectable. Extensions are shown. |
-| Sort | Name, date modified, type, more, ascending, descending | Click name, date modified, type or size. Click again to reverse. In compact Files, choose the same sort field again in View. |
+| Sort | Name, date modified, type, more, ascending, descending | In standalone folders use **Sort by** to choose a field and direction. Click name, date modified, type or size. Click again to reverse. In compact Files, choose the same sort field again in View. |
 | Group by | Name, date modified, type, size, date created, authors, tags, title | Use Windows Explorer for groups and additional properties. |
 | New | Folder, shortcut, bitmap, text, compressed folder and registered templates | New folders, empty text documents and [ZIP archives](Files.md#zip-archives) in both file surfaces. Windows Explorer supplies the other templates. |
 | More | Undo, pin to Quick access, select all, select none, invert selection, properties, options | Select all, clear or invert visible results in both views. The folder context menu also selects files only, folders only or items of the same type. [Sorting, refreshing and background folder updates](Files.md#selection-during-folder-updates) preserve surviving selections. Properties for a single item or up to 1,024 items in one folder. Windows Explorer supplies the other commands. |

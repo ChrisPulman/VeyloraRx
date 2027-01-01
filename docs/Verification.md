@@ -1,5 +1,11 @@
 # Windows x64 preview verification
 
+## Explorer view and sort menus
+
+Release run `e9d5acf86787445d813561c04dd07efa` used ReactiveDB 0.1.0-alpha.2. All 1,664 TUnit tests across 16 suites passed with zero skips. The repository verifier measured 100% line and branch coverage across 303 production files without exclusions. The Windows x64 Native AOT desktop and client publishes contained zero DLLs.
+
+Isolated desktop tests checked native row heights, independent windows, selected rows across sort changes, explicit sort directions and menu check marks. They also exercised failed submenu creation, cleanup after a rejected attachment and a Windows reveal that cancelled a hidden-item change before a successful retry. The tests simulated command choice using the menu tracking callback.
+
 ## Explorer folder menus
 
 Release run `7701dcf9b56d465b9583f352a3d1f438` used ReactiveDB 0.1.0-alpha.2. All 1,657 TUnit tests passed across 16 suites with zero skips. The verifier measured 100% line and branch coverage across 302 production files without exclusions. Both Windows x64 Native AOT publishes contained zero DLLs.
