@@ -141,6 +141,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [ ] F06, F17. Qualify physical drive loss during a scan, network timeouts, reassigned letters and native watcher overflows on real devices under sustained changes.
 - [x] F17. Share read-only [storage and Recycle Bin totals](Files.md#drive-details) across both drive pickers. Discard stale reads after refresh and distinguish empty bins from unavailable information.
 - [x] F17. Open Network and Recycle Bin from either file view and route registered `shell:` addresses to Windows while preserving the active tab.
+- [x] F17. Route [incoming drops](Files.md#drag-files-between-apps) to folder tabs, sidebar folders and detected sync roots. Reject virtual destinations, check single-file sources before staging and share the registered Downloads location with default search.
 - [ ] F17. Qualify provider-only state changes, relocated Work Folders, disconnected accounts and mixed online and pinned trees on live sync clients. See the [Windows 11 menu inventory](Explorer-options.md).
 - [x] F17. Add native extended selection to standalone windows, batch file copies and same-volume moves with compact paste, conflict reporting and partial move recovery.
 - [x] F17. Copy ordinary folder trees through the compact menu and standalone windows, including mixed selections. Reject merges, recursive destinations and redirected entries. Keep partial copies on cancellation.

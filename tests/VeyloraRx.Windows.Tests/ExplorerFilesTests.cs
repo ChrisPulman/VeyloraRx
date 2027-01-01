@@ -56,6 +56,28 @@ public sealed class ExplorerFilesTests
         }
     }
 
+    /// <summary>Rejects a single offline source before creating any partial copy.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task OfflineRootDoesNotStage()
+    {
+        var root = Directory.CreateTempSubdirectory(DirectoryPrefix);
+        try
+        {
+            var source = Path.Join(root.FullName, ItemName);
+            await File.WriteAllTextAsync(source, OriginalBytes);
+            var target = root.CreateSubdirectory(FolderName);
+            File.SetAttributes(source, FileAttributes.Offline);
+            await Assert.That(() => ExplorerFiles.Copy(source, target.FullName, CancellationToken.None)).Throws<NotSupportedException>();
+            await Assert.That(target.EnumerateFileSystemInfos()).IsEmpty();
+            await Assert.That(File.Exists(source)).IsTrue();
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
     /// <summary>Copies nested, hidden and empty entries while rejecting merges and recursive destinations.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]

@@ -10,7 +10,7 @@ namespace VeyloraRx;
 /// <summary>Receives physical file drops independently of shelf references.</summary>
 internal sealed partial class Desktop
 {
-    /// <summary>Copies dropped items into the loaded directory on the active tab.</summary>
+    /// <summary>Copies dropped items into visible folder destinations.</summary>
     internal sealed partial class ExplorerWindow
     {
         /// <summary>Tracks whether the shell can target this frame.</summary>
@@ -50,6 +50,11 @@ internal sealed partial class Desktop
         /// <returns>Destination folder for this drop.</returns>
         private string DropDestination(long point)
         {
+            if (_layout.DropLocation(point, _tabs, _places) is { } location)
+            {
+                return location;
+            }
+
             _ = MapWindowPoints(Window, _list, ref point, 1);
             return _view.DropDirectory(RowAtPoint(point));
         }
@@ -93,6 +98,12 @@ internal sealed partial class Desktop
                 }
 
                 var destination = DropDestination(point);
+                if (!Path.IsPathFullyQualified(destination))
+                {
+                    _status = "Drop onto a folder tab, a folder shortcut or the file list.";
+                    return;
+                }
+
                 _host.StartTransfer("copy", sources, destination, string.Empty);
                 _status = $"Copying to {destination}…";
             }

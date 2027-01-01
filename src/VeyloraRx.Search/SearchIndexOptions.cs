@@ -1,12 +1,20 @@
 // Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
+using System.Runtime.InteropServices;
+
 namespace VeyloraRx.Search;
 
 /// <summary>Controls bounded, local discovery. Empty root lists disable the corresponding source.</summary>
 [System.Diagnostics.DebuggerDisplay("SearchIndexOptions: {ApplicationRoots}")]
-public sealed class SearchIndexOptions
+public sealed partial class SearchIndexOptions
 {
+    /// <summary>Windows per-user Downloads folder identifier.</summary>
+    private static readonly Guid DownloadsId = new("374DE290-123F-4565-9164-39C4925E467B");
+
+    /// <summary>Gets the current Downloads location without probing the folder or creating it.</summary>
+    public static string DownloadsPath => KnownFolder(DownloadsId);
+
     /// <summary>Gets application roots. Links launch through the Windows shell without resolving COM objects.</summary>
     public IReadOnlyList<string> ApplicationRoots
     {
@@ -26,7 +34,7 @@ public sealed class SearchIndexOptions
         [
             Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory),
             Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
-            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"),
+            DownloadsPath,
         ];
 
         init;
@@ -46,4 +54,31 @@ public sealed class SearchIndexOptions
 
     /// <summary>Gets the maximum traversal depth below a root.</summary>
     public int MaxDepth { get; init; } = 24;
+
+    /// <summary>Resolves a redirected folder and releases the shell buffer on every result.</summary>
+    /// <param name="id">Registered Windows known folder.</param>
+    /// <returns>The configured location or an empty string if unavailable.</returns>
+    internal static string KnownFolder(Guid id)
+    {
+        const uint DoNotVerify = 0x4000;
+        var result = SHGetKnownFolderPath(in id, DoNotVerify, 0, out var path);
+        try
+        {
+            return result < 0 ? string.Empty : Marshal.PtrToStringUni(path)!;
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(path);
+        }
+    }
+
+    /// <summary>Reads a known folder path for the calling user.</summary>
+    /// <param name="id">Known folder identifier.</param>
+    /// <param name="flags">Resolution options.</param>
+    /// <param name="token">Current user when zero.</param>
+    /// <param name="path">Caller-owned UTF-16 result.</param>
+    /// <returns>Shell HRESULT.</returns>
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [LibraryImport("shell32.dll")]
+    private static partial int SHGetKnownFolderPath(in Guid id, uint flags, nint token, out nint path);
 }
