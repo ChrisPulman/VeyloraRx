@@ -89,7 +89,7 @@ internal sealed partial class Palette
     /// <param name="row">Selected entry.</param>
     /// <param name="columns">Cached display values.</param>
     /// <param name="icon">Installed file type icon.</param>
-    /// <param name="content">Include a second line for the path and a larger icon.</param>
+    /// <param name="rows">Row layout and icon size.</param>
     /// <param name="checks">Show an item checkbox for the native selection state.</param>
     internal void ExplorerRow(
         in DrawRequest item,
@@ -97,7 +97,7 @@ internal sealed partial class Palette
         in Tile row,
         (string Date, string Kind, string Size) columns,
         Windows.ApplicationIcon? icon,
-        bool content,
+        ExplorerRows rows,
         bool checks = false)
     {
         var dc = item.Context;
@@ -110,11 +110,18 @@ internal sealed partial class Palette
             ExplorerCheck(dc, rect, selected);
         }
 
+        var content = rows.Large;
         var size = content ? ContentIcon : InlineIcon;
         var image = rect with { Left = Scale(Padding) + checkWidth, Right = IconEdge(content) + checkWidth };
         if (!DrawApplication(dc, icon, image, size))
         {
             Text(dc, TileText.Icon(row), image, Symbols, Gold, Center);
+        }
+
+        if (rows.Wide)
+        {
+            WideRow(dc, rect with { Left = image.Right + Scale(Gutter) }, row, content);
+            return;
         }
 
         if (content)
@@ -227,6 +234,25 @@ internal sealed partial class Palette
 
         var left = cell.Icon.Length == 0 ? Gutter : TileSize;
         Text(dc, cell.Title, rect with { Left = Scale(left), Right = rect.Right - Scale(Padding) }, Small, Foreground, SingleLine | PathEllipsis);
+    }
+
+    /// <summary>Uses the available row width for filenames with a trailing provider badge.</summary>
+    /// <param name="dc">Native paint context.</param>
+    /// <param name="rect">Text and status area after the icon.</param>
+    /// <param name="row">Visible entry.</param>
+    /// <param name="tile">Include the cached metadata subtitle.</param>
+    private void WideRow(nint dc, NativeRect rect, in Tile row, bool tile)
+    {
+        rect.Right = DrawResultSync(dc, rect, row.Sync) - Scale(Padding);
+        if (!tile)
+        {
+            Text(dc, row.Title, rect, Font, Foreground, SingleLine);
+            return;
+        }
+
+        var middle = rect.Top + ((rect.Bottom - rect.Top) / Half);
+        Text(dc, row.Title, rect with { Top = rect.Top + Scale(Gutter), Bottom = middle }, Strong, Foreground, SingleLine);
+        Text(dc, row.Metadata ?? row.Target, rect with { Top = middle, Bottom = rect.Bottom - Scale(Gutter) }, Small, Muted, SingleLine | PathEllipsis);
     }
 
     /// <summary>Paints the selection state inside the same gutter used for hit testing.</summary>

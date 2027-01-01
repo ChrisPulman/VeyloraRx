@@ -20,7 +20,7 @@ Each window has its own tabs, address history, search, selection, sort order, ro
 | Open folders separately | Select folders or drives in the list. **Tabs** or **Ctrl+Enter** adds them to the current window. **Window** or **Shift+Enter** puts them in one new window. Each folder gets a tab in display order. |
 | Search | **Ctrl+F**, **Ctrl+E** or **F3** focuses search. Type in a folder to filter its names. Choose **Search all drives** or **This PC** and type a filename to search the shared index. |
 | Select with check boxes | Toggle **Item check boxes** beside **View**. Click a box or press **Space** in the list to toggle the focused row. Other selections stay in place. This setting applies to all tabs in the current window. Hiding boxes keeps the selection. When a folder refreshes or its sort order changes, the keyboard focus and the starting point for Shift-selection follow the same filenames and item types where they still exist. This includes unchecked rows. |
-| Change the list | Click a column name to sort. Click again to reverse. **View** cycles through Details, Compact and Content. Content shows a larger application icon and a second line with the path, shortened in the middle when space is tight. The eye shows hidden items and **Details** toggles the side pane when space permits. |
+| Change the list | Click a column name to sort. Click again to reverse. **View** cycles through Details, Compact, Content, List and Tiles. Content shows a larger application icon and a second line with the path, shortened in the middle when space is tight. The eye shows hidden items and **Details** toggles the side pane when space permits. |
 | Open the selection menu | Right-click a result or focus the list and press **Shift+F10** or the **Menu** key. Use the [file context menu](#file-context-menu) to open, copy, rename or compress items. Right-clicking a selected row keeps the batch. Clicking another row targets it alone. Right-clicking empty space clears the selection. |
 | Select rows | **Ctrl+click** toggles individual items. **Shift+click** selects a range. With the list focused, **Ctrl+A** selects all visible rows and **Ctrl+Shift+A** clears the selection. Choose **Invert** or press **Ctrl+I** to swap selected and unselected results. |
 | Select files or folders | Right-click in a folder list or press **Shift+F10** while the list has focus. **Select files only** and **Select folders only** replace the selection within the current filter. An empty group is disabled. |
@@ -76,6 +76,19 @@ Right-click a file or folder in either view, or use **Shift+F10** or the **Menu*
 | Any list | **Select all**, **Select none**, **Invert selection** and **Show in Windows Explorer**. Use Windows Explorer for sharing, deletion, provider commands and installed extensions. |
 
 The popup checks the selection again after Windows returns the command. Changing the selected rows or replacing the folder view cancels the action. Reveal, session lock and shutdown dismiss the menu. Folder editing commands are unavailable during transfers and in drive search or the drive picker.
+
+## View shortcuts
+
+Each standalone Explorer window keeps its own view across tabs. Use **View** to cycle through all five presentations, including Compact, or press a shortcut to jump to a specific layout. Switching keeps the current folder, filter and selection.
+
+| Shortcut | View | What the row shows |
+| --- | --- | --- |
+| Ctrl+Shift+5 | List | Small icon and a single full-width filename |
+| Ctrl+Shift+6 | Details | Name, modification time, type and size in columns |
+| Ctrl+Shift+7 | Tiles | Larger application icon, full-width name and a metadata or location subtitle |
+| Ctrl+Shift+8 | Content | Larger application icon, columns and a path underneath |
+
+List and Tiles use a single vertical list. The headings still sort folder entries. Sync badges appear at the right edge of wide rows. With **Item check boxes** enabled, the checkbox stays to the left of the drag icon. Ctrl with a number alone still switches tabs.
 
 ## Selection during folder updates
 
@@ -159,7 +172,7 @@ Select up to 1,024 items in a folder in either surface for a batch. Open, Open w
 
 ### Drag files between apps
 
-Drag from the icon at the left of a row in Details, Compact or Content view. Select multiple items with check boxes, Ctrl or Shift first, then release the modifier before starting the drag. Clicking a selected icon without dragging leaves just that row selected. Dragging outside the icon area keeps the list’s normal selection behavior. Start in a loaded folder after finishing any edits. The drive overview and all-drive search results do not start drags.
+Drag from the icon at the left of a row in any view. Select multiple items with check boxes, Ctrl or Shift first, then release the modifier before starting the drag. Clicking a selected icon without dragging leaves just that row selected. Dragging outside the icon area keeps the list’s normal selection behavior. Start in a loaded folder after finishing any edits. The drive overview and all-drive search results do not start drags.
 
 For shortcuts, hold **Ctrl+Shift** before pressing a selected icon and drag to a Windows destination that supports links. The initial press chooses the operation for the entire drag. A plain drag offers only a copy. A shortcut drag offers only links. Neither offers a move. To change the operation, press **Esc** and start again.
 

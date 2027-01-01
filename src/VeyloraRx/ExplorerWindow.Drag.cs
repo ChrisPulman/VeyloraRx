@@ -48,7 +48,7 @@ internal sealed partial class Desktop
 
             var point = ClientPoint(message.Data);
             var row = RowAtPoint(point);
-            if ((uint)(int)point >= _colors.IconEdge(_rows.Height == ContentHeight) + (_checks ? _colors.CheckEdge : 0) || (uint)row >= (uint)_view.Count)
+            if ((uint)(int)point >= _colors.IconEdge(_rows.Large) + (_checks ? _colors.CheckEdge : 0) || (uint)row >= (uint)_view.Count)
             {
                 return false;
             }

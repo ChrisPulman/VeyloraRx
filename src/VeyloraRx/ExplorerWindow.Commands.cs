@@ -256,6 +256,12 @@ internal sealed partial class Desktop
         private bool Control(int key, in NativeMessage message)
         {
             const int Tab = 0x09;
+            const int Shift = 0x10;
+            if (key is >= '5' and <= '8' && _host.KeyState(Shift) < 0)
+            {
+                return ViewShortcut(key, message.Data);
+            }
+
             return key is Tab or 'T' or 'W' or (>= '1' and <= '9')
                 ? TabShortcut(key, message.Data)
                 : BrowserShortcut(key, message);
@@ -552,7 +558,7 @@ internal sealed partial class Desktop
 
                 case FilePart.View:
                 {
-                    CycleView();
+                    SetView(_rows.Next);
                     break;
                 }
 
@@ -578,16 +584,38 @@ internal sealed partial class Desktop
             }
         }
 
-        /// <summary>Changes the row presentation without requesting another directory snapshot.</summary>
-        private void CycleView()
+        /// <summary>Switches view without consuming protected system combinations.</summary>
+        /// <param name="key">Number pressed with Control and Shift.</param>
+        /// <param name="data">Native repeat flags.</param>
+        /// <returns>Whether the key was consumed.</returns>
+        private bool ViewShortcut(int key, nint data)
         {
-            _rows = _rows.Height switch
+            if (_host.ProtectedChord(key, true))
             {
-                DetailHeight => (CompactHeight, "View (Compact)"),
-                CompactHeight => (ContentHeight, "View (Content)"),
-                _ => (DetailHeight, "View (Details)"),
-            };
-            Resize();
+                return false;
+            }
+
+            if ((data & FileRepeat) == 0)
+            {
+                SetView(key switch
+                {
+                    '5' => ExplorerRows.List,
+                    '6' => ExplorerRows.Details,
+                    '7' => ExplorerRows.Tiles,
+                    _ => ExplorerRows.Content,
+                });
+            }
+
+            return true;
+        }
+
+        /// <summary>Changes the row presentation without requesting another directory snapshot.</summary>
+        /// <param name="rows">Requested presentation.</param>
+        private void SetView(ExplorerRows rows)
+        {
+            _rows = rows;
+            _ = SendMessage(_list, ItemHeight, 0, _colors.Scale(rows.Height));
+            Arrange();
         }
 
         /// <summary>Forwards current file rows to Windows, or opens the location directly.</summary>
