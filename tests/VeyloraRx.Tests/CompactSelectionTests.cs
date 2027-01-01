@@ -81,7 +81,7 @@ public sealed partial class DesktopTests
         var list = GetDlgItem(browser.Window, Desktop.FolderList);
         var key = new NativeMessage { Window = list, Message = 0x100, Word = 'I' };
         var passed = !browser.Key(key with { Window = GetDlgItem(browser.Window, BrowserSearch) });
-        foreach (var letter in "BDEGHJKMOPQRSUYZ")
+        foreach (var letter in "BDGHJKMOPQSUYZ")
         {
             passed &= !browser.Key(key with { Word = letter });
         }

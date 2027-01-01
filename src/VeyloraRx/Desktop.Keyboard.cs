@@ -101,13 +101,13 @@ internal sealed partial class Desktop
     /// <returns>The recognized shortcut or zero.</returns>
     private FileGesture FileShortcut(int key)
     {
+        const int Shift = 0x10;
         if (KeyState(ControlKey) >= 0)
         {
-            const int Shift = 0x10;
             return key == EnterKey && KeyState(Shift) < 0 ? FileGesture.OpenWindow : FileGesture.None;
         }
 
-        return TransferGesture(key);
+        return key == 'N' && KeyState(Shift) < 0 ? FileGesture.NewFolder : TransferGesture(key);
     }
 
     /// <summary>Handles the shared transfer selection on the window thread.</summary>
@@ -131,6 +131,10 @@ internal sealed partial class Desktop
         {
             CompleteHandoff(OpenFolderWindow(CompactFolders()));
         }
+        else if (key == FileGesture.NewFolder)
+        {
+            NewCompactFolder();
+        }
         else if (key == FileGesture.Select)
         {
             SetCompactSelection(KeyState(Shift) >= 0);
@@ -149,6 +153,15 @@ internal sealed partial class Desktop
         }
 
         return true;
+    }
+
+    /// <summary>Starts a folder name only for an idle, loaded directory.</summary>
+    private void NewCompactFolder()
+    {
+        if (!_folderPending && _files.Directory.Length > 0 && _operation is null)
+        {
+            FileCommand("new");
+        }
     }
 
     /// <summary>Prefers staged transfers unless Shift requests an external copy.</summary>
