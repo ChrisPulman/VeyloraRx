@@ -386,7 +386,7 @@ public sealed partial class DesktopTests
             Func<Tile[]>? cloud = null,
             EventWaitHandle? reveal = null,
             Action<string, string, Windows.TransferMeter>? copy = null,
-            Func<string[], string>? drag = null)
+            Func<string[], bool, string>? drag = null)
         {
             Data = Directory.CreateDirectory(Path.Combine(_root.FullName, "Data")).FullName;
             Child = Directory.CreateDirectory(Path.Combine(Data, "A folder")).FullName;
