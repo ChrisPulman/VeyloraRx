@@ -30,8 +30,8 @@ internal sealed class TransferMeter(CancellationToken token, nint window = 0)
     /// <summary>Gets the cancellation signal shared with the native copy callback.</summary>
     internal CancellationToken Token { get; } = token;
 
-    /// <summary>Gets the private staging leaf shared by sequential roots of this copy.</summary>
-    internal string? CopyName { get; init; }
+    /// <summary>Gets the private staging leaf shared by a copy batch or ZIP operation.</summary>
+    internal string? StagingName { get; init; }
 
     /// <summary>Publishes the size of one completed copy or compression block.</summary>
     /// <param name="bytes">Processed input bytes.</param>

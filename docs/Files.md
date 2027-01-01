@@ -48,7 +48,7 @@ Choose **ZIP** in the standalone toolbar or **Actions → Compress to ZIP…** i
 
 The file worker captures up to 1,024 selected paths and streams file data through one pooled 64 KiB buffer. Archive directory metadata still grows with the number of entries. Ordinary folder trees include hidden items and empty folders, with a depth limit of 128 directories. Links, offline placeholders and items marked for recall are refused. ZIP modification years are limited to 1980 through 2107. Use Windows Explorer for provider-managed trees or other archive formats.
 
-The worker writes a uniquely named `.partial` file, finishes the archive, flushes and closes the file, then renames it without replacing an existing item. Use **Cancel** in any Explorer window or **Actions → Cancel file operation** in compact Files to request cancellation between entries and data blocks. An interruption can leave a partial archive containing private data. Do not treat it as a complete backup.
+The worker writes a uniquely named `.VeyloraRx-<id>.partial` file, finishes the archive, flushes and closes the file, then renames it without replacing an existing item. Use **Cancel** in any Explorer window or **Actions → Cancel file operation** in compact Files to request cancellation between entries and data blocks. Compact Files and Explorer folder lists hide the active staging name during compression. After the operation stops, any remaining partial file is visible on refresh. An interruption can leave a partial archive containing private data. Do not treat it as a complete backup.
 
 ## Drive details
 

@@ -45,7 +45,7 @@ internal sealed partial class Desktop
             _ => "Copying",
         };
         _transferTotal = total;
-        _meter = new(token, Bar) { CopyName = command == "copy" ? ExplorerFiles.NewCopyName() : null };
+        _meter = new(token, Bar) { StagingName = command is "copy" or ZipAction ? ExplorerFiles.NewStagingName() : null };
         UpdateProgress();
         return _meter;
     }

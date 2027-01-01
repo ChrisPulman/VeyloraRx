@@ -95,8 +95,8 @@ internal sealed partial class Desktop
     /// <summary>Prevents applying a new query to a row from the previous view.</summary>
     private bool _folderPending;
 
-    /// <summary>One shared predicate for worker-side copy staging checks.</summary>
-    private Predicate<string>? _omitCopy;
+    /// <summary>One shared predicate for worker-side transfer staging checks.</summary>
+    private Predicate<string>? _omitStaging;
 
     /// <summary>Active compact search across drives.</summary>
     private bool _driveFilter;
@@ -194,7 +194,7 @@ internal sealed partial class Desktop
     internal FolderFeed OpenFeed(Action<long, FolderView> publish)
     {
         var feed = CreateFeed(publish);
-        var omit = _omitCopy ??= name => name == Volatile.Read(ref _meter)?.CopyName;
+        var omit = _omitStaging ??= name => name == Volatile.Read(ref _meter)?.StagingName;
         feed.Read = (path, order, hidden, limit, token) => FolderSnapshot.Read(path, order, hidden, limit, omit, token);
         return feed;
     }
