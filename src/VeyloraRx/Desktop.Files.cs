@@ -255,6 +255,9 @@ internal sealed partial class Desktop
             read = (int)SendMessage(list, SelectedIndexes, (nuint)count, (nint)indexes);
         }
 
+        const uint GetTop = 0x18E;
+        const uint SetTop = 0x197;
+        var top = view.ScrollAnchor(previous, (int)SendMessage(list, GetTop, 0, 0), _selectionKeys);
         const uint GetCaretIndex = 0x19F;
         const uint GetAnchorIndex = 0x19D;
         var caret = (int)SendMessage(list, GetCaretIndex, 0, 0);
@@ -266,6 +269,11 @@ internal sealed partial class Desktop
         if (!followsSelection)
         {
             RestoreFocus(list, previous, view, caret, anchor);
+        }
+
+        if (top >= 0)
+        {
+            _ = SendMessage(list, SetTop, (nuint)top, 0);
         }
     }
 

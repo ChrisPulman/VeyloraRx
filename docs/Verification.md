@@ -1,5 +1,33 @@
 # Windows x64 preview verification
 
+## Long icon scans and watcher updates
+
+Release run `fc14fc7b649b4473b3d9ef38dbffc204` on the changes based on `a3a92da` passed all 1,787 TUnit tests in 16 suites with zero skips. Combined coverage reached 100% of lines and branches across 309 production files without exclusions.
+
+The [earlier 320-key scan](#ordinary-icon-scans-and-native-scrolling) exhausted the 128 eviction hints. The revised cache uses 16 groups of 128 short fingerprints and 16 write positions. This adds 3,600 bytes of array data per shared cache. A capacity miss checks 256 bytes of hints in its group. Only the full identity dictionary can return an image. Clearing the cache or refreshing a folder clears the history.
+
+The Release `LongIconScans` test waits for a fake worker to complete each miss. One pass requests each distinct path once. The peer case interleaves a request from an eight-icon working set before each scrolling request. Peer hits are excluded from these figures.
+
+| Scrolling paths | Original hits per warm pass | Revised hits per warm pass | Revised loads per warm pass |
+| ---: | ---: | ---: | ---: |
+| 320 | 0 | 111 | 209 |
+| 512 | 0 | 111 | 401 |
+| 1,024 | 0 | 111 | 913 |
+
+The original measurement included the peer at 320 and 512 paths. The revised run covered all three counts with and without the peer. Each revised case yielded 111 hits on each of four warm passes. The test requires at least 96 per warm pass, every warmed peer request to hit, at most 128 live handles and exactly one release per load. Hash distribution and reuse distance affect results. The policy cannot guarantee a hit for every workload.
+
+### Scrolling during folder changes
+
+The two-window test also runs with a file appended to each fixture folder every 80 inputs. It drains the host queue during scrolling and waits for both lists to show the final counts. Before restoring the viewport, folder refresh pulled the list away from the expected scroll position. The test now checks absolute position before and after each command. A second private desktop test inserts an item ahead of row 30 and checks that the first visible file moves to row 31.
+
+| Release run | No additions, p95 (ms) | 12 additions per folder, p95 (ms) | Paints with additions | Elapsed with additions (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 3.576 | 3.072 | 1,664 | 3,171.7 |
+| 2 | 3.182 | 3.856 | 1,673 | 3,370.4 |
+| 3 | 3.525 | 4.186 | 1,653 | 3,421.3 |
+
+Each case sent 960 alternating line scrolls. The 95th percentile covers native scroll dispatch through immediate list painting. Elapsed time includes file writes and host queue processing during the loop. These short samples ran alongside other verification work. They do not measure physical input, compositor latency or a speedup over Windows Explorer.
+
 ## Windows Settings handoffs and Explorer view shortcuts
 
 Release run `bb6bf25d2d7d47678ab776865fbdc06e` based on `a7cccb8` passed 1,778 TUnit tests across 16 suites with no skips. Combined coverage reached 100% of lines and branches for 309 production files without exclusions. Both Windows x64 Native AOT output directories contained zero DLLs.

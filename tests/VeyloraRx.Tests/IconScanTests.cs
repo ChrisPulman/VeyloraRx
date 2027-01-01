@@ -75,11 +75,75 @@ public sealed class IconScanTests
 
         await Assert.That(hits * Quarters).IsGreaterThanOrEqualTo(count * WarmPasses * MinimumHits);
         icons.Clear();
-        await Assert.That(releases).IsEqualTo(loads);
-        for (var i = 0; i < loads; i++)
+        await CheckReleases(releaseCounts, loads, releases);
+    }
+
+    /// <summary>Measures demand scans with and without a second window revisiting a small working set.</summary>
+    /// <param name="count">Number of distinct scrolling targets.</param>
+    /// <param name="hot">Number of frequently drawn icons interleaved with scrolling.</param>
+    /// <returns>Warm hits and ownership assertions.</returns>
+    [Test]
+    [Arguments(320, 0)]
+    [Arguments(320, 8)]
+    [Arguments(512, 0)]
+    [Arguments(512, 8)]
+    [Arguments(1024, 0)]
+    [Arguments(1024, 8)]
+    public async Task LongIconScans(int count, int hot)
+    {
+        const int Passes = 5;
+        var paths = ScanPaths(count + hot);
+        var releases = new int[paths.Length * Passes];
+        var loaded = 0;
+        var released = 0;
+        using var ready = new SemaphoreSlim(0);
+        using var icons = new ApplicationIcons(
+            (_, _, _) =>
+            {
+                var id = Interlocked.Increment(ref loaded);
+                return new(id, _ =>
+                {
+                    _ = Interlocked.Increment(ref releases[id - 1]);
+                    _ = Interlocked.Increment(ref released);
+                    return true;
+                });
+            },
+            () => _ = ready.Release());
+        var hits = new int[Passes];
+        for (var pass = 0; pass < Passes; pass++)
         {
-            await Assert.That(releaseCounts[i]).IsEqualTo(1);
+            for (var index = 0; index < count; index++)
+            {
+                if (hot > 0)
+                {
+                    await CheckPeer(icons, paths[count + (index % hot)], pass == 0 && index < hot, ready);
+                }
+
+                var icon = icons.Get(null, paths[index], Pixels, 0);
+                if (icon is null)
+                {
+                    await Assert.That(await ready.WaitAsync(Deadline)).IsTrue();
+                }
+                else
+                {
+                    hits[pass]++;
+                    await Assert.That(icon.IsClosed).IsFalse();
+                }
+
+                await Assert.That(Volatile.Read(ref loaded) - Volatile.Read(ref released)).IsLessThanOrEqualTo(Capacity);
+            }
         }
+
+        await TestContext.Current!.OutputWriter.WriteLineAsync($"scan={count} peer={hot} hits={string.Join(',', hits)}");
+        await Assert.That(hits[0]).IsEqualTo(0);
+        const int MinimumHits = 96;
+        for (var pass = 1; pass < Passes; pass++)
+        {
+            await Assert.That(hits[pass]).IsGreaterThanOrEqualTo(MinimumHits);
+        }
+
+        icons.Clear();
+        await CheckReleases(releases, loaded, released);
     }
 
     /// <summary>A stalled worker cannot publish into a recycled request or displace the latest visible targets.</summary>
@@ -136,6 +200,53 @@ public sealed class IconScanTests
         for (var index = 0; index < Capacity; index++)
         {
             await Assert.That(order[index]).IsEqualTo(paths[Capacity - index]);
+        }
+    }
+
+    /// <summary>Checks ownership after the final clear.</summary>
+    /// <param name="counts">Release counts by fake native handle.</param>
+    /// <param name="loaded">Total loads.</param>
+    /// <param name="released">Total release callbacks.</param>
+    /// <returns>The asynchronous assertions.</returns>
+    private static async Task CheckReleases(int[] counts, int loaded, int released)
+    {
+        await Assert.That(loaded).IsEqualTo(released);
+        for (var i = 0; i < loaded; i++)
+        {
+            await Assert.That(counts[i]).IsEqualTo(1);
+        }
+    }
+
+    /// <summary>Builds unique paths before scanning.</summary>
+    /// <param name="count">Number of paths including the peer window.</param>
+    /// <returns>Prepared demand keys.</returns>
+    private static string[] ScanPaths(int count)
+    {
+        var paths = new string[count];
+        for (var index = 0; index < paths.Length; index++)
+        {
+            paths[index] = $@"C:\Pictures\long-{index}.png";
+        }
+
+        return paths;
+    }
+
+    /// <summary>Verifies that scanning never displaces the active window's working set.</summary>
+    /// <param name="icons">Shared cache.</param>
+    /// <param name="path">A frequently requested target.</param>
+    /// <param name="cold">First request for this target.</param>
+    /// <param name="ready">Worker signal.</param>
+    /// <returns>Availability assertions.</returns>
+    private static async Task CheckPeer(ApplicationIcons icons, string path, bool cold, SemaphoreSlim ready)
+    {
+        var peer = icons.Get(null, path, Pixels, 0);
+        if (cold)
+        {
+            await Assert.That(await ready.WaitAsync(Deadline)).IsTrue();
+        }
+        else
+        {
+            await Assert.That(peer is { IsClosed: false }).IsTrue();
         }
     }
 

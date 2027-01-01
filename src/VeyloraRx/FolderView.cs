@@ -402,6 +402,27 @@ internal sealed class FolderView
     internal bool IsRefreshOf(FolderView previous, bool pending) =>
         !pending && _snapshot is not null && Directory == previous.Directory && previous.Count != 0;
 
+    /// <summary>Preserves the viewport on refresh while allowing an explicit sort to follow focus.</summary>
+    /// <param name="previous">Prior snapshot of the same folder.</param>
+    /// <param name="top">First visible native row before changing the list count.</param>
+    /// <param name="keys">Reusable selection scratch storage.</param>
+    /// <returns>The surviving row, a nearby position or minus one after changing order.</returns>
+    internal int ScrollAnchor(FolderView previous, int top, HashSet<(string Name, bool Folder)> keys)
+    {
+        if (_snapshot!.Order != previous._snapshot!.Order || _snapshot.Descending != previous._snapshot.Descending)
+        {
+            return -1;
+        }
+
+        if (top <= 0)
+        {
+            return 0;
+        }
+
+        Span<int> row = [top];
+        return Remap(previous, row, 1, keys) == 1 ? row[0] : Math.Min(top, Count - 1);
+    }
+
     /// <summary>Remaps sorted selected indexes in place using exact names and file or directory kind.</summary>
     /// <param name="previous">Previous snapshot of this folder.</param>
     /// <param name="rows">Selected indexes in the previous view.</param>
