@@ -129,9 +129,14 @@ public static class CommandTopics
     {
         CommandTopic.Files => arguments is ["window"],
         CommandTopic.Theme or CommandTopic.Layout or CommandTopic.Displays => IsPreference(arguments),
-        CommandTopic.Search or CommandTopic.Run or CommandTopic.Access or CommandTopic.Timer or CommandTopic.Todo or CommandTopic.Event or CommandTopic.Notify => IsText(arguments),
-        _ => false,
+        _ => AcceptsText(topic) && IsText(arguments),
     };
+
+    /// <summary>Identifies commands with free text arguments.</summary>
+    /// <param name="topic">Typed wire command.</param>
+    /// <returns>Whether the bounded text validator applies.</returns>
+    private static bool AcceptsText(CommandTopic topic) => topic is CommandTopic.Keys or CommandTopic.Search or CommandTopic.Run
+        or CommandTopic.Access or CommandTopic.Timer or CommandTopic.Todo or CommandTopic.Event or CommandTopic.Notify;
 
     /// <summary>Checks the identifier syntax before the host checks the registered destination catalogue.</summary>
     /// <param name="topic">Destination catalogue.</param>

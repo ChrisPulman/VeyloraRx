@@ -352,7 +352,7 @@ internal sealed partial class ShellModel : IDisposable
 
             case ShellPage.Help:
             {
-                AddItems(Help, query);
+                AddHelp(query);
                 break;
             }
 
@@ -363,11 +363,25 @@ internal sealed partial class ShellModel : IDisposable
         }
     }
 
+    /// <summary>Projects prefix and key help without allocating a substring per keystroke.</summary>
+    /// <param name="filter">Text following the question mark or entered in the Help panel.</param>
+    private void AddHelp(ReadOnlySpan<char> filter)
+    {
+        AddItems(Help, filter);
+        AddItems(ShortcutGuide.Rows, filter);
+    }
+
     /// <summary>Selects a launcher provider by prefix.</summary>
     /// <param name="query">The query.</param>
     private void Search(string query)
     {
         var mode = LauncherPrefix.Classify(query);
+        if (mode == LauncherMode.Help)
+        {
+            AddHelp(query.AsSpan(1).Trim());
+            return;
+        }
+
         var term = mode == LauncherMode.Applications ? query : query[1..].Trim();
         switch (mode)
         {
@@ -380,12 +394,6 @@ internal sealed partial class ShellModel : IDisposable
             case LauncherMode.Commands:
             {
                 AddItems(Pages, term);
-                break;
-            }
-
-            case LauncherMode.Help:
-            {
-                AddItems(Help, string.Empty);
                 break;
             }
 
@@ -690,9 +698,9 @@ internal sealed partial class ShellModel : IDisposable
     /// <summary>Adds Items.</summary>
     /// <param name="items">The items.</param>
     /// <param name="query">The query.</param>
-    private void AddItems(Tile[] items, string query)
+    private void AddItems(ReadOnlySpan<Tile> items, ReadOnlySpan<char> query)
     {
-        foreach (var item in items)
+        foreach (ref readonly var item in items)
         {
             Add(item, query);
         }
@@ -701,9 +709,9 @@ internal sealed partial class ShellModel : IDisposable
     /// <summary>Appends matching rows using ordinal case-insensitive search.</summary>
     /// <param name="item">The item.</param>
     /// <param name="query">The query.</param>
-    private void Add(in Tile item, string query)
+    private void Add(in Tile item, ReadOnlySpan<char> query)
     {
-        if (item.Title.Contains(query, StringComparison.OrdinalIgnoreCase))
+        if (item.Title.AsSpan().Contains(query, StringComparison.OrdinalIgnoreCase))
         {
             Rows.Add(item);
         }

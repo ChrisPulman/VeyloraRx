@@ -15,9 +15,6 @@ internal sealed partial class Desktop
     /// <summary>Windows system key release.</summary>
     private const uint SystemKeyUp = 0x105;
 
-    /// <summary>Alt and Shift toggle the Details pane with this key.</summary>
-    private const string DetailsPaneKey = "P";
-
     /// <summary>The standard key release notification.</summary>
     private const uint KeyUp = 0x101;
 
@@ -63,7 +60,7 @@ internal sealed partial class Desktop
     {
         if (shift)
         {
-            return key == DetailsPaneKey[0] ? FilePart.Details : null;
+            return key == ShortcutGuide.Details[0] ? FilePart.Details : null;
         }
 
         return key switch
@@ -202,7 +199,7 @@ internal sealed partial class Desktop
             return key == EnterKey && KeyState(Shift) < 0 ? FileGesture.OpenWindow : FileGesture.None;
         }
 
-        return key == 'N' && KeyState(Shift) < 0 ? FileGesture.NewFolder : FileGestureBindings.FromKey(key);
+        return key == ShortcutGuide.Browser && KeyState(Shift) < 0 ? FileGesture.NewFolder : FileGestureBindings.FromKey(key);
     }
 
     /// <summary>Handles the shared transfer selection on the window thread.</summary>

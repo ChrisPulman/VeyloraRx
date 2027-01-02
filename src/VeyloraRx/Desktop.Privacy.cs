@@ -17,7 +17,7 @@ internal sealed partial class Desktop
     private bool IsRepeatedAction(in NativeMessage message) =>
         (message.Data & 0x40000000) != 0 && (message.Word is EnterKey or EscapeKey
             || (message.Word == DeleteKey && GetFocus() == ListWindow)
-            || (message.Word is PinKey or 0x47 or SnapKey && KeyState(ControlKey) < 0));
+            || (message.Word is ShortcutGuide.Pin or ShortcutGuide.Group or ShortcutGuide.Snap && KeyState(ControlKey) < 0));
 
     /// <summary>Clears both managed rows and native control contents on session transitions.</summary>
     /// <param name="reason">The Windows session event.</param>

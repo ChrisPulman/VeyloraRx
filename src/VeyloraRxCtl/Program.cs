@@ -69,6 +69,7 @@ internal static class Program
             response = new(requestId, "ok", Result: $"VeyloraRxCtl <topic> [arguments] [--json]\nTopics: {CommandTopics.Topics}\n"
                 + "Use files for compact browsing, files window for a separate Explorer, or search /name for connected drives.\n"
                 + "Use destinations [category] [filter] to list Windows commands locally. Categories: folder, panel, settings-page, tool.\n"
+                + "Use keys [filter] for launcher and file shortcuts, or type ? followed by a filter in Search.\n"
                 + "Use shortcuts [filter] to list keys offline. Use access id:<id> to preview a single action before activating it.\n"
                 + "Use settings-page <id> for Windows Settings, such as display, network-wifi or taskbar. Use access ms-settings: to browse.\n"
                 + "Use tool <id> for Windows tools such as device-manager, event-viewer or resource-monitor. Use access native: to browse.\n"

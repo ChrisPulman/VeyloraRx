@@ -128,6 +128,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F17, F22. Share six [tab commands](Files.md) between the Explorer context menu and keyboard. Support adjacent duplication with independent history, clickable reopen and navigation, and the existing cancellation and tab limits.
 - [x] F17, F22. Share Alt navigation and Properties routing across Explorer and compact Files. Pair system and ordinary key releases, preserve Windows and AltGr chords and defer to pending Reveal before a compact handoff.
 - [x] F22–F24. [List keyboard actions offline](Windows-access.md#find-and-preview-a-keyboard-action) and preview an exact catalogue ID in Windows access. Check each preview against the registered command and verify allocation-free repeated projections.
+- [x] F22, F24. Share a [searchable shortcut guide](Windows-access.md#find-veylorarx-shortcuts) between launcher Help and the running client. Derive Explorer tab and view shortcuts from the live menu definitions. Open the relevant view for contextual actions.
 - [ ] F22: consolidate remaining gesture, CLI and keyboard command definitions and qualify physical key handling across input methods. Keep a clickable route to every essential panel.
 
 ## Everyday desktop

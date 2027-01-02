@@ -240,12 +240,12 @@ internal sealed partial class Desktop
         /// <returns>Whether consumed.</returns>
         private bool BrowserShortcut(int key, in NativeMessage message)
         {
-            if (key is not ('E' or 'F' or 'L' or 'N' or 'R'))
+            if (key is not ('E' or 'F' or 'L' or ShortcutGuide.Browser or 'R'))
             {
                 return message.Window == _list && TransferKey(key, message.Data);
             }
 
-            if (_host.ProtectedChord(key, key == 'N'))
+            if (_host.ProtectedChord(key, key == ShortcutGuide.Browser))
             {
                 return false;
             }
@@ -277,7 +277,7 @@ internal sealed partial class Desktop
                     break;
                 }
 
-                case 'N':
+                case ShortcutGuide.Browser:
                 {
                     const int Shift = 0x10;
                     Activate(_host.KeyState(Shift) < 0 ? FilePart.New : FilePart.Actions);

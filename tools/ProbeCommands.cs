@@ -102,6 +102,7 @@ void RunSession(bool restart)
         Expect(0, Success, "Compact", Layout);
         Expect(0, Success, "Primary", Displays);
         VerifyPlans(restart);
+        Expect(0, Success, "Ctrl+Shift+K    Explorer    Duplicate tab", "keys", "duplicate", "tab");
         Expect(0, Success, "reveal", "reveal");
         Expect(0, Success, "revealed", Status);
         Expect(0, Success, "resume", "resume");

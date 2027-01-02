@@ -31,6 +31,7 @@ internal static class TileText
     internal static string Icon(in Tile row) => row.Verb switch
     {
         "open" => PageIcon(row.Target),
+        ShortcutGuide.BrowserVerb => PageIcon("Files"),
         ShellModel.ArrangeVerb => row.Target switch
         {
             "Columns" => "\uE89A",
@@ -112,6 +113,7 @@ internal static class TileText
     private static string StandardHint(in Tile row) => row.Verb switch
     {
         "open" => PageHint(row.Target),
+        ShortcutGuide.BrowserVerb => "Open a file window to use this shortcut.",
         OutputReading.Verb => row.Metadata ?? "Adjust the default sound output. Open Sound in Windows for device settings.",
         "reveal" => "Restore the Windows taskbar, Start menu and system tray. Resume VeyloraRx when ready.",
         "launch" => "Press Ctrl + P to pin or unpin. In Pinned apps, Ctrl + Up or Down changes the order.",

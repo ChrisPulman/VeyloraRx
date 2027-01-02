@@ -9,9 +9,6 @@ namespace VeyloraRx;
 /// <summary>Routes the window picker and single-window placement.</summary>
 internal sealed partial class Desktop
 {
-    /// <summary>Control + S opens the picker for the selected window.</summary>
-    private const int SnapKey = 0x53;
-
     /// <summary>Captures the selected identity before changing the active shell page.</summary>
     /// <param name="row">The current selection.</param>
     /// <returns>Whether the picker was opened.</returns>

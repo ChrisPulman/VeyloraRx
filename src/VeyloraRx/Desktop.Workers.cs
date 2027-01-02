@@ -491,7 +491,7 @@ internal sealed partial class Desktop
 
             case CommandTopic.Keys:
             {
-                return "Ctrl+Alt+Space    Search    Ctrl+Shift+F11    Show Windows controls during takeover";
+                return ShortcutGuide.Describe(default);
             }
 
             default:
@@ -514,6 +514,11 @@ internal sealed partial class Desktop
         if (CommandTopics.IsDestination(parsed))
         {
             return OpenDestination(parsed, value);
+        }
+
+        if (parsed == CommandTopic.Keys)
+        {
+            return ShortcutGuide.Describe(value.AsSpan().Trim());
         }
 
         if (parsed == CommandTopic.Files)
