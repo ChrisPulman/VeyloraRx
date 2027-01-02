@@ -122,6 +122,10 @@ List and Tiles use a single vertical list. The headings still sort folder entrie
 
 ### Cached image thumbnails
 
+To use registered file type icons instead of previews, uncheck **View → Show thumbnails** in an Explorer window or **Show thumbnails** in the compact Files context menu. Each window starts with previews enabled and shares its setting across tabs. Changing the setting repaints the list and details without rescanning the folder. It does not clear the shared cache or cancel work requested earlier.
+
+For supported preview formats, small icons below 48 physical pixels and icons requested with thumbnails off share a cache entry per extension and size. These requests use the Windows file association without opening the original path. Executables and shortcuts retain individual icons.
+
 Content and Tiles rows and the details pane can show [cached Windows thumbnails](https://learn.microsoft.com/en-us/windows/win32/api/shobjidl_core/nf-shobjidl_core-ishellitemimagefactory-getimage) for ordinary image, video and document files on fixed local drives. The shared icon worker checks the cache for requests between 48 and 256 physical pixels. Supported extensions include PNG, JPEG, GIF, BMP, TIFF, WebP, HEIC and AVIF. Video previews support MP4, M4V, MOV, AVI, WMV, MKV, WebM, MPEG and MPG. A cache miss falls back to the registered file type icon.
 
 Additional supported cache lookups include PDF, DOCX, XLSX, PPTX, ODT, ODS and ODP documents, HEIF and JPEG XL images, and DNG, CR2, CR3, NEF, ARW, ORF, RW2 and RAF camera files. Actual artwork depends on the thumbnail already available in Windows. VeyloraRx does not open Office, parse the document or decode the original photograph to populate this cache.

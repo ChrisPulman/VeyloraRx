@@ -79,6 +79,11 @@ internal sealed unsafe class ApplicationIconApi : IApplicationIconApi
     /// <inheritdoc />
     public nint FileIcon(string path, int pixels)
     {
+        if (path.StartsWith('.') && CachedThumbnail.Association(path) is not null)
+        {
+            return TypeIcon(path, pixels);
+        }
+
         if (ShellFolders?.TryGetValue(path, out var folder) == true)
         {
             return PackageIcon(folder, pixels);

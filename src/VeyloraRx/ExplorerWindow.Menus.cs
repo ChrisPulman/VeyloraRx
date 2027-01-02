@@ -37,8 +37,14 @@ internal sealed partial class Desktop
     /// <summary>Toggle the places rail independently of the details pane.</summary>
     internal const int ViewNavigation = 16;
 
+    /// <summary>Toggle cached previews in the owning file list.</summary>
+    internal const int ViewThumbnails = 39;
+
     /// <summary>First command in the folder filter menu.</summary>
     internal const int FilterStart = 17;
+
+    /// <summary>Thumbnail choice shared by both menu layouts.</summary>
+    private const string ThumbnailLabel = "Show thu&mbnails";
 
     /// <summary>Search expressions shared by menu construction and dispatch.</summary>
     private static readonly (string Label, string Query)[] Filters =
@@ -129,6 +135,9 @@ internal sealed partial class Desktop
         /// <summary>Whether common file extensions are visible in this window.</summary>
         private bool _showExtensions = true;
 
+        /// <summary>Whether the list and details pane use cached previews.</summary>
+        private bool _thumbnails = true;
+
         /// <summary>Gets the number of additional folders that fit in this window.</summary>
         internal int FreeTabs => ExplorerTabs.TabLimit - _tabs.Count;
 
@@ -185,6 +194,7 @@ internal sealed partial class Desktop
             Choice(menu, (int)FilePart.Checks, "&Item check boxes", _checks);
             Choice(menu, ViewNavigation, "Na&vigation pane", _navigation);
             Choice(menu, (int)FilePart.Details, $"Details &pane\tAlt+Shift+{DetailsPaneKey}", _details);
+            Choice(menu, ViewThumbnails, ThumbnailLabel, _thumbnails);
             Choice(menu, ViewExtensions, "File name &extensions", _showExtensions);
             Choice(menu, Exposure, "&Hidden items", _hidden);
         }
@@ -204,6 +214,16 @@ internal sealed partial class Desktop
             Choice(menu, SortDescending, "&Descending", Descending);
         }
 
+        /// <summary>Changes direction only when the user selects the opposite order.</summary>
+        /// <param name="descending">Requested direction.</param>
+        private void SetSortDirection(bool descending)
+        {
+            if (descending != Descending)
+            {
+                Sort(SortColumn);
+            }
+        }
+
         /// <summary>Dispatches only commands revalidated by the root tracking loop.</summary>
         /// <param name="command">Enabled command.</param>
         private void ApplyPopupCommand(int command)
@@ -214,10 +234,7 @@ internal sealed partial class Desktop
             }
             else if (command is SortAscending or SortDescending)
             {
-                if ((command == SortDescending) != Descending)
-                {
-                    Sort(SortColumn);
-                }
+                SetSortDirection(command == SortDescending);
             }
             else if (command == ViewNavigation)
             {
@@ -227,6 +244,12 @@ internal sealed partial class Desktop
             else if (IsFilter(command))
             {
                 _ = SetWindowText(_edit, ChangeFilter(_filter, command));
+            }
+            else if (command == ViewThumbnails)
+            {
+                _thumbnails = !_thumbnails;
+                _ = InvalidateRect(_list, 0, 0);
+                _ = InvalidateRect(Window, 0, 0);
             }
             else if (command == ViewExtensions)
             {

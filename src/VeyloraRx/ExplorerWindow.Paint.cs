@@ -90,7 +90,7 @@ internal sealed partial class Desktop
         private Windows.ApplicationIcon? Icon(in Tile row, int index, int size)
         {
             var pixels = _colors.Scale(size);
-            return _host.TargetIcon(null, IconPath(row), pixels, _view.ImageVersion(index, pixels));
+            return _host.FileRowIcon(row, _view, index, pixels, _thumbnails);
         }
     }
 }

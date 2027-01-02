@@ -50,6 +50,19 @@ internal sealed partial class Desktop
         _ => null,
     };
 
+    /// <summary>Shares a single association icon per format when a preview is unnecessary.</summary>
+    /// <param name="row">Visible file or folder.</param>
+    /// <param name="pixels">Physical size.</param>
+    /// <param name="thumbnails">Whether the owning window permits previews.</param>
+    /// <returns>A canonical extension or the normal icon target.</returns>
+    internal static string? FileIconKey(in Tile row, int pixels, bool thumbnails)
+    {
+        var path = IconPath(row);
+        return (!thumbnails || pixels < CachedThumbnail.Minimum) && row.Verb == "file"
+            ? CachedThumbnail.Association(Path.GetExtension(path.AsSpan())) ?? path
+            : path;
+    }
+
     /// <summary>Allows another worker completion to retry delivery after window loss or queue saturation.</summary>
     /// <param name="panel">Destination window for the redraw.</param>
     /// <param name="posted">Shared flag cleared when the UI processes the notification.</param>
@@ -126,8 +139,22 @@ internal sealed partial class Desktop
     private ApplicationIcon? RowIcon(in Tile row, int logicalSize, int index)
     {
         var pixels = Px(logicalSize);
-        var version = State.Page == ShellPage.Files ? _files.ImageVersion(index, pixels) : default;
-        return TargetIcon(row.Window, IconPath(row), pixels, version);
+        return State.Page == ShellPage.Files
+            ? FileRowIcon(row, _files, index, pixels, _compactThumbnails)
+            : TargetIcon(row.Window, IconPath(row), pixels);
+    }
+
+    /// <summary>Uses snapshot versions only for preview requests.</summary>
+    /// <param name="row">Visible file or folder.</param>
+    /// <param name="view">Current projection.</param>
+    /// <param name="index">Visible index.</param>
+    /// <param name="pixels">Physical size.</param>
+    /// <param name="thumbnails">Current window preference.</param>
+    /// <returns>A borrowed icon or null while pending.</returns>
+    private ApplicationIcon? FileRowIcon(in Tile row, FolderView view, int index, int pixels, bool thumbnails)
+    {
+        var version = thumbnails ? view.ImageVersion(index, pixels) : default;
+        return TargetIcon(row.Window, FileIconKey(row, pixels, thumbnails), pixels, version);
     }
 
     /// <summary>Uses the owning process identity for running windows and paths for saved items.</summary>

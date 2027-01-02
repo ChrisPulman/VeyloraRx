@@ -55,6 +55,9 @@ internal sealed partial class Desktop
     /// <summary>Creates links in the current folder from staged or clipboard paths.</summary>
     internal const int PasteShortcut = 38;
 
+    /// <summary>Whether compact Files requests cached previews.</summary>
+    private bool _compactThumbnails = true;
+
     /// <summary>Prevents a second context request from changing selection during native tracking.</summary>
     private bool _trackingFileMenu;
 
@@ -349,6 +352,7 @@ internal sealed partial class Desktop
         }
         else if (view.Directory.Length > 0 || view.IsIndexed)
         {
+            Choice(menu, ViewThumbnails, ThumbnailLabel, _compactThumbnails);
             AppendFilters(menu, State.Query, view.IsIndexed ? 1 : 0);
         }
 
@@ -495,12 +499,28 @@ internal sealed partial class Desktop
             return;
         }
 
+        if (command == ViewThumbnails)
+        {
+            _compactThumbnails = !_compactThumbnails;
+            _ = InvalidateRect(Panel, 0, 0);
+            _ = InvalidateRect(ListWindow, 0, 0);
+            return;
+        }
+
         if (IsFilter(command))
         {
             ChangeCompactFilter(view, command);
             return;
         }
 
+        ApplyCompactSelection(view, command);
+    }
+
+    /// <summary>Applies selection changes before dispatching actions on the resulting rows.</summary>
+    /// <param name="view">Revalidated folder projection.</param>
+    /// <param name="command">Tracked menu command.</param>
+    private void ApplyCompactSelection(FolderView view, int command)
+    {
         ApplyMarks(ListWindow, command, view);
         ReadCompactSelection();
         try
