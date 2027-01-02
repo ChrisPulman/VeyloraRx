@@ -146,7 +146,8 @@ internal static class IpcJson
         string[]? values = null;
         if (arguments.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined) && arguments.GetArrayLength() <= CommandTopics.MaximumArguments)
         {
-            values = new string[arguments.GetArrayLength()];
+            var count = arguments.GetArrayLength();
+            values = count == 0 ? Array.Empty<string>() : new string[count];
             var index = 0;
             foreach (var argument in arguments.EnumerateArray())
             {

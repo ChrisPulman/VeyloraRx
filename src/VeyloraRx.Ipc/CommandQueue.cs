@@ -92,9 +92,21 @@ internal sealed class CommandQueue
             }
         }
 
-        if (!item.Token.IsCancellationRequested)
+        if (item.Token.IsCancellationRequested)
         {
-            _ = item.Reply.TrySetResult(_execute(item.Request, item.Generation));
+            return;
         }
+
+        IpcResponse response;
+        try
+        {
+            response = _execute(item.Request, item.Generation);
+        }
+        catch (Exception exception)
+        {
+            response = IpcServer.HandlerFailure(item.Request, exception);
+        }
+
+        _ = item.Reply.TrySetResult(response);
     }
 }
