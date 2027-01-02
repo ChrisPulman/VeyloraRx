@@ -17,21 +17,25 @@ public sealed partial class DesktopTests
 
     /// <summary>Exercises repeated forward and reverse scrolling while servicing icon notifications.</summary>
     /// <param name="churn">Append test files during scrolling and service watcher updates.</param>
+    /// <param name="suffix">Shared association or distinct path keys.</param>
     /// <returns>Asynchronous navigation and paint assertions.</returns>
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task RepeatedNativeIconScrolling(bool churn)
+    [Arguments(false, ".txt")]
+    [Arguments(true, ".txt")]
+    [Arguments(false, ".veytest")]
+    [Arguments(true, ".veytest")]
+    public async Task RepeatedNativeIconScrolling(bool churn, string suffix)
     {
-        var trace = await SessionTrace(() => MeasureIconScrolling(churn));
+        var trace = await SessionTrace(() => MeasureIconScrolling(churn, suffix));
         await TestContext.Current!.OutputWriter.WriteLineAsync(trace);
         await Assert.That(trace).StartsWith("True|True|");
     }
 
     /// <summary>Scrolls two separate folders containing more targets than the shared cache.</summary>
     /// <param name="churn">Whether to add files during the run.</param>
+    /// <param name="suffix">Extension for all test files.</param>
     /// <returns>Navigation checks and sample statistics.</returns>
-    private static unsafe List<string> MeasureIconScrolling(bool churn)
+    private static unsafe List<string> MeasureIconScrolling(bool churn, string suffix)
     {
         const int Files = 120;
         const int Steps = 80;
@@ -41,7 +45,7 @@ public sealed partial class DesktopTests
         using var fixture = new FilesFixture();
         for (var index = 0; index < Files; index++)
         {
-            var name = $"scan-{index:D3}.txt";
+            var name = $"scan-{index:D3}{suffix}";
             File.WriteAllText(Path.Join(fixture.Data, name), string.Empty);
             File.WriteAllText(Path.Join(fixture.Child, name), string.Empty);
         }
@@ -66,7 +70,7 @@ public sealed partial class DesktopTests
                 if (index % Steps == 0)
                 {
                     additions++;
-                    var name = $"z-{additions}.txt";
+                    var name = $"z-{additions}{suffix}";
                     File.WriteAllText(Path.Join(fixture.Data, name), string.Empty);
                     File.WriteAllText(Path.Join(fixture.Child, name), string.Empty);
                 }
@@ -91,7 +95,7 @@ public sealed partial class DesktopTests
         const int Hundred = 100;
         var p95 = Stopwatch.GetElapsedTime(0, samples[samples.Length * Percentile / Hundred]);
         return [moved.ToString(), (attached && _scrollPaints > 0).ToString(),
-            $"additions={additions} inputs={samples.Length} paints={_scrollPaints} elapsed_ms={duration.TotalMilliseconds:F1} p95_ms={p95.TotalMilliseconds:F3}"];
+            $"suffix={suffix} additions={additions} inputs={samples.Length} paints={_scrollPaints} elapsed_ms={duration.TotalMilliseconds:F1} p95_ms={p95.TotalMilliseconds:F3}"];
     }
 
     /// <summary>Services one icon wakeup and times one native line scroll through list painting.</summary>

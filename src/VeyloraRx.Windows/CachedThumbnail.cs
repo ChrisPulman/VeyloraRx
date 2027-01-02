@@ -27,11 +27,28 @@ internal static unsafe partial class CachedThumbnail
          ".dng", ".cr2", ".cr3", ".nef", ".arw", ".orf", ".rw2", ".raf", ".heif", ".jxl"],
         StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>Returns the shared association key for a known preview format without allocating.</summary>
+    /// <summary>Common formats that always use their installed association icon, even in large views.</summary>
+    private static readonly FrozenSet<string> TypeOnly = FrozenSet.ToFrozenSet(
+        [".txt", ".log", ".md", ".rtf", ".csv", ".tsv", ".ini", ".cfg", ".conf", ".config",
+         ".json", ".jsonc", ".xml", ".yml", ".yaml", ".toml", ".html", ".htm", ".css", ".sql",
+         ".cs", ".csproj", ".sln", ".slnx", ".props", ".targets", ".vb", ".fs", ".xaml", ".razor",
+         ".js", ".jsx", ".ts", ".tsx", ".py", ".rs", ".go", ".java", ".c", ".cpp", ".h", ".hpp",
+         ".zip", ".7z", ".tar", ".gz", ".rar", ".bz2", ".xz"],
+        StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Returns the shared association key without retaining arbitrary user suffixes.</summary>
     /// <param name="extension">File suffix including its dot.</param>
+    /// <param name="includePreviews">Whether preview formats can use a type icon at this size.</param>
     /// <returns>The canonical suffix or null for an item requiring its own icon.</returns>
-    internal static string? Association(ReadOnlySpan<char> extension) =>
-        Formats.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(extension, out var key) ? key : null;
+    internal static string? Association(ReadOnlySpan<char> extension, bool includePreviews = true)
+    {
+        if (TypeOnly.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(extension, out var key))
+        {
+            return key;
+        }
+
+        return includePreviews && Formats.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(extension, out key) ? key : null;
+    }
 
     /// <summary>Rejects small requests, cloud recall and unsupported targets before entering COM.</summary>
     /// <param name="extension">File suffix including the dot.</param>

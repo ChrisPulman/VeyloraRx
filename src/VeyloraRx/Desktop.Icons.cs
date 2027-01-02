@@ -58,8 +58,8 @@ internal sealed partial class Desktop
     internal static string? FileIconKey(in Tile row, int pixels, bool thumbnails)
     {
         var path = IconPath(row);
-        return (!thumbnails || pixels < CachedThumbnail.Minimum) && row.Verb == "file"
-            ? CachedThumbnail.Association(Path.GetExtension(path.AsSpan())) ?? path
+        return row.Verb == "file"
+            ? CachedThumbnail.Association(Path.GetExtension(path.AsSpan()), !thumbnails || pixels < CachedThumbnail.Minimum) ?? path
             : path;
     }
 
@@ -153,8 +153,14 @@ internal sealed partial class Desktop
     /// <returns>A borrowed icon or null while pending.</returns>
     private ApplicationIcon? FileRowIcon(in Tile row, FolderView view, int index, int pixels, bool thumbnails)
     {
-        var version = thumbnails ? view.ImageVersion(index, pixels) : default;
-        return TargetIcon(row.Window, FileIconKey(row, pixels, thumbnails), pixels, version);
+        if (row.Verb == BrowseItem && view.IsOrdinaryFolder(index))
+        {
+            return TargetIcon(null, ApplicationIconApi.FolderKey, pixels);
+        }
+
+        var key = FileIconKey(row, pixels, thumbnails);
+        var version = thumbnails && ReferenceEquals(key, row.Target) ? view.ImageVersion(index, pixels) : default;
+        return TargetIcon(row.Window, key, pixels, version);
     }
 
     /// <summary>Uses the owning process identity for running windows and paths for saved items.</summary>

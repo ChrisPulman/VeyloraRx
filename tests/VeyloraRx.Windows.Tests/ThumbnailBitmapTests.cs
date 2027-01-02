@@ -74,6 +74,10 @@ public sealed partial class ThumbnailBitmapTests
         var api = new ApplicationIconApi();
         using var icon = new ApplicationIcon(api.FileIcon(".png", Pixels), api.Release);
         await Assert.That(icon.IsInvalid).IsFalse();
+        using var text = new ApplicationIcon(api.FileIcon(".TXT", Pixels), api.Release);
+        await Assert.That(text.IsInvalid).IsFalse();
+        using var folder = new ApplicationIcon(api.FileIcon(ApplicationIconApi.FolderKey, Pixels), api.Release);
+        await Assert.That(folder.IsInvalid).IsFalse();
         await Assert.That(api.FileIcon(".unknown", Pixels)).IsEqualTo((nint)0);
     }
 

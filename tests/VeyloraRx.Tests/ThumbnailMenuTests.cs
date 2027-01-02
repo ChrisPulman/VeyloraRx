@@ -40,6 +40,23 @@ public sealed partial class DesktopTests
         await Assert.That(bytes).IsEqualTo(0L);
     }
 
+    /// <summary>Retains per-path resources, registered system consoles and unknown types.</summary>
+    /// <returns>Assertions on the key policy.</returns>
+    [Test]
+    public async Task OrdinaryAssociationBoundaries()
+    {
+        const int Preview = 96;
+        foreach (var extension in new[] { ".exe", ".dll", ".ico", ".lnk", ".msc", ".unknown", ".jpg", ".docx" })
+        {
+            var file = new Tile("File", "file", @"C:\sample" + extension);
+            await Assert.That(Desktop.FileIconKey(file, Preview, true)).IsSameReferenceAs(file.Target);
+        }
+
+        var code = new Tile("Code", "file", @"C:\Source\Program.CS");
+        await Assert.That(Desktop.FileIconKey(code, Preview, true)).IsEqualTo(".cs");
+        await Assert.That(Desktop.FileIconKey(code with { Remote = true }, Preview, true)).IsNull();
+    }
+
     /// <summary>Changing the list preference must leave other windows and folder generations intact.</summary>
     /// <returns>Asynchronous assertions.</returns>
     [Test]
