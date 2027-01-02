@@ -147,6 +147,10 @@ public sealed class IconScanTests
     [Arguments(512, 8)]
     [Arguments(1024, 0)]
     [Arguments(1024, 8)]
+    [Arguments(4096, 0)]
+    [Arguments(4096, 8)]
+    [Arguments(8192, 0)]
+    [Arguments(8192, 8)]
     public async Task LongIconScans(int count, int hot)
     {
         const int Passes = 5;
@@ -192,16 +196,62 @@ public sealed class IconScanTests
             }
         }
 
-        await TestContext.Current!.OutputWriter.WriteLineAsync($"scan={count} peer={hot} hits={string.Join(',', hits)}");
-        await Assert.That(hits[0]).IsEqualTo(0);
-        const int MinimumHits = 96;
-        for (var pass = 1; pass < Passes; pass++)
-        {
-            await Assert.That(hits[pass]).IsGreaterThanOrEqualTo(MinimumHits);
-        }
-
+        await ReportScan(count, hot, hits);
         icons.Clear();
         await CheckReleases(releases, loaded, released);
+    }
+
+    /// <summary>Reopening a browser reuses scrubbed cache nodes while another native lookup is stalled.</summary>
+    /// <returns>Allocation, ownership and publication checks.</returns>
+    [Test]
+    public async Task ReopenWithoutAllocatingNodes()
+    {
+        const int Cycles = 16;
+        var paths = ScanPaths(Capacity);
+        using var resume = new ManualResetEventSlim();
+        using var ready = new SemaphoreSlim(0);
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var icons = new ApplicationIcons(
+            (_, path, _) =>
+            {
+                if (path == paths[0])
+                {
+                    started.SetResult();
+                    _ = resume.Wait(Deadline);
+                }
+
+                return new(1, handle =>
+                {
+                    _ = closed.TrySetResult();
+                    return handle == 1;
+                });
+            },
+            () => _ = ready.Release());
+
+        _ = icons.Get(null, paths[1], Pixels, 0, fileOnly: true);
+        await Assert.That(await ready.WaitAsync(Deadline)).IsTrue();
+        _ = icons.Get(null, paths[0], Pixels, 0);
+        await started.Task.WaitAsync(Deadline);
+        QueueBrowserRows(icons, paths);
+        icons.ReleaseFileIcons();
+        await Assert.That(closed.Task.IsCompletedSuccessfully).IsTrue();
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var cycle = 0; cycle < Cycles; cycle++)
+        {
+            QueueBrowserRows(icons, paths);
+            icons.ReleaseFileIcons();
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        _ = icons.Get(null, paths[1], Pixels, 0);
+        icons.ReleaseFileIcons();
+        resume.Set();
+        await Assert.That(await ready.WaitAsync(Deadline)).IsTrue();
+        await Assert.That(await ready.WaitAsync(Deadline)).IsTrue();
+        await Assert.That(allocated).IsEqualTo(0L);
+        await Assert.That(icons.Peek(null, paths[1], Pixels)).IsNotNull();
+        await Assert.That(icons.Peek(null, paths[^1], Pixels)).IsNull();
     }
 
     /// <summary>A stalled worker cannot publish into a recycled request or displace the latest visible targets.</summary>
@@ -258,6 +308,44 @@ public sealed class IconScanTests
         for (var index = 0; index < Capacity; index++)
         {
             await Assert.That(order[index]).IsEqualTo(paths[Capacity - index]);
+        }
+    }
+
+    /// <summary>Preserves pass counts in the hosted job log.</summary>
+    /// <param name="count">Number of scanning paths.</param>
+    /// <param name="hot">Number of recurring peer keys.</param>
+    /// <param name="hits">Scrolling hits per pass.</param>
+    /// <returns>Completion of report output.</returns>
+    private static async Task ReportScan(int count, int hot, int[] hits)
+    {
+        await Assert.That(hits[0]).IsEqualTo(0);
+        const int MinimumHits = 96;
+        for (var pass = 1; pass < hits.Length; pass++)
+        {
+            await Assert.That(hits[pass]).IsGreaterThanOrEqualTo(MinimumHits);
+        }
+
+        var summary = $"scan={count} peer={hot} hits={string.Join(',', hits)}";
+        await TestContext.Current!.OutputWriter.WriteLineAsync(summary);
+        if (Environment.GetEnvironmentVariable("VEYLORARX_SCROLL_REPORT") is not { Length: > 0 } directory)
+        {
+            return;
+        }
+
+        var path = Path.Join(directory, $"scan-{count}-{hot}.txt");
+        await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+        await using var writer = new StreamWriter(stream);
+        await writer.WriteLineAsync(summary);
+    }
+
+    /// <summary>Queues the full remaining cache behind the first blocking lookup.</summary>
+    /// <param name="icons">Shared cache.</param>
+    /// <param name="paths">Prepared path strings.</param>
+    private static void QueueBrowserRows(ApplicationIcons icons, string[] paths)
+    {
+        for (var index = 1; index < paths.Length; index++)
+        {
+            _ = icons.Get(null, paths[index], Pixels, 0, fileOnly: true);
         }
     }
 

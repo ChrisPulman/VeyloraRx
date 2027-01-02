@@ -14,11 +14,11 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     /// <summary>Upper bound for retained icons and queued requests combined.</summary>
     private const int Limit = 128;
 
-    /// <summary>Power-of-two partitions keep eviction lookups local even on a long scan.</summary>
-    private const int Buckets = 16;
+    /// <summary>Two generations of 16,384 bits share a four KiB history budget.</summary>
+    private const int HistoryWords = 512;
 
-    /// <summary>Fingerprint slots searched per capacity miss, independent of the handle limit.</summary>
-    private const int Slots = 128;
+    /// <summary>Number of evictions before retiring the older generation.</summary>
+    private const int GenerationSize = 8192;
 
     /// <summary>Refreshes icons for updated files and windows on a subsequent draw.</summary>
     private const int Lifetime = 120_000;
@@ -35,17 +35,23 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     /// <summary>Indexes pending and completed requests by source lifetime and pixel size.</summary>
     private readonly Dictionary<Identity, LinkedListNode<Entry>> _entries = [];
 
-    /// <summary>Recent eviction hashes for scan detection. These never identify an icon for drawing.</summary>
-    private readonly ushort[] _evicted = new ushort[Buckets * Slots];
-
-    /// <summary>Independent write positions prevent a busy partition from displacing all hints.</summary>
-    private readonly byte[] _positions = new byte[Buckets];
+    /// <summary>Detached storage with no paths, window snapshots or native handles.</summary>
+    private readonly LinkedList<Entry> _unused = [];
 
     /// <summary>Loads owned copies on the worker.</summary>
     private readonly Func<WindowItem?, string, int, ApplicationIcon?> _load;
 
     /// <summary>Posts a coalesced notification without waiting for the UI.</summary>
     private readonly Action _ready;
+
+    /// <summary>Approximate eviction membership affects victim choice only.</summary>
+    private uint[] _current = new uint[HistoryWords];
+
+    /// <summary>Previous generation keeps scan hints across rollover.</summary>
+    private uint[] _previous = new uint[HistoryWords];
+
+    /// <summary>Number of evictions recorded since the last rollover.</summary>
+    private int _recorded;
 
     /// <summary>Most recently drawn pending request in the same eviction list.</summary>
     private LinkedListNode<Entry>? _next;
@@ -214,7 +220,7 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
                 if (CachedThumbnail.Eligible(Path.GetExtension(path), default, key.Pixels)
                     && Path.GetDirectoryName(path).Equals(folder, StringComparison.OrdinalIgnoreCase))
                 {
-                    Remove(node);
+                    Retire(node);
                 }
 
                 node = next;
@@ -233,7 +239,7 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
                 var next = node.Next;
                 if (node.Value.FileOnly)
                 {
-                    Remove(node);
+                    Retire(node);
                 }
 
                 node = next;
@@ -261,17 +267,39 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
             ? new Identity(path, pixels, 0, 0, 0, 0, version)
             : new Identity(path, pixels, window.Handle, window.ProcessId, window.ProcessStartTime, window.ThreadId, default);
 
-    /// <summary>Selects a history segment independently of the low fingerprint bits.</summary>
+    /// <summary>Tests both halves of an identity hash against one generation.</summary>
+    /// <param name="history">One generation of eviction hints.</param>
     /// <param name="hash">Full identity hash.</param>
-    /// <returns>History segment index.</returns>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    private static int Bucket(int hash) => (hash >> 16) & (Buckets - 1);
+    /// <returns>Whether both hints are present.</returns>
+    private static bool Seen(uint[] history, int hash)
+    {
+        const int Half = 16;
+        const int Shift = 5;
+        const int Mask = HistoryWords - 1;
+        var high = hash >> Half;
+        return (history[(hash >> Shift) & Mask] & (1U << hash)) != 0
+            && (history[(high >> Shift) & Mask] & (1U << high)) != 0;
+    }
 
-    /// <summary>Reserves zero for unused hints. A collision can affect only eviction order.</summary>
-    /// <param name="hash">Full identity hash.</param>
-    /// <returns>Nonzero scan hint.</returns>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    private static ushort Fingerprint(int hash) => unchecked((ushort)(hash | 1));
+    /// <summary>Records two bit positions without retaining any path or icon data.</summary>
+    /// <param name="hash">Evicted identity hash.</param>
+    private void Record(int hash)
+    {
+        const int Half = 16;
+        const int Shift = 5;
+        const int Mask = HistoryWords - 1;
+        if (_recorded == GenerationSize)
+        {
+            (_previous, _current) = (_current, _previous);
+            Array.Clear(_current);
+            _recorded = 0;
+        }
+
+        var high = hash >> Half;
+        _current[(hash >> Shift) & Mask] |= 1U << hash;
+        _current[(high >> Shift) & Mask] |= 1U << high;
+        _recorded++;
+    }
 
     /// <summary>Finds a cached lookup or queues it on the bounded discovery worker.</summary>
     /// <param name="window">The window identity for a live task.</param>
@@ -337,7 +365,7 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     {
         const int Protected = 16;
         var incoming = key.GetHashCode();
-        var recent = _evicted.AsSpan(Bucket(incoming) * Slots, Slots).Contains(Fingerprint(incoming));
+        var recent = Seen(_current, incoming) || Seen(_previous, incoming);
         var victim = _recent.Last!;
         if (_revisited && recent)
         {
@@ -354,11 +382,7 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
         }
 
         _revisited = recent;
-        var outgoing = victim.Value.Key.GetHashCode();
-        var bucket = Bucket(outgoing);
-        var position = _positions[bucket];
-        _evicted[(bucket * Slots) + position] = Fingerprint(outgoing);
-        _positions[bucket] = (byte)((position + 1) % Slots);
+        Record(victim.Value.Key.GetHashCode());
         return victim;
     }
 
@@ -369,6 +393,12 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     /// <returns>The newly queued request.</returns>
     private LinkedListNode<Entry> Enqueue(LinkedListNode<Entry>? node, in Identity key, WindowItem? window)
     {
+        if (node is null && _unused.First is { } spare)
+        {
+            _unused.RemoveFirst();
+            node = spare;
+        }
+
         // A worker publishes through the original node. Never reattach one it has taken.
         if (node is null || (!node.Value.Pending && node.Value.Expires == long.MaxValue))
         {
@@ -389,8 +419,9 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     /// <summary>Discards scan hints across explicit folder refresh and desktop teardown.</summary>
     private void ResetHistory()
     {
-        Array.Clear(_evicted);
-        Array.Clear(_positions);
+        Array.Clear(_current);
+        Array.Clear(_previous);
+        _recorded = 0;
         _revisited = false;
     }
 
@@ -424,6 +455,25 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
         _next = candidate;
     }
 
+    /// <summary>Reclaims storage on refresh or close, leaving worker-owned nodes detached.</summary>
+    /// <param name="node">Browser entry to retire.</param>
+    private void Retire(LinkedListNode<Entry> node)
+    {
+        Remove(node);
+        var entry = node.Value;
+        if (!entry.Pending && entry.Expires == long.MaxValue)
+        {
+            return;
+        }
+
+        entry.Key = default;
+        entry.Icon = null;
+        entry.Window = null;
+        entry.Executable = null;
+        entry.FileOnly = false;
+        _unused.AddFirst(node);
+    }
+
     /// <summary>Removes an expired or displaced image on its owning thread.</summary>
     /// <param name="node">The entry to retire.</param>
     private void Remove(LinkedListNode<Entry> node)
@@ -448,6 +498,7 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
 
         ResetHistory();
         _next = null;
+        _unused.Clear();
         _recent.Clear();
         _entries.Clear();
     }
