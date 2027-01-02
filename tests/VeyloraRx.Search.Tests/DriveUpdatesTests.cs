@@ -31,9 +31,6 @@ public sealed class DriveUpdatesTests
     /// <summary>Invalid argument test variant.</summary>
     private const int ArgumentFailure = 3;
 
-    /// <summary>Metadata check at which directory traversal begins.</summary>
-    private const int ScanCheck = 2;
-
     /// <summary>Excluded fixture cache directory.</summary>
     private const string CacheName = "cache";
 
@@ -156,6 +153,21 @@ public sealed class DriveUpdatesTests
         await Assert.That(updates.Contains(child)).IsTrue();
     }
 
+    /// <summary>Stops an entered subtree when its parent becomes inaccessible.</summary>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    public async Task InaccessibleDirectoryParent()
+    {
+        using var fixture = new DriveUpdatesFixture();
+        var directory = Path.Combine(fixture.Root.FullName, NestedName);
+        fixture.Attributes = path => path == directory ? FileAttributes.Directory : throw new UnauthorizedAccessException();
+        var updates = await fixture.StartAsync();
+        fixture.Watch.Changed(directory);
+        await fixture.ChangedAsync();
+        await Assert.That(updates.Contains(directory)).IsTrue();
+        await Assert.That(updates.Partial).IsFalse();
+    }
+
     /// <summary>Exercises shutdown, overflow, and superseding events while traversal is entering a subtree.</summary>
     /// <param name="kind">The concurrent event variant.</param>
     /// <returns>Assertion completion.</returns>
@@ -171,7 +183,7 @@ public sealed class DriveUpdatesTests
         var checks = 0;
         fixture.Attributes = path =>
         {
-            if (path == directory.FullName && Interlocked.Increment(ref checks) == ScanCheck)
+            if (path == fixture.Root.FullName && Interlocked.Increment(ref checks) == 1)
             {
                 switch (kind)
                 {
@@ -224,7 +236,7 @@ public sealed class DriveUpdatesTests
         var checks = 0;
         fixture.Attributes = path =>
         {
-            if (path == fixture.Root.FullName && Interlocked.Increment(ref checks) == ScanCheck)
+            if (path == fixture.Root.FullName && Interlocked.Increment(ref checks) == 1)
             {
                 fixture.Watch.Changed(file);
             }
@@ -334,6 +346,78 @@ public sealed class DriveUpdatesTests
         await Assert.That(updates.Partial).IsFalse();
     }
 
+    /// <summary>Preserves the latest case without charging the same key twice or publishing stale metadata.</summary>
+    /// <param name="duringLookup">Deliver the rename while metadata is in flight.</param>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CaseOnlyRename(bool duringLookup)
+    {
+        using var fixture = new DriveUpdatesFixture();
+        var first = Path.Combine(fixture.Root.FullName, NeedleFile);
+        var renamed = Path.Combine(fixture.Root.FullName, "NEEDLE.TXT");
+        var observed = string.Empty;
+        fixture.Attributes = path =>
+        {
+            if (path == first && duringLookup)
+            {
+                fixture.Watch.Renamed(first, renamed);
+            }
+
+            if (path != fixture.Root.FullName)
+            {
+                observed = path;
+            }
+
+            return FileAttributes.Normal;
+        };
+        var updates = await fixture.StartAsync(entries: 1, characters: first.Length);
+        if (duringLookup)
+        {
+            fixture.Watch.Changed(first);
+            await fixture.ChangedAsync();
+        }
+        else
+        {
+            fixture.Watch.Renamed(first, renamed);
+        }
+
+        await fixture.ChangedAsync();
+        List<string> matches = [];
+        updates.Find(Needle, matches, 1);
+        await Assert.That(matches.Count).IsEqualTo(1);
+        await Assert.That(matches[0]).IsEqualTo(renamed);
+        await Assert.That(observed).IsEqualTo(renamed);
+        await Assert.That(updates.Contains(first)).IsTrue();
+        await Assert.That(fixture.Overflows).IsZero();
+    }
+
+    /// <summary>Replaces old child spelling when a renamed directory is streamed into the overlay.</summary>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    public async Task CaseOnlyParentRename()
+    {
+        using var fixture = new DriveUpdatesFixture();
+        var oldParent = Path.Combine(fixture.Root.FullName, "reports");
+        var parent = Directory.CreateDirectory(Path.Combine(fixture.Root.FullName, "Reports"));
+        var file = Path.Combine(parent.FullName, NeedleFile);
+        await File.WriteAllTextAsync(file, string.Empty);
+        var original = Path.Combine(oldParent, NeedleFile);
+        fixture.Attributes = path => path == original ? FileAttributes.Normal : FileAttributes.Directory;
+        var updates = await fixture.StartAsync();
+        fixture.Watch.Changed(original);
+        await fixture.ChangedAsync();
+        fixture.Attributes = File.GetAttributes;
+        fixture.Watch.Renamed(oldParent, parent.FullName);
+        await fixture.ChangedAsync();
+        List<string> matches = [];
+        updates.Find(Needle, matches, 1);
+        await Assert.That(matches.Count).IsEqualTo(1);
+        await Assert.That(matches[0]).IsEqualTo(file);
+        await Assert.That(updates.Contains(original)).IsTrue();
+    }
+
     /// <summary>Excludes the complete cache subtree while preserving similarly named sibling files.</summary>
     /// <returns>Assertion completion.</returns>
     [Test]
@@ -422,13 +506,22 @@ public sealed class DriveUpdatesTests
     [Arguments(4)]
     public async Task IsolatesMetadataFailures(int kind)
     {
-        using var fixture = new DriveUpdatesFixture { Attributes = _ => throw Failure(kind) };
+        List<string> lookups = [];
+        FileAttributes Deny(string path)
+        {
+            lookups.Add(path);
+            throw Failure(kind);
+        }
+
+        using var fixture = new DriveUpdatesFixture { Attributes = Deny };
         var updates = await fixture.StartAsync();
         var file = Path.Combine(fixture.Root.FullName, "Denied.txt");
         fixture.Watch.Changed(file);
         await fixture.ChangedAsync();
         List<string> matches = [];
         updates.Find("Denied", matches, 1);
+        await Assert.That(lookups.Count).IsEqualTo(1);
+        await Assert.That(lookups[0]).IsEqualTo(file);
         await Assert.That(matches.Count).IsEqualTo(0);
         await Assert.That(updates.Contains(file)).IsTrue();
     }
@@ -665,20 +758,23 @@ public sealed class DriveUpdatesTests
         using var fixture = new DriveUpdatesFixture();
         using var release = new ManualResetEventSlim();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lookups = 0;
         fixture.Attributes = path =>
         {
+            lookups++;
             _ = entered.TrySetResult();
             _ = release.Wait(TimeSpan.FromSeconds(TimeoutSeconds));
             return FileAttributes.Hidden;
         };
         var updates = await fixture.StartAsync();
-        fixture.Watch.Changed(Path.Combine(fixture.Root.FullName, "Blocked.txt"));
+        fixture.Watch.Renamed(Path.Combine(fixture.Root.FullName, "Blocked.txt"), Path.Combine(fixture.Root.FullName, NeedleFile));
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds));
         updates.Dispose();
         await Assert.That(updates.Completion.IsCompleted).IsFalse();
         release.Set();
         await updates.Completion.WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds));
         await Assert.That(fixture.Watch.Disposed).IsTrue();
+        await Assert.That(lookups).IsEqualTo(1);
     }
 
     /// <summary>Bounds ancestor walking and rejects paths outside the watched roots.</summary>

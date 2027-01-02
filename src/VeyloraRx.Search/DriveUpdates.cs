@@ -381,12 +381,12 @@ public sealed class DriveUpdates : IDisposable
             throw;
         }
 
+        List<KeyValuePair<string, Change>> batch = [];
         _ready.SetResult();
         while (await _wake.Reader.WaitToReadAsync().ConfigureAwait(false))
         {
             _ = _wake.Reader.TryRead(out _);
             await Task.Delay(DelayMilliseconds).ConfigureAwait(false);
-            List<KeyValuePair<string, Change>> batch;
             lock (_gate)
             {
                 if (Retired)
@@ -394,7 +394,7 @@ public sealed class DriveUpdates : IDisposable
                     break;
                 }
 
-                batch = TakeBatch();
+                TakeBatch(batch);
                 foreach (var entry in batch)
                 {
                     _ = _pending.Remove(entry.Key);
@@ -405,13 +405,15 @@ public sealed class DriveUpdates : IDisposable
 
             foreach (var entry in batch)
             {
-                if (_failed)
+                if (_token.IsCancellationRequested)
                 {
                     break;
                 }
 
                 Verify(entry);
             }
+
+            batch.Clear();
 
             lock (_gate)
             {
@@ -592,21 +594,41 @@ public sealed class DriveUpdates : IDisposable
             return;
         }
 
-        if (!_entries.ContainsKey(path))
+        _ = _paths.TryGetValue(path.AsSpan(), out var stored, out _);
+        if (!ReservePath(path, stored))
         {
-            if (_entries.Count >= _maxEntries || path.Length > _maxCharacters - _characters)
-            {
-                Fail();
-                return;
-            }
-
-            _characters += path.Length;
+            return;
         }
 
         _version++;
         SetEntry(path, _version, false);
         _ = _pending.Add(path);
         _ = _wake.Writer.TryWrite(true);
+    }
+
+    /// <summary>Charges new paths once and replaces stale spelling in both case-insensitive collections.</summary>
+    /// <param name="path">Most recently observed path.</param>
+    /// <param name="stored">Previously retained key, if any.</param>
+    /// <returns>Whether the caller may insert the path under the same lock.</returns>
+    private bool ReservePath(string path, string? stored)
+    {
+        if (stored is null)
+        {
+            if (_entries.Count >= _maxEntries || path.Length > _maxCharacters - _characters)
+            {
+                Fail();
+                return false;
+            }
+
+            _characters += path.Length;
+        }
+        else if (stored != path)
+        {
+            _ = _entries.Remove(stored);
+            _ = _pending.Remove(stored);
+        }
+
+        return true;
     }
 
     /// <summary>Requests exactly one rebuild after native overflow or exhausted overlay capacity.</summary>
@@ -638,18 +660,21 @@ public sealed class DriveUpdates : IDisposable
 
     /// <summary>Checks a changed file and its parents without resolving links or touching file contents.</summary>
     /// <param name="path">Changed full filename.</param>
+    /// <param name="directory">Whether the path is eligible for directory traversal.</param>
     /// <returns>Whether all checked metadata permits displaying the file.</returns>
-    private bool Visible(string path)
+    private bool Visible(string path, out bool directory)
     {
+        directory = false;
         try
         {
             var attributes = _attributes(path);
-            if ((attributes & FileAttributes.Directory) != 0 || !DriveScan.Eligible(path, attributes))
+            if (!DriveScan.Eligible(path, attributes))
             {
                 return false;
             }
 
-            return ParentsVisible(path);
+            directory = (attributes & FileAttributes.Directory) != 0;
+            return !directory && ParentsVisible(path);
         }
         catch (Exception error) when (Unavailable(error))
         {
@@ -685,10 +710,9 @@ public sealed class DriveUpdates : IDisposable
     }
 
     /// <summary>Copies a bounded work batch while the caller holds the overlay lock.</summary>
-    /// <returns>Paths and versions to verify outside the lock.</returns>
-    private List<KeyValuePair<string, Change>> TakeBatch()
+    /// <param name="batch">Reusable paths and versions to verify outside the lock.</param>
+    private void TakeBatch(List<KeyValuePair<string, Change>> batch)
     {
-        List<KeyValuePair<string, Change>> batch = [];
         foreach (var path in _pending)
         {
             if (batch.Count == BatchSize)
@@ -698,24 +722,24 @@ public sealed class DriveUpdates : IDisposable
 
             batch.Add(new(path, _entries[path]));
         }
-
-        return batch;
     }
 
     /// <summary>Publishes metadata only if its path has not changed again.</summary>
     /// <param name="entry">Path and version captured before metadata work.</param>
     private void Verify(in KeyValuePair<string, Change> entry)
     {
-        var visible = Visible(entry.Key);
+        var visible = Visible(entry.Key, out var directory);
         lock (_gate)
         {
-            if (_entries[entry.Key].Version == entry.Value.Version)
+            if (_entries[entry.Key].Version != entry.Value.Version)
             {
-                SetEntry(entry.Key, entry.Value.Version, visible);
+                return;
             }
+
+            SetEntry(entry.Key, entry.Value.Version, visible);
         }
 
-        if (!visible)
+        if (directory)
         {
             ScanDirectory(entry.Key, entry.Value.Version);
         }
@@ -795,8 +819,8 @@ public sealed class DriveUpdates : IDisposable
     {
         try
         {
-            var attributes = _attributes(path);
-            if ((attributes & FileAttributes.Directory) == 0 || !DriveScan.Eligible(path, attributes) || (!_watchedRoots.Contains(path) && !ParentsVisible(path)))
+            // DriveScan rechecks the directory itself immediately before opening it.
+            if (!_watchedRoots.Contains(path) && !ParentsVisible(path))
             {
                 return;
             }
@@ -833,27 +857,21 @@ public sealed class DriveUpdates : IDisposable
                 return false;
             }
 
-            if (IsCache(file)
-                || (_entries.TryGetValue(file, out var previous) && previous.Version > version))
+            _ = _paths.TryGetValue(file.AsSpan(), out var stored, out var previous);
+            if (IsCache(file) || previous.Version > version)
             {
                 return true;
             }
 
-            if (!_entries.ContainsKey(file))
+            if (!ReservePath(file, stored))
             {
-                if (_entries.Count >= _maxEntries || file.Length > _maxCharacters - _characters)
-                {
-                    Fail();
-                    return false;
-                }
-
-                _characters += file.Length;
+                return false;
             }
 
             SetEntry(file, version, false);
         }
 
-        var visible = Visible(file);
+        var visible = Visible(file, out _);
         PublishScanned(file, version, visible);
         return true;
     }
