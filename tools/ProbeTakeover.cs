@@ -46,6 +46,19 @@ namespace VeyloraRx.Tools
         /// <summary>Checks class, shell ownership and process lifetime.</summary>
         private readonly WindowsRecoveryJournalPlatform _platform = new();
 
+        /// <summary>Trigger for recovery with the test UI paused.</summary>
+        internal enum StallKind
+        {
+            /// <summary>Wait for the missed health probes.</summary>
+            Watchdog = 0,
+
+            /// <summary>Use emergency keyboard input.</summary>
+            Shortcut = 1,
+
+            /// <summary>Stop the verified test guard while the UI is paused.</summary>
+            GuardLoss = 2,
+        }
+
         /// <summary>Gets the number of originally visible taskbars.</summary>
         internal int Count => _original.Count;
 
@@ -563,8 +576,9 @@ namespace VeyloraRx.Tools
                     Expect(0, Success, Takeover, Status);
                     baseline.CheckHidden(host);
                     Trigger(host, baseline, operations, log);
-                    VerifyStall(host, baseline, operations, log, false);
-                    VerifyStall(host, baseline, operations, log, true);
+                    VerifyStall(host, baseline, operations, log, StallKind.Watchdog);
+                    VerifyStall(host, baseline, operations, log, StallKind.Shortcut);
+                    VerifyStall(host, baseline, operations, log, StallKind.GuardLoss);
                     Shutdown(host, baseline, operations, log);
                 }
                 catch
@@ -604,9 +618,9 @@ namespace VeyloraRx.Tools
             /// <param name="baseline">Original Explorer taskbars.</param>
             /// <param name="operations">Session validation and visibility checks.</param>
             /// <param name="log">Probe output.</param>
-            /// <param name="shortcut">Inject the shortcut instead of waiting for watchdog expiry.</param>
+            /// <param name="kind">Recovery trigger during the stall.</param>
             /// <exception cref="InvalidOperationException">The original surface did not withdraw on resumption.</exception>
-            private static void VerifyStall(Process host, RecoveryProbe baseline, GuardOperations operations, TextWriter log, bool shortcut)
+            private static void VerifyStall(Process host, RecoveryProbe baseline, GuardOperations operations, TextWriter log, StallKind kind)
             {
                 Expect(0, Success, Resume, Resume);
                 Expect(0, Success, Takeover, Status);
@@ -614,10 +628,10 @@ namespace VeyloraRx.Tools
                 using var guard = GuardChild.Open(host, Preview(Host));
                 var bar = FindWindow(0, 0, "Static", "VeyloraRx Desktop");
                 baseline.RequireWorkArea(true);
-                var result = StalledDesktop.Observe(host, bar, guard, baseline, operations, shortcut);
+                var result = StalledDesktop.Observe(host, bar, guard, baseline, operations, kind);
                 log.WriteLine($"Verified changed work area during takeover and original work areas on {baseline._displays.Length} monitors before UI resumption.");
                 log.WriteLine($"Verified {baseline.Count} original Explorer taskbars above the stalled desktop before UI resumption.");
-                log.WriteLine($"Stalled UI shortcut={shortcut} taskbar recovery={result.Elapsed.TotalMilliseconds:F0} ms withdrawn={result.Withdrawn} guard={result.Code}.");
+                log.WriteLine($"Stalled UI trigger={kind} taskbar recovery={result.Elapsed.TotalMilliseconds:F0} ms withdrawn={result.Withdrawn} guard={result.Code}.");
                 WaitForHost(host, Revealed);
                 baseline.WaitForRecovery();
                 baseline.RequireWorkArea(false);
@@ -776,7 +790,7 @@ namespace VeyloraRx.Tools
             /// <param name="guard">Verified child process.</param>
             /// <param name="baseline">Original taskbars.</param>
             /// <param name="operations">Session validation and visibility checks.</param>
-            /// <param name="shortcut">Whether to inject emergency input.</param>
+            /// <param name="kind">Recovery trigger during the stall.</param>
             /// <returns>Observed recovery latency, withdrawal and guard status while stalled.</returns>
             /// <exception cref="InvalidOperationException">An identity or suspension invariant failed.</exception>
             internal static (TimeSpan Elapsed, bool Withdrawn, uint Code) Observe(
@@ -785,7 +799,7 @@ namespace VeyloraRx.Tools
                 Process guard,
                 RecoveryProbe baseline,
                 GuardOperations operations,
-                bool shortcut)
+                StallKind kind)
             {
                 const uint QueryAndSuspend = 0x0802;
                 var handle = guard.SafeHandle;
@@ -808,16 +822,13 @@ namespace VeyloraRx.Tools
                     }
 
                     var start = Stopwatch.GetTimestamp();
-                    if (shortcut)
-                    {
-                        Emergency.Press();
-                    }
+                    Trigger(guard, kind);
 
                     baseline.WaitForRecovery();
                     var elapsed = Stopwatch.GetElapsedTime(start);
-                    var code = GuardResult(guard, handle, elapsed, shortcut);
+                    var code = GuardResult(guard, handle, elapsed, kind);
                     var withdrawn = operations.HostWithdrawn(bar, host.Id);
-                    if (host.HasExited || !operations.ValidateOwner(host.Id, bar) || code != (withdrawn ? 0U : 1U))
+                    if (host.HasExited || !operations.ValidateOwner(host.Id, bar) || (kind == StallKind.GuardLoss ? code == 0 : code != (withdrawn ? 0U : 1U)))
                     {
                         throw new InvalidOperationException($"Stalled host withdrawal={withdrawn} does not match guard exit {code}.");
                     }
@@ -923,22 +934,37 @@ namespace VeyloraRx.Tools
                 return false;
             }
 
+            /// <summary>Interrupts the verified test guard or waits for watchdog expiry.</summary>
+            /// <param name="guard">Retained guard child.</param>
+            /// <param name="kind">Recovery trigger during the stall.</param>
+            private static void Trigger(Process guard, StallKind kind)
+            {
+                if (kind == StallKind.GuardLoss)
+                {
+                    guard.Kill();
+                }
+                else if (kind == StallKind.Shortcut)
+                {
+                    Emergency.Press();
+                }
+            }
+
             /// <summary>Distinguishes immediate emergency input from the three-probe watchdog.</summary>
             /// <param name="guard">Verified child process.</param>
             /// <param name="handle">Guard handle retained before the stall.</param>
             /// <param name="elapsed">Taskbar visibility and journal retirement time.</param>
-            /// <param name="shortcut">Whether emergency input was injected.</param>
+            /// <param name="kind">Recovery trigger during the stall.</param>
             /// <returns>Exit status recorded before resuming the UI.</returns>
             /// <exception cref="TimeoutException">Recovery followed the wrong path or the guard failed to finish.</exception>
-            private static uint GuardResult(Process guard, SafeProcessHandle handle, TimeSpan elapsed, bool shortcut)
+            private static uint GuardResult(Process guard, SafeProcessHandle handle, TimeSpan elapsed, StallKind kind)
             {
                 // Three failed probes require at least two full 1.5-second intervals.
                 const int MinimumWatchdogMilliseconds = 3000;
                 const int GuardExitMilliseconds = 5000;
-                if (shortcut != (elapsed.TotalMilliseconds < MinimumWatchdogMilliseconds)
+                if ((kind != StallKind.GuardLoss && (kind == StallKind.Shortcut) != (elapsed.TotalMilliseconds < MinimumWatchdogMilliseconds))
                     || !guard.WaitForExit(GuardExitMilliseconds) || !GetExitCodeProcess(handle, out var code))
                 {
-                    throw new TimeoutException($"Stalled recovery failed for shortcut={shortcut} after {elapsed.TotalMilliseconds:F0} ms.");
+                    throw new TimeoutException($"Stalled recovery failed for trigger={kind} after {elapsed.TotalMilliseconds:F0} ms.");
                 }
 
                 return code;

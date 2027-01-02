@@ -98,6 +98,51 @@ public sealed class GuardExitTests
         await Assert.That(scenario.JournalPlatform.Calls).IsEqualTo("HHRRHHRR");
     }
 
+    /// <summary>Prevents late removal from affecting a resumed generation without blocking the UI.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task Exit_BlockedReservationRemovalDefersResume()
+    {
+        const int TimeoutSeconds = 5;
+        const int Bars = 2;
+        var timeout = TimeSpan.FromSeconds(TimeoutSeconds);
+        using var scenario = new RecoveryScenario { Count = Bars };
+        using var session = new RecoverySession(scenario.Platform);
+        using var waiting = new ManualResetEventSlim();
+        using var proceed = new ManualResetEventSlim();
+        await Assert.That(session.Begin(1, 0x8001)).IsTrue();
+        var guard = scenario.Guard;
+        var released = false;
+        (nint Host, int Process) target = default;
+        scenario.OnRemoval = (host, process) =>
+        {
+            target = (host, process);
+            waiting.Set();
+            released = proceed.Wait(timeout);
+        };
+        var worker = Task.Run(() => scenario.Platform.GuardExited(guard, EventArgs.Empty));
+        try
+        {
+            await Assert.That(waiting.Wait(timeout)).IsTrue();
+            await Assert.That(target).IsEqualTo(((nint)1, 1));
+            await Assert.That(scenario.Raised.Count).IsEqualTo(Bars);
+            await Assert.That(File.Exists(scenario.Path)).IsFalse();
+            await Assert.That(session.CheckHealth()).IsFalse();
+            await Assert.That(session.Resume()).IsFalse();
+        }
+        finally
+        {
+            proceed.Set();
+            await worker;
+        }
+
+        await Assert.That(released).IsTrue();
+        await Assert.That(session.Resume()).IsTrue();
+        scenario.Platform.GuardExited(guard, EventArgs.Empty);
+        await Assert.That(scenario.Raised.Count).IsEqualTo(Bars);
+        await Assert.That(session.CheckHealth()).IsTrue();
+    }
+
     /// <summary>Retires a missing primary on the exit worker without relying on a UI health tick.</summary>
     /// <param name="missing">Whether the journal disappeared before the guard died.</param>
     /// <returns>Worker completion and assertions.</returns>
