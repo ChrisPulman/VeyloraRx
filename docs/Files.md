@@ -284,6 +284,9 @@ In a folder, type an expression into the search box to filter that folder. At **
 
 | Example | Matches |
 | --- | --- |
+| `*.pdf` | Names ending in .pdf |
+| `glob:"weekly report-??.csv"` | A weekly report with two characters after the hyphen |
+| `/report*.txt content:approved` | Indexed text files whose names start with report and whose contents include approved |
 | `name:"weekly report" ext:txt` | Text filenames containing the phrase |
 | `path:"D:\Projects" ext:cs content:"FileStream"` | C# files with that path fragment and literal text |
 | `ext:log size:>=1MB modified:>=2026-01-01` | Log files at least 1 MiB modified since midnight UTC on that date |
@@ -292,13 +295,15 @@ In a folder, type an expression into the search box to filter that folder. At **
 | `attr:readonly attr:archive` | Files with both attributes set |
 | `/ext:md content:"release notes"` | Markdown files on indexed drives containing the phrase, from the launcher |
 
+Use `*` for zero or more characters and `?` for one UTF-16 code unit. A wildcard term matches the whole filename, including its extension. Quote a pattern containing spaces. Use `glob:README` for an exact name, `name:read` for a literal fragment and `path:` for a separate path condition. A pattern of `*` includes extensionless names. A pattern of `*.*` requires a dot. The launcher needs the shared drive index and the leading `/` for wildcard searches.
+
 Size accepts bytes, KB and MB in powers of 1,024. Use `<`, `<=`, `=`, `>=` or `>`. A date without a time means midnight UTC. An unqualified word alongside an operator is another filename condition.
 
 Use `attr:` with `pinned`, `unpinned`, `offline`, `readonly`, `hidden`, `system`, `archive`, `compressed`, `encrypted` or `reparse`. Each term requires its flag. Unknown or empty attributes return no files. These are Windows file flags. They do not describe transfer progress or sync errors.
 
 For cloud files, search the open folder. Enable **Hidden items** to include hidden and system entries. Attribute searches use the current folder snapshot and do not read file contents. Size, date and content filters skip offline, recall and reparse entries. Drive searches check live attributes on indexed file candidates only. The index omits some entries, including offline files. Add a name or extension to narrow a broad drive search.
 
-The worker uses a required filename or extension fragment to skip unrelated pages. On pages of at least 256 filenames, single ASCII characters select groups containing a matching character signature. Two-character queries intersect both masks and check the pair against the existing three-character table, including matches at the start of a name. Longer ASCII searches use triples. Queries containing non-ASCII text skip groups containing only ASCII filenames. Both result collection and metadata searches check those groups in original order. Every candidate still needs an exact substring match. All-digit searches use ordinal comparison. Other searches retain case-insensitive ordinal matching. The [grouped search measurements](Native-AOT-evidence.md#grouped-filename-search) include the extra memory cost.
+The worker uses a required filename, wildcard or extension fragment to skip unrelated pages. On pages of at least 256 filenames, single ASCII characters select groups containing a matching character signature. Two-character queries intersect both masks and check the pair against the existing three-character table, including matches at the start of a name. Longer ASCII searches use triples. Queries containing non-ASCII text skip groups containing only ASCII filenames. Both result collection and metadata searches check those groups in original order. Every candidate still needs an exact substring match. All-digit searches use ordinal comparison. Other searches retain case-insensitive ordinal matching. The [grouped search measurements](Native-AOT-evidence.md#grouped-filename-search) include the extra memory cost.
 
 Folder filters reuse the folder's size and modification time. Drive filters read those values on demand after path checks. Only `content:` opens files for text matching. Narrow by extension or path first, especially on mapped drives. A broad text search can read many files. The result limit applies after filtering.
 
