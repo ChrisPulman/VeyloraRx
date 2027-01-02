@@ -276,6 +276,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F24. Check missing, empty, repeated-hyphen, path, overlong and wrong-category destination IDs on the packaged client and host. Confirm responsiveness and unchanged settings and plans.
 - [x] F24. Align client and host limits for command text, reject blank and multiline input before dispatch, and check packaged argument-free topics offline. Exercise the 128-argument and 1,024-character boundaries.
 - [x] F24. [Verify packaged listener recovery](Verification.md#named-pipe-deadlines-and-recovery) after invalid lengths and eight incomplete requests. Bound argument decoding before string allocation and verify individual delivery callbacks for oversized replies.
+- [x] F24. [Reject oversized reply text before allocating a JSON buffer](Verification.md#reply-recovery-and-client-input-rejection), retain the encoded byte check and exercise direct envelope, revision and topic rejections against the packaged host.
 - [ ] F24. Exercise remaining rejection cases on published builds, check remaining Windows handoffs and qualify local transport security and deadlines.
 
 ## Controls and optional tools

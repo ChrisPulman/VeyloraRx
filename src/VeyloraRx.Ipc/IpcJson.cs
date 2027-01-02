@@ -55,6 +55,21 @@ internal static class IpcJson
         return output.WrittenMemory;
     }
 
+    /// <summary>Encodes a pipe reply only when it can fit in one frame.</summary>
+    /// <param name="response">The command response.</param>
+    /// <returns>The encoded reply or empty memory when the reply is too large.</returns>
+    internal static ReadOnlyMemory<byte> EncodeReplyFrame(IpcResponse response)
+    {
+        // JSON needs at least one byte per UTF-16 code unit, plus the envelope.
+        if (response.Result?.Length >= IpcProtocol.MaximumFrameLength)
+        {
+            return default;
+        }
+
+        var bytes = SerializeResponse(response);
+        return bytes.Length <= IpcProtocol.MaximumFrameLength ? bytes : default;
+    }
+
     /// <summary>Writes one response.</summary>
     /// <param name="response">The response.</param>
     /// <returns>The encoded response.</returns>

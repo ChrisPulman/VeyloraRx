@@ -167,8 +167,8 @@ public sealed partial class IpcServer
         var response = IsValid(request)
             ? await DispatchAsync(request!, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false)
             : new IpcResponse(id, ErrorStatus, Error: new IpcError("invalid_request", "Unsupported or invalid request."));
-        var encoded = IpcJson.SerializeResponse(response);
-        if (encoded.Length > IpcProtocol.MaximumFrameLength)
+        var encoded = IpcJson.EncodeReplyFrame(response);
+        if (encoded.IsEmpty)
         {
             if (id.Length > MaximumRequestId)
             {
