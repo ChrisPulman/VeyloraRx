@@ -1,14 +1,14 @@
+#!/usr/bin/env dotnet
 // Copyright (c) 2019-2026 Chris Pulman and contributors. All rights reserved.
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+#:include Takeover/ColdRepair.cs
 #:project ../src/VeyloraRx.Recovery/VeyloraRx.Recovery.csproj
 #:property TargetFramework=net11.0-windows
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 using VeyloraRx.Layout;
@@ -160,8 +160,9 @@ namespace VeyloraRx.Tools
 
         /// <summary>Requires a committed transaction for the exact packaged owner and hidden taskbars.</summary>
         /// <param name="host">Owner process created by this probe.</param>
+        /// <returns>Both records verified against the live owner.</returns>
         /// <exception cref="InvalidDataException">Ownership or visibility mismatched.</exception>
-        internal void CheckHidden(Process host)
+        internal byte[] CheckHidden(Process host)
         {
             const int PageSize = 4096;
             const int Copies = 2;
@@ -171,6 +172,8 @@ namespace VeyloraRx.Tools
             {
                 throw new InvalidDataException("Packaged takeover did not hide the original taskbars under a durable owner.");
             }
+
+            return bytes;
         }
 
         /// <summary>Waits for visible originals and journal retirement without issuing repair requests.</summary>
@@ -376,7 +379,7 @@ namespace VeyloraRx.Tools
         }
 
         /// <summary>Runs the hosted checks against separate lifetimes of the same package.</summary>
-        internal static class Scenarios
+        internal static partial class Scenarios
         {
             /// <summary>Desktop running with Explorer available.</summary>
             private const string Alongside = "alongside";
@@ -421,6 +424,8 @@ namespace VeyloraRx.Tools
                 VerifyTakeover(output);
                 VerifyColdRepair(output, Repair);
                 VerifyColdRepair(output, Safe);
+                VerifyDamagedRepair(output, true);
+                VerifyDamagedRepair(output, false);
                 VerifyEmergency(output);
             }
 
@@ -435,7 +440,7 @@ namespace VeyloraRx.Tools
                 try
                 {
                     WaitForHost(host, Takeover);
-                    baseline.CheckHidden(host);
+                    _ = baseline.CheckHidden(host);
                     output.WriteLine($"Guarded launch reached verified takeover in {Stopwatch.GetElapsedTime(launch).TotalMilliseconds:F1} ms.");
                     VerifyDuplicate(host, baseline, output);
                     foreach (var command in new[] { Safe, Repair })
@@ -445,7 +450,7 @@ namespace VeyloraRx.Tools
                         Expect(0, Success, Revealed, Status);
                         Expect(0, Success, Resume, Resume);
                         Expect(0, Success, Takeover, Status);
-                        baseline.CheckHidden(host);
+                        _ = baseline.CheckHidden(host);
                     }
 
                     VerifyGuardLoss(host, baseline, output);
@@ -509,7 +514,7 @@ namespace VeyloraRx.Tools
 
                 Expect(0, Success, Resume, Resume);
                 Expect(0, Success, Takeover, Status);
-                baseline.CheckHidden(host);
+                _ = baseline.CheckHidden(host);
                 if (host.HasExited)
                 {
                     throw new InvalidOperationException("Guard replacement lost the original host.");
@@ -530,7 +535,7 @@ namespace VeyloraRx.Tools
                 WaitForPanel(host, "Settings");
                 var elapsed = Stopwatch.GetElapsedTime(start);
                 Expect(0, Success, Takeover, Status);
-                baseline.CheckHidden(host);
+                _ = baseline.CheckHidden(host);
                 if (guard.HasExited || !journal.AsSpan().SequenceEqual(File.ReadAllBytes(WindowsRecoveryJournalPlatform.JournalPath)))
                 {
                     throw new InvalidOperationException("A duplicate desktop launch replaced the guard or takeover journal.");
@@ -645,67 +650,6 @@ namespace VeyloraRx.Tools
                 throw new TimeoutException($"The packaged desktop did not display the requested {page} content.");
             }
 
-            /// <summary>Interrupts startup and then verifies cold repair of an orphaned transaction.</summary>
-            /// <param name="log">Probe output.</param>
-            /// <param name="command">Independent repair or a second safe launch.</param>
-            /// <exception cref="InvalidOperationException">The packaged process returned an unexpected result.</exception>
-            private static void VerifyColdRepair(TextWriter log, string command)
-            {
-                var baseline = Capture();
-                var path = Path.GetFullPath(WindowsRecoveryJournalPlatform.JournalPath);
-                var key = SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant()));
-                using var barrier = new Mutex(false, $@"Local\VeyloraRx.Journal.{Convert.ToHexString(key)}");
-                if (!barrier.WaitOne(0))
-                {
-                    throw new InvalidOperationException("The recovery journal is already busy.");
-                }
-
-                using var host = Process.Start(new ProcessStartInfo(Preview(Host)) { UseShellExecute = false })!;
-                try
-                {
-                    using var peer = InterruptStartup(host, barrier, new(Preview(Host), command) { UseShellExecute = false });
-                    CheckPeer(peer, command);
-                    WaitForHost(host, Revealed);
-                    baseline.WaitForRecovery();
-                    log.WriteLine($"Verified independent Reveal via {command} during packaged startup.");
-
-                    Expect(0, Success, Resume, Resume);
-                    Expect(0, Success, Takeover, Status);
-                    using var guard = GuardChild.Open(host, Preview(Host));
-                    baseline.CheckHidden(host);
-                    var journal = File.ReadAllBytes(path);
-                    StopPair(host, guard, barrier);
-                    if (!baseline.OriginalVisibility(false) || !journal.AsSpan().SequenceEqual(File.ReadAllBytes(path)))
-                    {
-                        throw new InvalidOperationException("Expected both peers gone with an intact orphaned transaction.");
-                    }
-
-                    if (command == Safe)
-                    {
-                        VerifySafeRestart(baseline, log);
-                        return;
-                    }
-
-                    var start = Stopwatch.GetTimestamp();
-                    RunPeer(Repair);
-                    baseline.WaitForRecovery();
-                    log.WriteLine($"Cold repair recovered {baseline.Count} Explorer taskbars after losing both peers in {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms.");
-                    RunPeer(Repair);
-                    baseline.WaitForRecovery();
-                }
-                catch
-                {
-                    if (!host.HasExited)
-                    {
-                        host.Kill();
-                        _ = host.WaitForExit(WaitMilliseconds);
-                    }
-
-                    RunPeer(Repair);
-                    throw;
-                }
-            }
-
             /// <summary>Exercises a shortcut conflict and recovery after the conflict clears.</summary>
             /// <param name="log">Probe output.</param>
             private static void VerifyEmergency(TextWriter log)
@@ -733,7 +677,7 @@ namespace VeyloraRx.Tools
                     WaitForHost(host, Revealed);
                     Expect(0, Success, Resume, Resume);
                     Expect(0, Success, Takeover, Status);
-                    baseline.CheckHidden(host);
+                    _ = baseline.CheckHidden(host);
                     Trigger(host, baseline, operations, log);
                     VerifyStall(host, baseline, operations, log, StallKind.Watchdog);
                     VerifyStall(host, baseline, operations, log, StallKind.Shortcut);
@@ -783,7 +727,7 @@ namespace VeyloraRx.Tools
             {
                 Expect(0, Success, Resume, Resume);
                 Expect(0, Success, Takeover, Status);
-                baseline.CheckHidden(host);
+                _ = baseline.CheckHidden(host);
                 using var guard = GuardChild.Open(host, Preview(Host));
                 var bar = FindWindow(0, 0, SurfaceClass, "VeyloraRx Desktop");
                 baseline.RequireWorkArea(true);
@@ -812,7 +756,7 @@ namespace VeyloraRx.Tools
                 const string Quit = "quit";
                 Expect(0, Success, Resume, Resume);
                 Expect(0, Success, Takeover, Status);
-                baseline.CheckHidden(host);
+                _ = baseline.CheckHidden(host);
                 using var guard = GuardChild.Open(host, Preview(Host));
                 var handle = guard.SafeHandle;
                 Expect(0, "handed_off", Quit, Quit);
