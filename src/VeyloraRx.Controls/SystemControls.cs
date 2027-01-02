@@ -294,6 +294,21 @@ public static class SystemControls
         new("delivery-optimization-activity", "Delivery Optimization activity", "ms-settings:delivery-optimization-activity"),
         new("delivery-optimization-advanced", "Delivery Optimization advanced options", "ms-settings:delivery-optimization-advanced"),
         new("troubleshoot", "Troubleshoot", "ms-settings:troubleshoot"),
+
+        // Keep existing Settings matches ahead of the additional classic panels.
+        new("panel-recovery", "Recovery tools", "panel:Microsoft.Recovery"),
+        new("panel-sound", "Sound properties", "panel:Microsoft.Sound"),
+        new("panel-storage-spaces", "Storage Spaces", "panel:Microsoft.StorageSpaces"),
+        new("panel-sync-center", "Sync Center", "panel:Microsoft.SyncCenter"),
+        new("panel-security-maintenance", "Security and Maintenance", "panel:Microsoft.ActionCenter"),
+        new("panel-firewall", "Windows Defender Firewall", "panel:Microsoft.WindowsFirewall"),
+        new("panel-user-accounts", "User Accounts", "panel:Microsoft.UserAccounts"),
+        new("panel-remote-apps", "RemoteApp and Desktop Connections", "panel:Microsoft.RemoteAppAndDesktopConnections"),
+        new("panel-mobility", "Windows Mobility Center", "panel:Microsoft.MobilityCenter"),
+        new("panel-pen-touch", "Pen and Touch", "panel:Microsoft.PenAndTouch"),
+        new("panel-tablet-pc", "Tablet PC Settings", "panel:Microsoft.TabletPCSettings"),
+        new("panel-phone-modem", "Phone and Modem", "panel:Microsoft.PhoneAndModem"),
+
         new("sound-output", "Sound output and volume mixer", "key:sound-output"),
         new("clock-flyout", "Show Windows date and time", "key:clock-flyout"),
         new("quick-assist", "Open Quick Assist", "key:quick-assist"),

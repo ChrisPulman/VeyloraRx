@@ -67,7 +67,7 @@ Type `?` for shortcut help. If a new app or folder is missing, choose **Refresh 
 
 **Keep favourites close.** Select an app and press **Ctrl+P** to pin it to the dock. In **Pinned apps**, use **Ctrl+Up** or **Ctrl+Down** to move it. A number on a running app groups its windows on that display. Select the group to pick a window.
 
-**Find a Windows feature.** Open **Windows shortcuts and settings** and search for a name like *Task View*, *Sound output* or *Device Manager*. You can also type a shortcut such as `Win+Space` to see what it does. [Browse Windows actions](docs/Windows-access.md).
+**Find a Windows feature.** Open **Windows shortcuts and settings** and search for a name like *Task View*, *Sound output* or *Device Manager*. Type `panel:` to browse classic Control Panel items or `panel-sound` to find the Sound dialog. You can also type a shortcut such as `Win+Space` to see what it does. [Browse Windows actions](docs/Windows-access.md).
 
 ## Browse and search files
 

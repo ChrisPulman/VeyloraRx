@@ -66,6 +66,8 @@ if (File.Exists(settings) || File.Exists(plans) || Directory.Exists(Path.Combine
 
 ProbeCommands.Offline(Expect);
 
+ProbeCommands.VerifyPanels(Call(["destinations", ProbeCommands.Panel]), Console.Out);
+
 RunSession(false);
 
 RunSession(true);
@@ -138,7 +140,7 @@ void VerifyRejections()
     Expect(1, Error, Unsupported, Appointment, "Invalid", "tomorrow", "25:00");
     Expect(1, Error, Unsupported, Todo, "Wrong", "tomorrow", "12:00");
     Expect(1, Error, Unsupported, Countdown, "0", BreakTitle);
-    Expect(1, Error, Unsupported, "panel", "missing-destination");
+    Expect(1, Error, Unsupported, ProbeCommands.Panel, "missing-destination");
     ProbeCommands.Rejections(Expect);
     ProbeCommands.VerifyTransportAsync().GetAwaiter().GetResult();
     Expect(0, Success, Alongside, Status);
@@ -213,6 +215,9 @@ namespace VeyloraRx.Verification
     /// <summary>Exercises local discovery and input rejection on the packaged client.</summary>
     internal static class ProbeCommands
     {
+        /// <summary>Classic Windows panel topic.</summary>
+        internal const string Panel = "panel";
+
         /// <summary>Shared access argument.</summary>
         internal const string Access = "access";
 
@@ -256,6 +261,47 @@ namespace VeyloraRx.Verification
             }
 
             expect(UsageError, Failure, InvalidUsage, [topic, Extra, "value"]);
+        }
+
+        /// <summary>Verifies the published client can discover classic Windows panels without a host.</summary>
+        /// <param name="reply">Machine-readable command output.</param>
+        /// <param name="output">Verification log.</param>
+        /// <exception cref="InvalidDataException">The packaged panel list is incomplete or ambiguous.</exception>
+        internal static void VerifyPanels((int Exit, string Status, string Value) reply, TextWriter output)
+        {
+            const int PanelCount = 28;
+            var rows = reply.Value.Split(Environment.NewLine);
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var row in rows)
+            {
+                var fields = row.Split('\t');
+                if (fields.Length != 2 || string.IsNullOrWhiteSpace(fields[1]) || !names.Add(fields[0]))
+                {
+                    throw new InvalidDataException($"Unexpected Control Panel listing {row}.");
+                }
+            }
+
+            string[] expected =
+            [
+                "panel recovery",
+                "panel sound",
+                "panel storage-spaces",
+                "panel sync-center",
+                "panel security-maintenance",
+                "panel firewall",
+                "panel user-accounts",
+                "panel remote-apps",
+                "panel mobility",
+                "panel pen-touch",
+                "panel tablet-pc",
+                "panel phone-modem",
+            ];
+            if (reply.Exit != 0 || reply.Status != "ok" || names.Count != PanelCount || !names.IsSupersetOf(expected))
+            {
+                throw new InvalidDataException("The packaged client did not list all expected Control Panel commands.");
+            }
+
+            output.WriteLine($"Verified {names.Count} unique Control Panel routes without a running desktop.");
         }
 
         /// <summary>Checks offline lookup before the desktop process exists.</summary>
@@ -334,7 +380,7 @@ namespace VeyloraRx.Verification
             const int ExcessId = 33;
             const string Error = "error";
             const string SettingsPage = "settings-page";
-            foreach (var topic in new[] { "folder", "panel", SettingsPage, "tool" })
+            foreach (var topic in new[] { "folder", Panel, SettingsPage, "tool" })
             {
                 expect(1, Error, "unsupported", [topic, topic == SettingsPage ? "folder-options" : "display"]);
                 expect(UsageError, Error, InvalidUsage, [topic]);

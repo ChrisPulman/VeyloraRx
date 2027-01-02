@@ -7,6 +7,12 @@ namespace VeyloraRx;
 /// <summary>Provides the Fluent icon and keyboard equivalent for each Windows shell handoff.</summary>
 internal static class WindowsShortcuts
 {
+    /// <summary>Initial capacity for approved panel IDs.</summary>
+    private const int PanelCount = 28;
+
+    /// <summary>Initial capacity for registered folders.</summary>
+    private const int FolderCount = 20;
+
     /// <summary>Provides shared symbols for settings and commands without a loaded application icon.</summary>
     private static readonly Dictionary<string, string> ControlIcons = new(Controls.SystemControls.Items.Count, StringComparer.Ordinal)
     {
@@ -74,6 +80,18 @@ internal static class WindowsShortcuts
         ["panel-autoplay"] = "\uE768",
         ["panel-bitlocker"] = "\uE72E",
         ["panel-ease-of-access"] = "\uE776",
+        ["panel-recovery"] = "\uE777",
+        ["panel-sound"] = "\uE767",
+        ["panel-storage-spaces"] = "\uE965",
+        ["panel-sync-center"] = "\uE895",
+        ["panel-security-maintenance"] = "\uE83D",
+        ["panel-firewall"] = "\uE72E",
+        ["panel-user-accounts"] = "\uE716",
+        ["panel-remote-apps"] = "\uE8AF",
+        ["panel-mobility"] = "\uEBA0",
+        ["panel-pen-touch"] = "\uE70F",
+        ["panel-tablet-pc"] = "\uE70A",
+        ["panel-phone-modem"] = "\uE717",
         ["control-panel"] = "\uE9E9",
         ["apps-folder"] = "\uE71D",
         ["windows-tools"] = "\uE90F",
@@ -291,17 +309,69 @@ internal static class WindowsShortcuts
     };
 
     /// <summary>Short CLI names mapped to approved Control Panel commands.</summary>
-    private static readonly Dictionary<string, string> PanelIds = [with(StringComparer.Ordinal)];
+    private static readonly Dictionary<string, string> PanelIds = [with(PanelCount, StringComparer.Ordinal)];
+
+    /// <summary>Shell parsing names shared by the icon worker.</summary>
+    private static readonly Dictionary<string, string> IconTargets = new(PanelCount + FolderCount, StringComparer.Ordinal)
+    {
+        ["panel-folder-options"] = "shell:::{6DFD7C5C-2451-11D3-A299-00C04F8EF6AF}",
+        ["panel-indexing-options"] = "shell:::{87D66A43-7B11-4A28-9811-C86EE395ACF7}",
+        ["panel-credential-manager"] = "shell:::{1206F5F1-0569-412C-8FEC-3204630DFB70}",
+        ["panel-file-history"] = "shell:::{F6B6E965-E9B2-444B-9286-10C9152EDBC5}",
+        ["panel-power-options"] = "shell:::{025A5937-A6BE-4686-A844-36FE4BEC8B6D}",
+        ["panel-programs-features"] = "shell:::{7B81BE6A-CE2B-4676-A29E-EB907A5126C5}",
+        ["panel-network-sharing"] = "shell:::{8E908FC9-BECC-40F6-915B-F4CA0E70D03D}",
+        ["panel-internet-options"] = "shell:::{A3DD4F92-658A-410F-84FD-6FBBBEF2FFFE}",
+        ["panel-date-time"] = "shell:::{E2E7934B-DCE5-43C4-9576-7FE4F75E7480}",
+        ["panel-region"] = "shell:::{62D8ED13-C9D0-4CE8-A914-47DD628FB1B0}",
+        ["panel-keyboard"] = "shell:::{725BE8F7-668E-4C7B-8F90-46BDB0936430}",
+        ["panel-mouse"] = "shell:::{6C8EEC18-8D75-41B2-A177-8831D59D2D50}",
+        ["panel-color-management"] = "shell:::{B2C761C6-29BC-4F19-9251-E6195265BAF1}",
+        ["panel-autoplay"] = "shell:::{9C60DE1E-E5FC-40F4-A487-460851A8D915}",
+        ["panel-bitlocker"] = "shell:::{D9EF8727-CAC2-4E60-809E-86F80A666C91}",
+        ["panel-ease-of-access"] = "shell:::{D555645E-D4F8-4C29-A827-D93C859C4F2A}",
+        ["panel-recovery"] = "shell:::{9FE63AFD-59CF-4419-9775-ABCC3849F861}",
+        ["panel-sound"] = "shell:::{F2DDFC82-8F12-4CDD-B7DC-D4FE1425AA4D}",
+        ["panel-storage-spaces"] = "shell:::{F942C606-0914-47AB-BE56-1321B8035096}",
+        ["panel-sync-center"] = "shell:::{9C73F5E5-7AE7-4E32-A8E8-8D23B85255BF}",
+        ["panel-security-maintenance"] = "shell:::{BB64F8A7-BEE7-4E1A-AB8D-7D8273F7FDB6}",
+        ["panel-firewall"] = "shell:::{4026492F-2F69-46B8-B9BF-5654FC07E423}",
+        ["panel-user-accounts"] = "shell:::{60632754-C523-4B62-B45C-4172DA012619}",
+        ["panel-remote-apps"] = "shell:::{241D7C96-F8BF-4F85-B01F-E2B043341A4B}",
+        ["panel-mobility"] = "shell:::{5EA4F148-308C-46D7-98A9-49041B1DD468}",
+        ["panel-pen-touch"] = "shell:::{F82DF8F7-8B9F-442E-A48C-818EA735FF9B}",
+        ["panel-tablet-pc"] = "shell:::{80F3F1D5-FECA-45F3-BC32-752C152E456E}",
+        ["panel-phone-modem"] = "shell:::{40419485-C444-4567-851A-2DD7BFA1684D}",
+    };
 
     /// <summary>Initializes static members of the <see cref="WindowsShortcuts"/> class.</summary>
     static WindowsShortcuts()
     {
+        const string NativePrefix = "native:";
+        const int ToolCount = 11;
+        var folders = new Dictionary<string, string>(FolderCount, StringComparer.Ordinal);
+        var tools = new Dictionary<string, string>(ToolCount, StringComparer.Ordinal);
+        Folders = folders;
+        Tools = tools;
         foreach (var item in Controls.SystemControls.Items)
         {
             const string PanelPrefix = "panel-";
             if (item.Id.StartsWith(PanelPrefix, StringComparison.Ordinal))
             {
                 PanelIds.Add(item.Id[PanelPrefix.Length..], item.Id);
+                continue;
+            }
+
+            if (item.Target.StartsWith("shell:", StringComparison.Ordinal))
+            {
+                folders.Add(item.Id, item.Target);
+                IconTargets.Add(item.Id, item.Target);
+                continue;
+            }
+
+            if (item.Target.StartsWith(NativePrefix, StringComparison.Ordinal))
+            {
+                tools.Add(item.Id, Path.Combine(Environment.SystemDirectory, item.Target[NativePrefix.Length..]));
                 continue;
             }
 
@@ -326,31 +396,13 @@ internal static class WindowsShortcuts
     internal static IReadOnlyDictionary<string, string> Panels => PanelIds;
 
     /// <summary>Gets the registered Explorer parsing names for background icon extraction.</summary>
-    internal static IReadOnlyDictionary<string, string> Folders { get; } = GetTargets("shell:", false);
+    internal static IReadOnlyDictionary<string, string> Folders { get; }
 
     /// <summary>Gets fixed parsing names used only by the icon worker. Panel icons are not folder commands.</summary>
-    internal static IReadOnlyDictionary<string, string> ShellIcons { get; } = new Dictionary<string, string>(Folders, StringComparer.Ordinal)
-    {
-        ["panel-folder-options"] = "shell:::{6DFD7C5C-2451-11D3-A299-00C04F8EF6AF}",
-        ["panel-indexing-options"] = "shell:::{87D66A43-7B11-4A28-9811-C86EE395ACF7}",
-        ["panel-credential-manager"] = "shell:::{1206F5F1-0569-412C-8FEC-3204630DFB70}",
-        ["panel-file-history"] = "shell:::{F6B6E965-E9B2-444B-9286-10C9152EDBC5}",
-        ["panel-power-options"] = "shell:::{025A5937-A6BE-4686-A844-36FE4BEC8B6D}",
-        ["panel-programs-features"] = "shell:::{7B81BE6A-CE2B-4676-A29E-EB907A5126C5}",
-        ["panel-network-sharing"] = "shell:::{8E908FC9-BECC-40F6-915B-F4CA0E70D03D}",
-        ["panel-internet-options"] = "shell:::{A3DD4F92-658A-410F-84FD-6FBBBEF2FFFE}",
-        ["panel-date-time"] = "shell:::{E2E7934B-DCE5-43C4-9576-7FE4F75E7480}",
-        ["panel-region"] = "shell:::{62D8ED13-C9D0-4CE8-A914-47DD628FB1B0}",
-        ["panel-keyboard"] = "shell:::{725BE8F7-668E-4C7B-8F90-46BDB0936430}",
-        ["panel-mouse"] = "shell:::{6C8EEC18-8D75-41B2-A177-8831D59D2D50}",
-        ["panel-color-management"] = "shell:::{B2C761C6-29BC-4F19-9251-E6195265BAF1}",
-        ["panel-autoplay"] = "shell:::{9C60DE1E-E5FC-40F4-A487-460851A8D915}",
-        ["panel-bitlocker"] = "shell:::{D9EF8727-CAC2-4E60-809E-86F80A666C91}",
-        ["panel-ease-of-access"] = "shell:::{D555645E-D4F8-4C29-A827-D93C859C4F2A}",
-    };
+    internal static IReadOnlyDictionary<string, string> ShellIcons => IconTargets;
 
     /// <summary>Gets local console and application paths for the background icon cache.</summary>
-    internal static IReadOnlyDictionary<string, string> Tools { get; } = GetTargets("native:", true);
+    internal static IReadOnlyDictionary<string, string> Tools { get; }
 
     /// <summary>Looks up a Windows control symbol without allocating a new string during paint.</summary>
     /// <param name="id">The catalogue identity.</param>
@@ -368,22 +420,4 @@ internal static class WindowsShortcuts
     /// <returns>The shortcut, or the ordinary action label.</returns>
     internal static string Badge(in Tile row) =>
         row.Verb is ShellModel.NativeVerb or "control" && Controls.SystemControls.Shortcut(row.Target) is { } shortcut ? shortcut : TileText.Action(row);
-
-    /// <summary>Indexes registered shell destinations once per process.</summary>
-    /// <param name="prefix">The registered source scheme.</param>
-    /// <param name="local">Resolve a system directory file instead of a shell parsing name.</param>
-    /// <returns>Control identifiers and registered targets.</returns>
-    private static Dictionary<string, string> GetTargets(string prefix, bool local)
-    {
-        var folders = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var item in Controls.SystemControls.Items)
-        {
-            if (item.Target.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                folders.Add(item.Id, local ? Path.Combine(Environment.SystemDirectory, item.Target[prefix.Length..]) : item.Target);
-            }
-        }
-
-        return folders;
-    }
 }

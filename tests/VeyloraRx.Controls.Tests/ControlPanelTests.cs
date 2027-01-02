@@ -16,30 +16,44 @@ public sealed class ControlPanelTests
     /// <summary>The shell error boundary.</summary>
     private const int Failure = 32;
 
+    /// <summary>Expected classic Control Panel IDs and canonical names.</summary>
+    private static readonly (string Id, string Canonical)[] Destinations =
+    [
+        ("panel-folder-options", "FolderOptions"),
+        ("panel-indexing-options", "IndexingOptions"),
+        ("panel-credential-manager", "CredentialManager"),
+        ("panel-file-history", "FileHistory"),
+        ("panel-power-options", "PowerOptions"),
+        ("panel-programs-features", "ProgramsAndFeatures"),
+        ("panel-network-sharing", "NetworkAndSharingCenter"),
+        ("panel-internet-options", "InternetOptions"),
+        ("panel-date-time", "DateAndTime"),
+        ("panel-region", "RegionAndLanguage"),
+        ("panel-keyboard", "Keyboard"),
+        ("panel-mouse", "Mouse"),
+        ("panel-color-management", "ColorManagement"),
+        ("panel-autoplay", "AutoPlay"),
+        ("panel-bitlocker", "BitLockerDriveEncryption"),
+        ("panel-ease-of-access", "EaseOfAccessCenter"),
+        ("panel-recovery", "Recovery"),
+        ("panel-sound", "Sound"),
+        ("panel-storage-spaces", "StorageSpaces"),
+        ("panel-sync-center", "SyncCenter"),
+        ("panel-security-maintenance", "ActionCenter"),
+        ("panel-firewall", "WindowsFirewall"),
+        ("panel-user-accounts", "UserAccounts"),
+        ("panel-remote-apps", "RemoteAppAndDesktopConnections"),
+        ("panel-mobility", "MobilityCenter"),
+        ("panel-pen-touch", "PenAndTouch"),
+        ("panel-tablet-pc", "TabletPCSettings"),
+        ("panel-phone-modem", "PhoneAndModem"),
+    ];
+
     /// <summary>Each registered item launches the expected canonical name and rejects altered targets.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
     public async Task RegisteredPanelsUseFixedCanonicalNames()
     {
-        (string Id, string Canonical)[] destinations =
-        [
-            ("panel-folder-options", "FolderOptions"),
-            ("panel-indexing-options", "IndexingOptions"),
-            ("panel-credential-manager", "CredentialManager"),
-            ("panel-file-history", "FileHistory"),
-            ("panel-power-options", "PowerOptions"),
-            ("panel-programs-features", "ProgramsAndFeatures"),
-            ("panel-network-sharing", "NetworkAndSharingCenter"),
-            ("panel-internet-options", "InternetOptions"),
-            ("panel-date-time", "DateAndTime"),
-            ("panel-region", "RegionAndLanguage"),
-            ("panel-keyboard", "Keyboard"),
-            ("panel-mouse", "Mouse"),
-            ("panel-color-management", "ColorManagement"),
-            ("panel-autoplay", "AutoPlay"),
-            ("panel-bitlocker", "BitLockerDriveEncryption"),
-            ("panel-ease-of-access", "EaseOfAccessCenter"),
-        ];
         var calls = new List<(string? Operation, string? Target, string? Arguments, nint Directory, int Show)>();
         var launcher = new WindowsControlLauncher(
             (window, operation, target, parameters, directory, show) =>
@@ -49,7 +63,7 @@ public sealed class ControlPanelTests
                 return Success;
             },
             static (key, scan, flags, extra) => throw new InvalidOperationException("Unexpected keyboard handoff."));
-        foreach (var (id, canonical) in destinations)
+        foreach (var (id, canonical) in Destinations)
         {
             SystemControl? control = null;
             var count = 0;
@@ -76,7 +90,23 @@ public sealed class ControlPanelTests
             await Assert.That(() => SystemControls.Execute(control.Target, launcher)).Throws<ArgumentException>();
         }
 
-        await Assert.That(calls.Count).IsEqualTo(destinations.Length);
+        await Assert.That(calls.Count).IsEqualTo(Destinations.Length);
+    }
+
+    /// <summary>Preserves the first Settings match while allowing explicit classic panel lookup.</summary>
+    /// <param name="query">Shared short name.</param>
+    /// <returns>Search and routing assertions.</returns>
+    [Test]
+    [Arguments("sound")]
+    [Arguments("recovery")]
+    public async Task DistinguishesClassicPanels(string query)
+    {
+        var results = SystemControls.Search(query);
+        await Assert.That(results[0].Target).IsEqualTo($"ms-settings:{query}");
+        var classic = SystemControls.Search($"panel-{query}");
+        await Assert.That(classic.Count).IsEqualTo(1);
+        await Assert.That(classic[0].Id).IsEqualTo($"panel-{query}");
+        await Assert.That(SystemControls.IsSettingsPage(classic[0].Id)).IsFalse();
     }
 
     /// <summary>Reports a native launch failure to the caller.</summary>

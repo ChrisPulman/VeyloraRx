@@ -46,7 +46,7 @@ public sealed partial class DesktopTests
     [Test]
     public async Task ControlPanelHandoffs()
     {
-        const int Destinations = 16;
+        const int Destinations = 28;
         const string Topic = "panel";
         using var root = new SessionRoot();
         using var model = new ShellModel(root.Path, root.Path);
@@ -60,7 +60,11 @@ public sealed partial class DesktopTests
             await Assert.That(response.Result).IsEqualTo(name);
             await Assert.That(opened[^1]).IsEqualTo(id);
             await Assert.That(Desktop.IconPath(new(name, "control", id))).IsEqualTo(id);
-            await Assert.That(WindowsShortcuts.ShellIcons[id]).StartsWith("shell:::{");
+            var icon = WindowsShortcuts.ShellIcons[id];
+            const string Prefix = "shell:::";
+            await Assert.That(icon).StartsWith(Prefix);
+            await Assert.That(Guid.TryParseExact(icon.AsSpan(Prefix.Length), "B", out _)).IsTrue();
+            await Assert.That(WindowsShortcuts.ControlIcon(id)).IsNotNull();
             await Assert.That(WindowsShortcuts.Folders.ContainsKey(id)).IsFalse();
         }
 

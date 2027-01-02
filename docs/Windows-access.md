@@ -8,7 +8,7 @@
 
 ## Find a Windows command
 
-Run `VeyloraRxCtl destinations` without a running shell to list the 205 registered direct routes. Each line gives the command followed by a tab and the Windows title. To open a result with the shell running, pass just the command before the tab to `VeyloraRxCtl`.
+Run `VeyloraRxCtl destinations` without a running shell to list the 239 registered direct routes. Each line gives the command followed by a tab and the Windows title. To open a result with the shell running, pass just the command before the tab to `VeyloraRxCtl`.
 
 | Find | Command |
 | --- | --- |
@@ -70,13 +70,13 @@ Select **Windows shortcuts and settings** in the launcher or open it with `Veylo
 | `privacy-voiceactivation`, `privacy-broadfilesystemaccess` | Voice activation or file system privacy |
 | `windowsupdate-history`, `windowsupdate-options` | Update history or advanced update options |
 
-The catalogue includes 327 actions. VeyloraRx uses application icons where available and [Segoe Fluent Icons](https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font) for the remaining commands. The [accessibility results](Accessibility.png) show the distinct symbols for this group.
+The catalogue includes 339 actions. VeyloraRx uses application icons where available and [Segoe Fluent Icons](https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font) for the remaining commands. The [accessibility results](Accessibility.png) show the distinct symbols for this group.
 
 Windows resolves the [documented Settings destinations](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings) according to operating system version, policy and device capabilities. Shortcuts beginning with the Windows key release VeyloraRx takeover first. Start and tray behaviour remains subject to the OS and its policies. Volume and media keys leave takeover unchanged. A held modifier prevents a synthetic chord. **Show Windows controls** remains the fallback for direct interaction, including tray overflow and original notification actions. These routes still require the matrix checks below.
 
 ## Control Panel items
 
-In **Windows shortcuts and settings**, search for `panel:` to see the 16 registered items. Choose an item or use `VeyloraRxCtl panel <id>`. For example, `VeyloraRxCtl panel indexing-options` opens Windows Indexing Options. This manages Windows Search. VeyloraRx keeps its own [drive index](Files.md).
+In **Windows shortcuts and settings**, search for `panel:` to see the 28 registered items. Choose an item or use `VeyloraRxCtl panel <id>`. For example, `VeyloraRxCtl panel indexing-options` opens Windows Indexing Options. This manages Windows Search. VeyloraRx keeps its own [drive index](Files.md).
 
 | ID | Windows destination |
 | --- | --- |
@@ -96,6 +96,22 @@ In **Windows shortcuts and settings**, search for `panel:` to see the 16 registe
 | `autoplay` | AutoPlay |
 | `bitlocker` | BitLocker Drive Encryption |
 | `ease-of-access` | Ease of Access Center |
+| `recovery` | Recovery tools |
+| `sound` | Sound properties |
+| `storage-spaces` | Storage Spaces |
+| `sync-center` | Sync Center |
+| `security-maintenance` | Security and Maintenance |
+| `firewall` | Windows Defender Firewall |
+| `user-accounts` | User Accounts |
+| `remote-apps` | RemoteApp and Desktop Connections |
+| `mobility` | Windows Mobility Center |
+| `pen-touch` | Pen and Touch |
+| `tablet-pc` | Tablet PC Settings |
+| `phone-modem` | Phone and Modem |
+
+For the classic Sound dialog, type `panel-sound` in **Windows shortcuts and settings** or run `VeyloraRxCtl panel sound`. For the Windows Settings page, use `VeyloraRxCtl settings-page sound`. The same distinction applies to `recovery`. Opening Recovery tools leaves the choice of recovery action to you.
+
+The [registered Windows names and shell icon identifiers](https://learn.microsoft.com/en-us/windows/win32/shell/controlpanel-canonical-names) include hardware-dependent items. Pen and Touch, Tablet PC Settings and Mobility Center may be unavailable on your PC.
 
 VeyloraRx launches the system copy of [control.exe with a registered name](https://learn.microsoft.com/en-us/windows/win32/shell/executing-control-panel-items). The client accepts only a single short ID. Windows decides whether the destination is available, redirected or restricted by policy. A `handed_off` response confirms that Windows accepted the request. It does not confirm that the panel appeared.
 
