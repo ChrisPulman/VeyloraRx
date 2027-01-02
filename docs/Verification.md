@@ -301,6 +301,8 @@ The [file menu tests](../tests/VeyloraRx.Tests/FileContextTests.cs) send Windows
 
 After the coverage and publishing checks, [Windows verification](../.github/workflows/verify.yml) extracts both executables from the same preview ZIP. The [command probe](../tools/ProbeCommands.cs) requires a disposable GitHub-hosted Windows profile. It refuses to run alongside an existing instance or with existing settings, plans or recovery storage. It launches the extracted host with `--safe` and invokes the extracted client with `--json`.
 
+Before the shell starts, the probe checks that argument-free commands reject extra arguments locally. It checks the argument count and joined text limits, including separator spaces, blank input and embedded newlines. With the host running, it rejects malformed preference values and Windows destination IDs, then checks that the shell still answers status requests.
+
 The probe sets a theme, layout and display policy, then saves a task, UTC appointment and countdown. It checks that rejected commands preserve the exact settings and plan bytes. After a clean Quit and a second safe launch it queries the three saved preferences and appends another task to confirm the host reloaded the original plan rows. Both sessions must report alongside, revealed and alongside across Reveal and Resume. Stop must close the second session. Only startup status reads are retried. The probe never requests takeover and does not qualify live shell access across sign-ins.
 
 ### Earlier published checks

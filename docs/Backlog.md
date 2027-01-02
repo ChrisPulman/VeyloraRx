@@ -266,6 +266,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F24. Isolate command handler and delivery observer failures. Test repeated failures, sanitized replies, cancellation and subsequent requests over isolated pipes.
 - [x] F24. [Check packaged commands across safe-mode restarts](Verification.md#packaged-command-persistence) for theme, layout, display policy, tasks, appointments and timers. Reject plan type mismatches before saving and verify unchanged files on rejected requests.
 - [x] F24. Check missing, empty, repeated-hyphen, path, overlong and wrong-category destination IDs on the packaged client and host. Confirm responsiveness and unchanged settings and plans.
+- [x] F24. Align client and host limits for command text, reject blank and multiline input before dispatch, and check packaged argument-free topics offline. Exercise the 128-argument and 1,024-character boundaries.
 - [ ] F24. Exercise remaining rejection cases on published builds, check remaining Windows handoffs and qualify local transport security and deadlines.
 
 ## Controls and optional tools

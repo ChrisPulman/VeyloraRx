@@ -8,6 +8,8 @@ Frames use a four-byte little-endian length and explicit AOT-safe UTF-8 JSON, li
 
 The client help and parser share an ordered catalogue. Both endpoints validate the topic before dispatch. The desktop uses the parsed topic to open each panel. `performance`, `pins` and `plans` accept no arguments. They return `Performance`, `Pins` and `Plans` respectively. `dock` remains an alias for `pins`. With no arguments, `timer`, `todo` and `event` also open Plans.
 
+Text commands and discovery filters accept at most 128 arguments and 1,024 UTF-16 code units including the spaces inserted between arguments. Supplied text must contain a non-whitespace character and cannot contain NUL, CR or LF. To request an unfiltered listing, omit the filter. Preference updates accept a single value under the same text rules. The CLI returns exit code 2 and `invalid_usage` for these syntax errors before contacting the shell.
+
 With arguments, `todo`, `event` and `timer` must create their named item type. For example, use `todo Review notes`, `event Planning tomorrow 12:00` or `timer 15 Break`. An event needs a valid date and time or an all-day date. Separate a numeric date from its title with a space. Use `event` for dated appointments and `todo` for tasks. A mismatch returns `unsupported` and leaves the plan file unchanged. The interactive Plans editor continues to infer the type from the input.
 
 The `files` topic opens the compact launcher panel. Its only accepted argument is `window`, which creates a fresh modeless Explorer window in the running shell. All windows share one drive catalog. The command accepts no paths.
