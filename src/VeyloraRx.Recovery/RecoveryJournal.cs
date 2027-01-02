@@ -194,26 +194,36 @@ public sealed partial class RecoveryJournal
     /// <summary>Asks an armed guard to release the desktop independently of the UI message pump.</summary>
     /// <param name="timeout">Maximum acknowledgement wait in milliseconds.</param>
     /// <returns>Whether the guard finished or no live listener existed.</returns>
-    internal bool RequestReveal(int timeout)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal bool RequestReveal(int timeout) => RequestReveal(timeout, RecoveryNativeOperations.Default);
+
+    /// <summary>Signals the acquired request even if the paired completion handle is inaccessible.</summary>
+    /// <param name="timeout">Bounded acknowledgement deadline.</param>
+    /// <param name="native">Guard event acquisition boundary.</param>
+    /// <returns>True if no listener exists or the listener completed recovery.</returns>
+    internal bool RequestReveal(int timeout, RecoveryNativeOperations native)
     {
-        if (!EventWaitHandle.TryOpenExisting(RequestName, out var request))
+        using var request = native.OpenEvent(RequestName);
+        if (request is null)
         {
             return true;
         }
 
-        using (request)
+        EventWaitHandle? completed;
+        try
         {
-            if (!EventWaitHandle.TryOpenExisting(CompletionName, out var completed))
-            {
-                _ = request.Set();
-                return false;
-            }
+            completed = native.OpenEvent(CompletionName);
+        }
+        catch
+        {
+            _ = request.Set();
+            throw;
+        }
 
-            using (completed)
-            {
-                _ = request.Set();
-                return completed.WaitOne(timeout);
-            }
+        using (completed)
+        {
+            _ = request.Set();
+            return completed is not null && completed.WaitOne(timeout);
         }
     }
 

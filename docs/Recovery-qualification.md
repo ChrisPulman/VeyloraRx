@@ -56,6 +56,14 @@ A disconnected monitor can leave a journal entry for a window that no longer exi
 
 If the guard originally captured a visible primary taskbar, successful completion also requires a visible primary owned by the current Explorer shell. The guard polls every 100 ms for up to 50 delays, sharing that budget with shell startup. The shell window handle must match before and after a successful primary visibility probe. A missing or changed handle invalidates that observation. Polling continues within the original budget. If the shell changes during the final primary check before journal retirement, the journal stays available for retry. These checks read replacement window state without changing it. A secondary-only snapshot requires no primary. A timeout withholds acknowledgement. The seven-second request wait is a caller deadline, and a slow replay can consume more time.
 
+## Independent repair after notification failure
+
+When `--restore` can open the guard request but cannot open the completion event, it still signals the request. If Windows reports a notification error, the repair process continues with the journal under the existing mutex. Only an eligible dead owner in the current session can be replayed independently. The guard retains responsibility for any live transaction. Missing acknowledgement keeps the result unsuccessful even when independent replay restores the recorded surfaces. Check the desktop and retry after the listener is available.
+
+The recovery process checks Explorer ownership and starts a missing shell using the same cached absolute image path. If the Windows folder lookup returns an empty or relative path, recovery resolves the image relative to the Windows system directory.
+
+[Focused tests](../tests/VeyloraRx.Recovery.Tests/RepairSignalTests.cs) inject access, I/O, Win32 and wait-handle failures for live and stale owners, check a second repair, and observe a real isolated request event when completion access fails. They use simulated taskbars and never start Explorer. Live session qualification remains separate.
+
 ## Native AOT process probe
 
 See [verification results](Verification.md) for the build and the separate TUnit coverage run.
