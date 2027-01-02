@@ -31,6 +31,11 @@ internal sealed class RecoveryScenario : IDisposable
             ProcessAlive = _ => Alive,
             WaitForExit = (_, _) => PreviousExited,
             WaitForReady = ready => Ready && ready.WaitOne(0),
+            ReleaseGuard = release =>
+            {
+                BeforeRelease?.Invoke();
+                RecoveryNativeOperations.Default.ReleaseGuard(release);
+            },
             HideHost = _ => Withdrawals++,
             RestoreTaskbars = _ =>
             {
@@ -86,6 +91,9 @@ internal sealed class RecoveryScenario : IDisposable
 
     /// <summary>Gets or sets whether native process creation fails.</summary>
     public bool NullProcess { get; set; }
+
+    /// <summary>Gets or sets an injected failure before signalling the guard.</summary>
+    public Action? BeforeRelease { get; set; }
 
     /// <summary>Gets host-withdrawal calls.</summary>
     public int Withdrawals { get; private set; }

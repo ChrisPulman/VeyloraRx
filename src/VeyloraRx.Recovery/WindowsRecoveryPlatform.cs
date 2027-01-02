@@ -39,6 +39,9 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
     /// <summary>Tracks release for this recovery session.</summary>
     private EventWaitHandle? _release;
 
+    /// <summary>Revokes local permission to hide even if the release event cannot be signalled.</summary>
+    private volatile bool _revoked;
+
     /// <summary>Holds the handshake view and a private copy of the accepted identities.</summary>
     private GuardSnapshot? _snapshot;
 
@@ -78,7 +81,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
     public bool IsGuardAlive => HasGuardLease && SnapshotMatchesExplorer();
 
     /// <inheritdoc/>
-    public bool HasGuardLease => GuardProcessAlive && !_release!.WaitOne(0);
+    public bool HasGuardLease => !_revoked && GuardProcessAlive && !_release!.WaitOne(0);
 
     /// <summary>Gets whether the independently owned guard process is still running.</summary>
     private bool GuardProcessAlive => _guard is not null && _operations.ProcessAlive(_guard);
@@ -135,6 +138,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         using var snapshot = MemoryMappedFile.CreateNew($"Local\\VeyloraRx.Snapshot.{token}", RecoveryConstants.SnapshotBytes);
         using var ready = new EventWaitHandle(false, EventResetMode.ManualReset, $"Local\\VeyloraRx.Ready.{token}");
         _release = new(false, EventResetMode.ManualReset, $"Local\\VeyloraRx.Release.{token}");
+        _revoked = false;
         var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true };
         start.ArgumentList.Add("--guard");
         start.ArgumentList.Add(Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
@@ -196,7 +200,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
     /// <inheritdoc/>
     public void Reveal(nint hostWindow)
     {
-        _release?.Set();
+        RevokeGuard();
         try
         {
             if (_transactionPrepared)
@@ -305,7 +309,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
                     return;
                 }
 
-                _ = _release!.Set();
+                RevokeGuard();
                 if (!_transactionPrepared)
                 {
                     return;
@@ -423,6 +427,25 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         }
     }
 
+    /// <summary>Withdraws local permission first so a failed notification cannot interrupt host repair.</summary>
+    private void RevokeGuard()
+    {
+        _revoked = true;
+        if (_release is not { } release)
+        {
+            return;
+        }
+
+        try
+        {
+            _operations.ReleaseGuard(release);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or ObjectDisposedException)
+        {
+            Trace.TraceWarning("Guard release failed ({0}). Continuing host recovery.", error.HResult);
+        }
+    }
+
     /// <summary>Keeps an unavailable event from preventing independent dead-owner journal replay.</summary>
     /// <returns>Whether the guard acknowledged or no listener existed.</returns>
     private bool RequestGuardReveal()
@@ -504,7 +527,20 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
 
     /// <summary>Bounds the previous independent guard's orderly shutdown.</summary>
     /// <returns>Whether a new guard may acquire the emergency hotkey.</returns>
-    private bool PreviousGuardStopped() => !GuardProcessAlive || _operations.WaitForExit(_guard!, RecoveryConstants.GuardExitMilliseconds);
+    private bool PreviousGuardStopped()
+    {
+        if (!GuardProcessAlive)
+        {
+            return true;
+        }
+
+        if (_revoked)
+        {
+            RevokeGuard();
+        }
+
+        return _operations.WaitForExit(_guard!, RecoveryConstants.GuardExitMilliseconds);
+    }
 
     /// <summary>Tracks bounded launch attempts across polls without retaining native handles.</summary>
     private struct LaunchBudget
