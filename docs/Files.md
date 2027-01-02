@@ -132,6 +132,18 @@ Use Refresh in the folder to retry supported file previews immediately, even if 
 
 Thumbnail requests do not ask Windows to generate a new image. Remote files, offline placeholders and paths through reparse points do not use this thumbnail lookup. Icon grids and larger preview panes remain available in Windows Explorer.
 
+## Shared folder notifications
+
+Compact Files and standalone windows subscribe to a ReactiveUI.Primitives signal for each open directory. Matching paths share one Windows directory watcher across tabs and windows. A trailing separator is optional. Case remains significant to avoid conflating different directories on case-sensitive volumes. Aliases and junctions can still produce distinct paths.
+
+The watcher starts before enumeration. Each subscriber queues work for its own folder worker and keeps its own filter, sort order, selection and cancellation. This shares notifications without coupling the lifetimes of independent reads. The final subscriber releases the native watcher. A watcher error retires that stream before subscribers reconnect and rescan. If registration fails, the folder stays readable and the next request retries attachment and refreshes the metadata.
+
+Drive-index changes and connected-device changes use a shared UI-thread signal. Each OneDrive or Work Folders refresh publishes one lazy account lookup for the active views. The recursive drive index watches remain separate because they track the entire tree for the shared cache.
+
+Each standalone window also subscribes to icon invalidations, transfer progress and completion on the UI thread. Closing a window releases its subscriptions before cancelling the worker. The shell keeps fixed subscription fields for pages, queries and selections. Recovery and window teardown stay synchronous. See the [Native AOT dispatch measurements](Native-AOT-evidence.md#shared-event-delivery).
+
+The [watcher tests](../tests/VeyloraRx.Tests/FolderWatchHubTests.cs) count one watcher for two matching subscribers and zero managed bytes over 4,096 warmed notification deliveries to both. That measurement covers the shared signal and counter callbacks. Windows event creation, worker scheduling, enumeration and painting are outside the measurement.
+
 ## Selection during folder updates
 
 Both file views keep selected items when you sort, refresh, change hidden item visibility or receive a background folder update. Compact Files also keeps your folder filter when you return from View. Reversing an unfiltered sort on the same snapshot maps selected indexes in place, separately for folders and files.

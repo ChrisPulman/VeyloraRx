@@ -147,7 +147,7 @@ public sealed partial class FolderFeedTests
         var feed = new FolderFeed((revision, view) => results.Writer.TryWrite((revision, view)))
         {
             Roots = static () => ["C:\\", "D:\\"],
-            Watch = (_, invalidate) =>
+            Watch = (_, invalidate, _) =>
             {
                 var watch = new TestWatch(invalidate);
                 watches.Add(watch);
@@ -208,7 +208,7 @@ public sealed partial class FolderFeedTests
         var reads = 0;
         var feed = new FolderFeed((revision, view) => results.Writer.TryWrite((revision, view)))
         {
-            Watch = static (_, _) => new TestWatch(static () => { }),
+            Watch = static (_, _, _) => new TestWatch(static () => { }),
             Read = (path, order, hidden, limit, token) =>
             {
                 _ = Interlocked.Increment(ref reads);
@@ -255,7 +255,7 @@ public sealed partial class FolderFeedTests
         var calls = 0;
         var feed = new FolderFeed((revision, view) => results.Writer.TryWrite((revision, view)))
         {
-            Watch = static (_, _) => new TestWatch(static () => { }),
+            Watch = static (_, _, _) => new TestWatch(static () => { }),
             Read = (path, order, hidden, limit, token) =>
             {
                 if (Interlocked.Increment(ref calls) == 1)
@@ -300,7 +300,7 @@ public sealed partial class FolderFeedTests
         foreach (var error in new Exception[] { new IOException(), new UnauthorizedAccessException(), new ArgumentException() })
         {
             var results = Channel.CreateUnbounded<(long Revision, FolderView View)>();
-            var feed = new FolderFeed((revision, view) => results.Writer.TryWrite((revision, view))) { Watch = (_, _) => throw error, Read = (_, _, _, _, _) => throw error };
+            var feed = new FolderFeed((revision, view) => results.Writer.TryWrite((revision, view))) { Watch = (_, _, _) => throw error, Read = (_, _, _, _, _) => throw error };
             var worker = Task.Run(() => feed.RunAsync(CancellationToken.None));
             try
             {
@@ -325,7 +325,7 @@ public sealed partial class FolderFeedTests
     {
         using var folder = new TestFolder();
         var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var watcher = FolderFeed.Observe(folder.Path, () => changed.TrySetResult());
+        using var watcher = FolderFeed.Observe(folder.Path, () => changed.TrySetResult(), static () => { });
         await File.WriteAllTextAsync(Path.Join(folder.Path, "created.txt"), "content");
         await changed.Task.WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds));
         await Assert.That(changed.Task.IsCompletedSuccessfully).IsTrue();
@@ -339,12 +339,14 @@ public sealed partial class FolderFeedTests
         using var folder = new TestFolder();
         using var watcher = new TestFileWatcher(folder.Path);
         var notifications = 0;
-        using var subscription = FolderFeed.Subscribe(watcher, () => notifications++);
+        var failures = 0;
+        using var subscription = FolderFeed.Subscribe(watcher, () => notifications++, () => failures++);
         watcher.RaiseEvents();
-        const int ExpectedNotifications = 5;
+        const int ExpectedNotifications = 4;
+        await Assert.That(failures).IsEqualTo(1);
         await Assert.That(notifications).IsEqualTo(ExpectedNotifications);
         var invalid = new FileSystemWatcher();
-        await Assert.That(() => FolderFeed.Subscribe(invalid, static () => { })).Throws<FileNotFoundException>();
+        await Assert.That(() => FolderFeed.Subscribe(invalid, static () => { }, static () => { })).Throws<FileNotFoundException>();
     }
 
     /// <summary>Checks cancellation stops an idle worker.</summary>

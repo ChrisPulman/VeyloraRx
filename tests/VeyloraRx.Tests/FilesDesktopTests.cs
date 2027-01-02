@@ -433,8 +433,8 @@ public sealed partial class DesktopTests
                 KeyState = key => (ControlDown && key == 0x11) || (ShiftDown && key == 0x10) || (AltDown && key == 0x12) || (WindowsDown && key == 0x5B) ? (short)-1 : (short)0,
                 CreateFeed = publish => FailFeed ? throw FeedFailure : new((revision, view) =>
                 {
-                    _ = Interlocked.Exchange(ref _revision, revision);
                     publish(revision, view);
+                    _ = Interlocked.Exchange(ref _revision, revision);
                 })
                 { Roots = () => [Data] },
             };

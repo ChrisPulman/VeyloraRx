@@ -77,10 +77,7 @@ internal sealed partial class Desktop
                 : $"{_activity}   ·   {completed:N0} of {_transferTotal:N0} items   ·   {bytes:N0} bytes";
         }
 
-        foreach (var window in _explorers.Values)
-        {
-            window.TransferChanged();
-        }
+        _transferProgress.OnNext(TransferLabel);
 
         UpdateFileCue();
     }

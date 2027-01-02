@@ -78,9 +78,6 @@ internal sealed partial class Desktop : IDisposable
     /// <summary>Tracks the lifetime.</summary>
     private readonly CancellationTokenSource _lifetime = new();
 
-    /// <summary>Tracks the subscriptions.</summary>
-    private readonly List<IDisposable> _subscriptions = [];
-
     /// <summary>Tracks the layout.</summary>
     private readonly IAppBarPlatform _layout;
 
@@ -89,6 +86,15 @@ internal sealed partial class Desktop : IDisposable
 
     /// <summary>Owner-thread virtual desktop manager.</summary>
     private readonly Windows.VirtualDesktops _desktops;
+
+    /// <summary>Page binding for the lifetime of the native shell.</summary>
+    private IDisposable? _pagesBinding;
+
+    /// <summary>Launcher query binding.</summary>
+    private IDisposable? _queryBinding;
+
+    /// <summary>Launcher selection binding.</summary>
+    private IDisposable? _selectionBinding;
 
     /// <summary>Lazily owns the latest arrangement for a one-step undo.</summary>
     private Windows.WindowLayouts? _arrangements;
@@ -364,9 +370,9 @@ internal sealed partial class Desktop : IDisposable
     /// <summary>Subscribes the native surfaces to reactive navigation state.</summary>
     private void Bind()
     {
-        _subscriptions.Add(State.Pages.Subscribe(PageChanged));
-        _subscriptions.Add(State.Queries.Subscribe(_ => QueryChanged()));
-        _subscriptions.Add(State.Selections.Subscribe(SelectRow));
+        _pagesBinding = State.Pages.Subscribe(PageChanged);
+        _queryBinding = State.Queries.Subscribe(_ => QueryChanged());
+        _selectionBinding = State.Selections.Subscribe(SelectRow);
     }
 
     /// <summary>Shares the pending cancellation event with every guard and taskbar ownership check.</summary>
@@ -466,10 +472,14 @@ internal sealed partial class Desktop : IDisposable
         _commands.Stop();
         _inbox.Attach(0);
         StopObservers();
-        foreach (var subscription in _subscriptions)
-        {
-            subscription.Dispose();
-        }
+        _locationChanges.Dispose();
+        _driveChanges.Dispose();
+        _iconChanges.Dispose();
+        _transferProgress.Dispose();
+        _transferCompletion.Dispose();
+        _pagesBinding?.Dispose();
+        _queryBinding?.Dispose();
+        _selectionBinding?.Dispose();
 
         if (Bar != 0)
         {
