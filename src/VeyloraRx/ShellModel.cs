@@ -246,8 +246,7 @@ internal sealed partial class ShellModel : IDisposable
 
             case ShellPage.Access:
             {
-                Add(Pages[0], query);
-                AddControls(query);
+                Access(query);
                 break;
             }
 
@@ -511,6 +510,24 @@ internal sealed partial class ShellModel : IDisposable
                 Add(new(window.Title, "window", window.Handle.ToString(CultureInfo.InvariantCulture)) { Window = window }, query);
             }
         }
+    }
+
+    /// <summary>Previews one exact control or searches all Windows access actions.</summary>
+    /// <param name="query">Trimmed access panel filter.</param>
+    private void Access(string query)
+    {
+        if (query.StartsWith(SystemControls.PreviewPrefix, StringComparison.Ordinal))
+        {
+            if (SystemControls.FindById(query.AsSpan(SystemControls.PreviewPrefix.Length)) is { } item)
+            {
+                AddControl(item);
+            }
+
+            return;
+        }
+
+        Add(Pages[0], query);
+        AddControls(query);
     }
 
     /// <summary>Adds Controls.</summary>

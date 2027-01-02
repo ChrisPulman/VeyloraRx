@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Text.Json;
+using VeyloraRx.Verification;
 
 const int WaitMilliseconds = 15_000;
 
@@ -64,6 +65,8 @@ if (File.Exists(settings) || File.Exists(plans) || Directory.Exists(Path.Combine
     throw new InvalidOperationException("The hosted runner must have a fresh shell profile and no running instance.");
 }
 
+ProbeCommands.Offline(Expect);
+
 RunSession(false);
 
 RunSession(true);
@@ -87,6 +90,7 @@ void RunSession(bool restart)
             Expect(0, Success, Appointment, Appointment, "Planning", "2099-01-01", "12:00", "tz:UTC");
             Expect(0, Success, Countdown, Countdown, "15", BreakTitle);
             VerifyRejections();
+            Expect(0, Success, "access", "access", "id:task-manager");
         }
         else
         {
@@ -135,6 +139,7 @@ void VerifyRejections()
     Expect(1, Error, Unsupported, Todo, "Wrong", "tomorrow", "12:00");
     Expect(1, Error, Unsupported, Countdown, "0", BreakTitle);
     Expect(1, Error, Unsupported, "panel", "missing-destination");
+    ProbeCommands.Rejections(Expect);
     Expect(UsageError, Error, "invalid_usage", "files", "window", "extra");
     if (!savedSettings.AsSpan().SequenceEqual(File.ReadAllBytes(settings)) || !savedPlans.AsSpan().SequenceEqual(File.ReadAllBytes(plans)))
     {
@@ -227,4 +232,46 @@ static (int Exit, string Status, string Value) Call(string[] command)
     var status = root.GetProperty(Status).GetString()!;
     var value = status == Error ? root.GetProperty(Error).GetProperty("code") : root.GetProperty("result");
     return (cli.WaitForExitStatus().ExitCode, status, value.GetString()!);
+}
+
+namespace VeyloraRx.Verification
+{
+    /// <summary>Exercises local discovery and input rejection on the packaged client.</summary>
+    internal static class ProbeCommands
+    {
+        /// <summary>CLI input error status.</summary>
+        private const int UsageError = 2;
+
+        /// <summary>CLI input error code.</summary>
+        private const string InvalidUsage = "invalid_usage";
+
+        /// <summary>Checks offline lookup before the desktop process exists.</summary>
+        /// <param name="expect">Packaged client assertion.</param>
+        internal static void Offline(Action<int, string, string, string[]> expect)
+        {
+            const int ExcessFilter = 1025;
+            expect(0, "ok", "access id:task-manager\tCtrl + Shift + Esc\tTask Manager", ["shortcuts", "Ctrl+Shift+Esc"]);
+            expect(UsageError, "error", InvalidUsage, ["shortcuts", new string('a', ExcessFilter)]);
+        }
+
+        /// <summary>Distinguishes local validation from rejection by the host catalogue.</summary>
+        /// <param name="expect">Packaged client assertion.</param>
+        internal static void Rejections(Action<int, string, string, string[]> expect)
+        {
+            const int ExcessPage = 49;
+            const int ExcessId = 33;
+            const string Error = "error";
+            const string SettingsPage = "settings-page";
+            foreach (var topic in new[] { "folder", "panel", SettingsPage, "tool" })
+            {
+                expect(1, Error, "unsupported", [topic, topic == SettingsPage ? "folder-options" : "display"]);
+                expect(UsageError, Error, InvalidUsage, [topic]);
+                expect(UsageError, Error, InvalidUsage, [topic, string.Empty]);
+                expect(UsageError, Error, InvalidUsage, [topic, "bad--id"]);
+                expect(UsageError, Error, InvalidUsage, [topic, @"C:\Windows"]);
+                expect(UsageError, Error, InvalidUsage, [topic, new string('a', topic == SettingsPage ? ExcessPage : ExcessId)]);
+                expect(0, "ok", "alongside", ["status"]);
+            }
+        }
+    }
 }

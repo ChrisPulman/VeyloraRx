@@ -13,6 +13,9 @@ public static class SystemControls
     /// <summary>The power user menu gesture.</summary>
     private const string PowerMenu = "key:win-x";
 
+    /// <summary>Gets the exact preview prefix used in Windows access and command listings.</summary>
+    public static string PreviewPrefix => "id:";
+
     /// <summary>Gets all available controls.</summary>
     public static IReadOnlyList<SystemControl> Items { get; } = Array.AsReadOnly(
     [
@@ -287,6 +290,15 @@ public static class SystemControls
         new("restart", "Restart options", PowerMenu),
         new("shut-down", "Shut down options", PowerMenu),
     ]);
+
+    /// <summary>Resolves one registered control without allocating a substring or launching it.</summary>
+    /// <param name="id">Exact catalogue identifier without the prefix.</param>
+    /// <returns>The matching control or null.</returns>
+    public static SystemControl? FindById(ReadOnlySpan<char> id)
+    {
+        _ = Lookup.Entries.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(id, out var entry);
+        return entry.Control;
+    }
 
     /// <summary>Returns the shortcut displayed for a registered Windows action.</summary>
     /// <param name="id">The exact command identifier.</param>

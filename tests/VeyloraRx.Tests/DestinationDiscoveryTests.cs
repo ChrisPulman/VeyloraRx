@@ -5,6 +5,7 @@
 using System.Globalization;
 using System.Text.Json;
 using VeyloraRx.Controls;
+using VeyloraRx.Core;
 using VeyloraRx.Ipc;
 using Client = VeyloraRxCtl.Program;
 
@@ -15,6 +16,12 @@ public sealed class DestinationDiscoveryTests
 {
     /// <summary>Local catalogue command.</summary>
     private const string Command = "destinations";
+
+    /// <summary>Local interactive shortcut catalogue.</summary>
+    private const string Shortcuts = "shortcuts";
+
+    /// <summary>JSON response payload.</summary>
+    private const string ResultField = "result";
 
     /// <summary>Structured output switch.</summary>
     private const string JsonFlag = "--json";
@@ -75,6 +82,86 @@ public sealed class DestinationDiscoveryTests
         }
     }
 
+    /// <summary>Verifies every offline shortcut opens a single matching interactive preview.</summary>
+    /// <returns>Catalogue assertions.</returns>
+    [Test]
+    public async Task ShortcutsPreviewExactControls()
+    {
+        var (exit, output) = await RunAsync(Shortcuts);
+        await Assert.That(exit).IsEqualTo(0);
+        var lines = output.Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries);
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var model = new ShellModel(root.FullName, root.FullName);
+            model.State.Open(ShellPage.Access);
+            var count = 0;
+            foreach (var item in SystemControls.Items)
+            {
+                if (!item.Target.StartsWith("key:", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                var label = SystemControls.Shortcut(item.Id) ?? "Media key";
+                var query = $"id:{item.Id}";
+                await Assert.That(lines[count]).IsEqualTo($"access {query}\t{label}\t{item.Title}");
+                count++;
+                await Assert.That(CommandTopics.Validate(CommandTopic.Access, [query])).IsTrue();
+                model.State.SetQuery(query);
+                model.Project();
+                await Assert.That(model.Rows.Count).IsEqualTo(1);
+                await Assert.That(model.Rows[0].Target).IsEqualTo(item.Id);
+                await Assert.That(model.Rows[0].Verb).IsEqualTo(SystemControls.RequiresNativeDesktop(item) ? ShellModel.NativeVerb : "control");
+            }
+
+            await Assert.That(count).IsEqualTo(lines.Length);
+            const int Iterations = 1024;
+            model.State.SetQuery("id:jump-list-1");
+            model.Project();
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var iteration = 0; iteration < Iterations; iteration++)
+            {
+                model.Project();
+            }
+
+            var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            await Assert.That(bytes).IsEqualTo(0L);
+            await Assert.That(model.Rows.Count).IsEqualTo(1);
+            await Assert.That(model.Rows[0].Target).IsEqualTo("jump-list-1");
+            model.State.SetQuery("id:jump-list-");
+            model.Project();
+            await Assert.That(model.Rows.Count).IsZero();
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    /// <summary>Checks the same chord filters, title and dedicated media key output offline.</summary>
+    /// <returns>Local response assertions.</returns>
+    [Test]
+    public async Task FiltersShortcuts()
+    {
+        const int UsageError = 2;
+        const string TaskManager = "access id:task-manager\tCtrl + Shift + Esc\tTask Manager";
+        var (_, compact) = await RunAsync(Shortcuts, "ctrl+shift+esc");
+        var (_, spaced) = await RunAsync(Shortcuts, "Ctrl", "+Shift", "+", "Esc");
+        var (_, title) = await RunAsync(Shortcuts, "Task", "Manager");
+        await Assert.That(compact).IsEqualTo(TaskManager + Environment.NewLine);
+        await Assert.That(spaced).IsEqualTo(compact);
+        await Assert.That(title).IsEqualTo(compact);
+        var (exit, json) = await RunAsync(Shortcuts, "volume-up", JsonFlag);
+        await Assert.That(exit).IsEqualTo(0);
+        using var document = JsonDocument.Parse(json);
+        await Assert.That(document.RootElement.GetProperty(ResultField).GetString()).IsEqualTo("access id:volume-up\tMedia key\tVolume up");
+        var (_, missing) = await RunAsync(Shortcuts, "unknown-key-xyz");
+        await Assert.That(missing).IsEqualTo(Environment.NewLine);
+        var (invalid, _) = await RunAsync(Shortcuts, "bad\nquery");
+        await Assert.That(invalid).IsEqualTo(UsageError);
+    }
+
     /// <summary>Filters by a case-insensitive multiword title and by a topic name.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
@@ -123,12 +210,12 @@ public sealed class DestinationDiscoveryTests
         await Assert.That(exit).IsEqualTo(0);
         using var document = JsonDocument.Parse(json);
         await Assert.That(document.RootElement.GetProperty("status").GetString()).IsEqualTo("ok");
-        await Assert.That(document.RootElement.GetProperty("result").GetString()).IsEqualTo(text[..^Environment.NewLine.Length]);
+        await Assert.That(document.RootElement.GetProperty(ResultField).GetString()).IsEqualTo(text[..^Environment.NewLine.Length]);
 
         var (emptyExit, emptyJson) = await RunAsync(Command, "no-such-destination-xyz", JsonFlag);
         await Assert.That(emptyExit).IsEqualTo(0);
         using var empty = JsonDocument.Parse(emptyJson);
-        await Assert.That(empty.RootElement.GetProperty("result").GetString()).IsEqualTo(string.Empty);
+        await Assert.That(empty.RootElement.GetProperty(ResultField).GetString()).IsEqualTo(string.Empty);
     }
 
     /// <summary>Rejects unsafe or oversized search text before contacting transport.</summary>

@@ -126,6 +126,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F22, F23, F24. [Discover Windows destinations offline](Windows-access.md#find-a-windows-command) with category and text filters. Check every advertised command against the host catalogue and wire rules and reject invalid arguments in the packaged client.
 - [x] F17, F22. Share six [tab commands](Files.md) between the Explorer context menu and keyboard. Support adjacent duplication with independent history, clickable reopen and navigation, and the existing cancellation and tab limits.
 - [x] F17, F22. Share Alt navigation and Properties routing across Explorer and compact Files. Pair system and ordinary key releases, preserve Windows and AltGr chords and defer to pending Reveal before a compact handoff.
+- [x] F22–F24. [List keyboard actions offline](Windows-access.md#find-and-preview-a-keyboard-action) and preview an exact catalogue ID in Windows access. Check each preview against the registered command and verify allocation-free repeated projections.
 - [ ] F22: consolidate remaining gesture, CLI and keyboard command definitions and qualify physical key handling across input methods. Keep a clickable route to every essential panel.
 
 ## Everyday desktop
@@ -255,6 +256,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F24. [Keep command listeners available](../src/VeyloraRx.Ipc/README.md) after oversized replies. Reject inconsistent status and error fields, report CLI protocol failures without retries and reuse the written JSON buffer.
 - [x] F24. Isolate command handler and delivery observer failures. Test repeated failures, sanitized replies, cancellation and subsequent requests over isolated pipes.
 - [x] F24. [Check packaged commands across safe-mode restarts](Verification.md#packaged-command-persistence) for theme, layout, display policy, tasks, appointments and timers. Reject plan type mismatches before saving and verify unchanged files on rejected requests.
+- [x] F24. Check missing, empty, repeated-hyphen, path, overlong and wrong-category destination IDs on the packaged client and host. Confirm responsiveness and unchanged settings and plans.
 - [ ] F24. Exercise remaining rejection cases on published builds, check remaining Windows handoffs and qualify local transport security and deadlines.
 
 ## Controls and optional tools
