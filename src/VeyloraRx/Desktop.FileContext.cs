@@ -49,6 +49,9 @@ internal sealed partial class Desktop
     /// <summary>Create a native shortcut alongside the selected file or folder.</summary>
     internal const int CreateShortcut = 36;
 
+    /// <summary>Displays Windows Properties for the open directory.</summary>
+    internal const int FolderProperties = 37;
+
     /// <summary>Prevents a second context request from changing selection during native tracking.</summary>
     private bool _trackingFileMenu;
 
@@ -182,6 +185,11 @@ internal sealed partial class Desktop
         _ = AppendMenu(menu, disabled, MarkAttributes, "Select same attributes");
     }
 
+    /// <summary>Identifies shell handoffs that do not target the selected rows.</summary>
+    /// <param name="command">Validated menu entry.</param>
+    /// <returns>Whether the command opens a Windows dialog.</returns>
+    private static bool IsFileOption(int command) => command is FolderOptions or IndexingOptions or FolderProperties;
+
     /// <summary>Determines whether the popup command still needs dispatch after selection handling.</summary>
     /// <param name="command">Validated menu command.</param>
     /// <returns>Whether the action belongs to the active surface.</returns>
@@ -313,12 +321,47 @@ internal sealed partial class Desktop
         AppendGroupCommands(menu, view, selected, single.Verb == FileItem);
         _ = AppendMenu(menu, 0, (nuint)FilePart.Invert, $"&Invert selection\tCtrl+{FileGestureBindings.Invert}");
         _ = AppendMenu(menu, Separator, 0, string.Empty);
-        browser?.AppendPresentationMenus(menu);
+        AppendLocationCommands(menu, view, browser);
         _ = AppendMenu(menu, 0, FolderOptions, "File Explorer &Options…");
         _ = AppendMenu(menu, 0, IndexingOptions, "&Indexing Options…");
         _ = AppendMenu(menu, 0, (nuint)FilePart.Refresh, "&Refresh");
         _ = AppendMenu(menu, 0, (nuint)FilePart.Windows, "Show in Windows &Explorer");
         _ = AppendMenu(menu, disabled, (nuint)FilePart.Properties, "P&roperties\tAlt+Enter");
+    }
+
+    /// <summary>Builds location-specific actions from the published list.</summary>
+    /// <param name="menu">Parent menu.</param>
+    /// <param name="view">Current projection.</param>
+    /// <param name="browser">Standalone owner, if present.</param>
+    private void AppendLocationCommands(nint menu, FolderView view, ExplorerWindow? browser)
+    {
+        if (browser is not null)
+        {
+            browser.AppendPresentationMenus(menu);
+        }
+        else if (view.Directory.Length > 0 || view.IsIndexed)
+        {
+            AppendFilters(menu, State.Query, view.IsIndexed ? 1 : 0);
+        }
+
+        if (view.Directory.Length > 0)
+        {
+            _ = AppendMenu(menu, 0, FolderProperties, "Current folder properties");
+        }
+    }
+
+    /// <summary>Removes the compact drive-search prefix before evaluating predicates.</summary>
+    /// <param name="view">Published search scope.</param>
+    /// <returns>Current search expression.</returns>
+    private string CompactExpression(FolderView view) => view.IsIndexed ? State.Query[1..] : State.Query;
+
+    /// <summary>Updates the compact edit while retaining its search scope.</summary>
+    /// <param name="view">Published search scope.</param>
+    /// <param name="command">Selected filter command.</param>
+    private void ChangeCompactFilter(FolderView view, int command)
+    {
+        var query = ChangeFilter(CompactExpression(view), command);
+        SetText(view.IsIndexed && query.Length > 0 ? $"/{query}" : query);
     }
 
     /// <summary>Offers destination operations only for a real folder.</summary>
@@ -365,9 +408,16 @@ internal sealed partial class Desktop
 
     /// <summary>Uses registered Windows destinations after validating the captured menu.</summary>
     /// <param name="command">Options command.</param>
+    /// <param name="owner">Windows dialog owner.</param>
+    /// <param name="view">Current directory projection.</param>
     /// <returns>Empty on success or a handoff error.</returns>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    private string OpenFileOptions(int command) => OpenShellPlace(command == FolderOptions ? "panel-folder-options" : "panel-indexing-options");
+    private string OpenFileOptions(int command, nint owner, FolderView view) => command switch
+    {
+        FolderProperties => ShowItemProperties(owner, new(view.Directory, BrowseItem, view.Directory)),
+        FolderOptions => OpenShellPlace("panel-folder-options"),
+        _ => OpenShellPlace("panel-indexing-options"),
+    };
 
     /// <summary>Applies commands only after the caller validates the projection following the modal loop.</summary>
     /// <param name="list">File list.</param>
@@ -409,9 +459,15 @@ internal sealed partial class Desktop
             return;
         }
 
-        if (command is FolderOptions or IndexingOptions)
+        if (IsFileOption(command))
         {
-            CompleteHandoff(OpenFileOptions(command));
+            CompleteHandoff(OpenFileOptions(command, Bar, view));
+            return;
+        }
+
+        if (IsFilter(command))
+        {
+            ChangeCompactFilter(view, command);
             return;
         }
 
@@ -514,9 +570,9 @@ internal sealed partial class Desktop
                 return;
             }
 
-            if (command is FolderOptions or IndexingOptions)
+            if (IsFileOption(command))
             {
-                _status = _host.OpenFileOptions(command);
+                _status = _host.OpenFileOptions(command, Window, view);
                 Repaint();
                 return;
             }
