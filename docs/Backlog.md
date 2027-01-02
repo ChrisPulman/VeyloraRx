@@ -7,6 +7,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 ## Implemented in this preview
 
 - [x] F06, F17. Search [Windows file attributes](Files.md#search-metadata-and-text) in folder views and indexed results. Skip folders missing a required flag and reuse existing names for metadata filters.
+- [x] F06, F17, F28. [Stop superseded content searches](Files.md#text-search-costs) between synchronous I/O operations. Check short reads, late matches, read-ahead, split byte order marks and EOF with deterministic streams.
 - [x] F06, F17, F28. Evaluate all [content predicates](Files.md#search-metadata-and-text) in one pass per file. Verify repeated and unordered terms, long matches, Unicode boundaries, supersession and [Native AOT allocation costs](Files.md#text-search-costs).
 
 - [x] F06. Add on-demand filename search for ready fixed, removable and mapped volumes, one shared ReactiveDB file with per-volume snapshots, bounded updates, hotplug notifications and explicit repair.

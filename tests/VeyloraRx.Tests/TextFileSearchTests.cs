@@ -27,6 +27,18 @@ public sealed partial class DesktopTests
     /// <summary>Second read checkpoint.</summary>
     private const int SecondCheckpoint = 2;
 
+    /// <summary>Rejects supersession after opening a file and before starting the first read.</summary>
+    /// <returns>Verification task.</returns>
+    [Test]
+    public async Task TextFileSearchReplacedAtOpen()
+    {
+        using var root = new SessionRoot();
+        var path = Path.Join(root.Path, TextFixture);
+        await File.WriteAllTextAsync(path, TextTarget);
+        var calls = 0;
+        await Assert.That(TextFileSearch.Contains(path, TextTarget, () => Interlocked.Increment(ref calls) > SecondCheckpoint, CancellationToken.None)).IsFalse();
+    }
+
     /// <summary>Finds case-insensitive literals across decoder read boundaries.</summary>
     /// <param name="encoding">The fixture encoding.</param>
     /// <returns>The asynchronous test.</returns>
@@ -60,7 +72,8 @@ public sealed partial class DesktopTests
     [Test]
     public async Task TextFileSearchSinglePass()
     {
-        const int Blocks = 4;
+        // Before metadata, open and scan, three reads including EOF and three block transitions.
+        const int Checkpoints = 9;
         using var root = new SessionRoot();
         var path = Path.Join(root.Path, TextFixture);
         var prefix = new string('x', TextBoundary);
@@ -71,11 +84,11 @@ public sealed partial class DesktopTests
         bool Obsolete()
         {
             checkpoints++;
-            return checkpoints > Blocks;
+            return checkpoints > Checkpoints;
         }
 
         await Assert.That(query.Matches(path, Obsolete, CancellationToken.None)).IsTrue();
-        await Assert.That(checkpoints).IsEqualTo(Blocks);
+        await Assert.That(checkpoints).IsEqualTo(Checkpoints);
         await Assert.That(FileQuery.Parse("content:welcome content:absent")!.Matches(path, CancellationToken.None)).IsFalse();
         await Assert.That(TextFileSearch.Contains(path, new('z', LongLiteral), CancellationToken.None)).IsTrue();
         await Assert.That(TextFileSearch.ContainsAll(path, [], static () => false, CancellationToken.None)).IsFalse();
