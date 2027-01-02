@@ -71,6 +71,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F01–F02. [Retry a slow taskbar after owner exit](Recovery-qualification.md#delayed-taskbar-recovery-after-owner-exit). Revalidate the session and generation before replay. Stop waiting when a replacement has taken over.
 - [x] F02, F22. Cancel active file menus on Reveal, session changes and shutdown. Discard late commands and check the independent recovery signal before opening a menu and after tracking.
 
+- [x] F02. Gate the preview on the [Native AOT recovery probe](Recovery-qualification.md#native-aot-process-probe), including both peers exiting immediately before either taskbar hide and a second independent repair.
 - [ ] F01–F03: qualify one session owner, default guarded takeover, `--safe`, latched Reveal/Resume, Ctrl+Shift+F11 and independent `--restore` across start, exit and interrupted startup.
 - [x] F02. Verify the host lifetime on the retained wait handle before taking the shortcut and again before acknowledging readiness. Reject changed window ownership. Test native child exit with a durable journal and with only the shared snapshot.
 - [x] F02. Retain stale takeover intent when the original primary is gone. Wait for a visible replacement outside the journal lock and revalidate the transaction before retirement. Exercise cold retry after both processes exit in the [Native AOT probe](Recovery-qualification.md#cold-primary-retry).

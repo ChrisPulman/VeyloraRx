@@ -62,6 +62,10 @@ See [verification results](Verification.md) for the build and the separate TUnit
 
 With the journal open and staging changes, one Release win-x64 run passed all 38 scenarios. The probe times from the fixture signal through peer waits and any required orphan repair, before the independent validation pass. Owner exit took 6.19 ms, guard exit during hide took 5.42 ms and both processes exiting took 80.73 ms. Cold repair with either damaged journal copy took 14.74 or 14.82 ms. The delayed live-primary case took 14,866.33 ms including retries. These single observations use simulated shell responses and cannot predict physical taskbar latency.
 
+The Windows pull request workflow publishes the probe separately and requires all 40 scenarios to pass before uploading the preview. It prints a start marker before each case so a timeout identifies the interrupted scenario. Synthetic fixtures remain in the disposable runner's temporary directory and stay out of the preview.
+
+In `both-exit-before-primary` and `both-exit-before-secondary`, the owner waits for the guard's actual fault exit while it holds the journal mutex, then exits before changing the target. Before repair, the coordinator checks for a surviving journal and verifies that exactly zero or one simulated taskbars have been hidden respectively. It checks the recovered state again after a second independent restore. The `release-late-show` case injects a release signal at the guard wait boundary. It exercises the guard response to that signal independently of the owner's release implementation.
+
 Run the [probe](../tools/ProbeRecovery.cs) from the repository root on Windows.
 
 ```text

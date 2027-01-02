@@ -45,6 +45,7 @@ foreach (var fault in new[]
     ProbeRecovery.DelayedPrimary, ProbeRecovery.LateShell, ProbeRecovery.EarlyExit, ProbeRecovery.LockedShell, ProbeRecovery.AfterReplay, ProbeRecovery.LivePrimary, ProbeRecovery.StaleGuard,
     ProbeRecovery.HotkeyShow, ProbeRecovery.RequestShow, ProbeRecovery.WaitFailure, ProbeRecovery.ReleaseShow,
     "restore", "stalled", ProbeRecovery.StalledShow, ProbeRecovery.LostWindow,
+    ProbeRecovery.BeforePrimary, ProbeRecovery.BeforeSecondary,
     ProbeRecovery.ExitBoth, ProbeRecovery.ColdPrimary, ProbeRecovery.ColdRetry, ProbeRecovery.DamagedPrimary, ProbeRecovery.DamagedMirror,
 })
 {
@@ -86,7 +87,7 @@ namespace VeyloraRx.Tools
         /// <summary>Independent repair with an accepted notification but no UI processing.</summary>
         internal const string RequestShow = "request-late-show";
 
-        /// <summary>The owner releases its lease but stalls before the first show.</summary>
+        /// <summary>Inject the owner release signal in the guard without allowing owner-side replay.</summary>
         internal const string ReleaseShow = "release-late-show";
 
         /// <summary>A failed wait leaves the guard responsible for the committed changes.</summary>
@@ -172,6 +173,12 @@ namespace VeyloraRx.Tools
 
         /// <summary>Identifies the both-exit fixture state.</summary>
         internal const string ExitBoth = "both-exit";
+
+        /// <summary>Lose both peers after committing intent but before changing the first surface.</summary>
+        internal const string BeforePrimary = "both-exit-before-primary";
+
+        /// <summary>Lose both peers after completing the first hide but before changing the second surface.</summary>
+        internal const string BeforeSecondary = "both-exit-before-secondary";
 
         /// <summary>Window message delivered only to the probe guard's own thread.</summary>
         private const uint HotKey = 0x0312;
@@ -277,7 +284,7 @@ namespace VeyloraRx.Tools
         public int SessionId => _identity.SessionId;
 
         /// <summary>Gets a value indicating whether both peers must exit before independent repair.</summary>
-        private bool Orphan => _fault is ExitBoth or ColdPrimary or ColdRetry or DamagedPrimary or DamagedMirror;
+        private bool Orphan => _fault is BeforePrimary or BeforeSecondary or ExitBoth or ColdPrimary or ColdRetry or DamagedPrimary or DamagedMirror;
 
         /// <summary>Gets whether the fixture exits the guard process at the hide signal.</summary>
         private bool AbruptGuard => _fault is GuardExit or GuardDuringHide or GuardWithoutJournal or WorkerShow or WorkerPrimary;
@@ -330,6 +337,10 @@ namespace VeyloraRx.Tools
             if (!visible)
             {
                 ValidateHide(window.Handle);
+                if (InterruptBeforeHide(window.Handle))
+                {
+                    return InterruptPeers();
+                }
             }
 
             if (RejectUntilFallback(window, visible))
@@ -367,6 +378,7 @@ namespace VeyloraRx.Tools
         /// <returns>Whether all postconditions held.</returns>
         internal bool Measure(TextWriter output)
         {
+            output.WriteLine($"Starting {_fault}");
             if (_retain)
             {
                 output.WriteLine($"{_fault} fixture={_root}");
@@ -490,6 +502,12 @@ namespace VeyloraRx.Tools
                 _ => false,
             };
 
+        /// <summary>Checks the boundary between durable intent and a native visibility change.</summary>
+        /// <param name="handle">The target surface.</param>
+        /// <returns>Whether to interrupt both peers here.</returns>
+        private bool InterruptBeforeHide(long handle) =>
+            (_fault == BeforePrimary && handle == 1) || (_fault == BeforeSecondary && handle == Secondary);
+
         /// <summary>Checks that the host never continues after a revoked handshake.</summary>
         /// <param name="handle">The pending mutation.</param>
         /// <exception cref="InvalidOperationException">The host mutated a revoked transaction.</exception>
@@ -530,14 +548,7 @@ namespace VeyloraRx.Tools
 
             if (Orphan && handle == Secondary)
             {
-                // Hold the journal mutex until the owner is gone. No peer can retire the journal first.
-                _ = _hidden.Set();
-                if (ObservedGuardExit())
-                {
-                    Environment.Exit(AbruptExit);
-                }
-
-                return false;
+                return InterruptPeers();
             }
 
             if (_fault == Partial)
@@ -548,6 +559,19 @@ namespace VeyloraRx.Tools
             }
 
             return true;
+        }
+
+        /// <summary>Hold the journal mutex until both peers are gone so no peer can retire the intent.</summary>
+        /// <returns>False if the guard did not exit with the injected fault.</returns>
+        private bool InterruptPeers()
+        {
+            _ = _hidden.Set();
+            if (ObservedGuardExit())
+            {
+                Environment.Exit(AbruptExit);
+            }
+
+            return false;
         }
 
         /// <summary>Blocks the owner after activation to let the surviving peer recover.</summary>
@@ -748,16 +772,28 @@ namespace VeyloraRx.Tools
         /// <param name="repair">Independent repair host.</param>
         /// <returns>Whether the probe passed.</returns>
         private bool Validate(int? code, WindowsRecoveryPlatform repair) =>
-            code == ExpectedCode && !File.Exists(_path) && RetryObserved()
-                && ExpectedSurfaces()
-                && File.ReadAllText(Surface(Untouched)) == Hidden && repair.RestoreExplorer();
+            code == ExpectedCode && RetryObserved() && RestoredState() && repair.RestoreExplorer() && RestoredState();
+
+        /// <summary>Checks the durable result before and after a second independent repair.</summary>
+        /// <returns>Whether the journal retired and visibility remains correct.</returns>
+        private bool RestoredState() =>
+            !File.Exists(_path) && ExpectedSurfaces() && File.ReadAllText(Surface(Untouched)) == Hidden;
+
+        /// <summary>Checks the exact interrupted state before any independent repair can affect it.</summary>
+        /// <returns>Whether the original intent and expected surfaces survived the crash.</returns>
+        private bool InterruptedState()
+        {
+            var primary = _fault == BeforePrimary ? Visible : Hidden;
+            var secondary = _fault is BeforePrimary or BeforeSecondary ? Visible : Hidden;
+            return File.Exists(_path) && File.ReadAllText(Surface(1)) == primary && File.ReadAllText(Surface(Secondary)) == secondary;
+        }
 
         /// <summary>Checks cold repair through a full missing-primary deadline and another independent request.</summary>
         /// <param name="repair">Coordinator repair entry point.</param>
         /// <returns>Whether cold recovery retired the original intent at the correct time.</returns>
         private bool RepairOrphan(WindowsRecoveryPlatform repair)
         {
-            if (!File.Exists(_path))
+            if (!InterruptedState())
             {
                 return false;
             }
