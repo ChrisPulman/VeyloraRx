@@ -208,7 +208,9 @@ internal sealed partial class Desktop
     /// <returns>A configured worker ready for startup.</returns>
     internal FolderFeed OpenFeed(Action<long, FolderView> publish)
     {
-        var feed = CreateFeed(publish);
+        var delivery = new FolderDelivery(Enqueue, publish);
+        var feed = CreateFeed(delivery.Post);
+        feed.Delivery = delivery;
         feed.Watch = _folderWatches.Subscribe;
         var omit = _omitStaging ??= name => name == Volatile.Read(ref _meter)?.StagingName;
         feed.Read = (path, order, hidden, limit, token) => FolderSnapshot.Read(path, order, hidden, limit, omit, token);
@@ -578,7 +580,7 @@ internal sealed partial class Desktop
         ListWindow = _virtualList;
         _folderLifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token);
         var token = _folderLifetime.Token;
-        var feed = OpenFeed((revision, view) => Enqueue(() => PublishFiles(revision, view, token)));
+        var feed = OpenFeed((revision, view) => PublishFiles(revision, view, token));
         _feed = feed;
         _compactLocations = _locationChanges.Subscribe(feed.SetLocations);
         _compactDrives = _driveChanges.Subscribe(RefreshCompactIndex);
@@ -597,6 +599,7 @@ internal sealed partial class Desktop
         _compactLocations = null;
         _compactDrives?.Dispose();
         _compactDrives = null;
+        _feed?.Stop();
         _folderLifetime?.Cancel();
         _folderLifetime?.Dispose();
         _folderLifetime = null;

@@ -64,6 +64,9 @@ internal sealed class FolderFeed
     /// <param name="publish">Delivery callback on the worker.</param>
     internal FolderFeed(Action<long, FolderView> publish) => _publish = publish;
 
+    /// <summary>Gets or sets the optional UI handoff before startup.</summary>
+    internal FolderDelivery? Delivery { get; set; }
+
     /// <summary>Gets the connected volume provider.</summary>
     internal Func<string[]> Roots { get; init; } = DriveScan.Roots;
 
@@ -153,7 +156,11 @@ internal sealed class FolderFeed
     }
 
     /// <summary>Finishes the worker after any queued notification.</summary>
-    internal void Stop() => _ = _wake.Writer.TryComplete();
+    internal void Stop()
+    {
+        Delivery?.Retire();
+        _ = _wake.Writer.TryComplete();
+    }
 
     /// <summary>Publishes immutable snapshots for the most recent folder request.</summary>
     /// <param name="token">Page lifetime.</param>
