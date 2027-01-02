@@ -195,6 +195,10 @@ TUnit exercises both states of each retained event, a conflicting kernel object 
 
 [ShowWindowAsync](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindowasync) can succeed before the target thread processes a hide request. The guard checks the host PID and [enumerates its UI thread](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-enumthreadwindows). Only visible Static windows whose [root owner](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getancestor) is the host are targeted. This includes secondary bars, their docks and the launcher. The separate Windows controls window stays available.
 
+Fullscreen yield can hide a strip while its appbar still reserves space. After emergency recovery the guard requests removal of the original host's reservations even when all strips are hidden. A clean host release with withdrawn surfaces skips this extra work. If the guard dies, the surviving host worker checks the retired generation and removes reservations outside the handshake lock. A new takeover cannot reuse the windows during that call. Only visible obstructions require raising Explorer taskbars.
+
+The Native AOT `guard-exit` and `guard-exit-lost-journal` scenarios require simulated removal for the correct host window and process before independent repair. TUnit covers a blocked removal with both hidden and visible strips. Physical fullscreen transitions on multiple monitors still require separate qualification.
+
 Explorer repair runs before the visibility wait. After successful repair, the guard checks immediately and allows ten more checks at 50 ms intervals. If a surface still blocks access, the guard reports failure and withholds the completion signal. The private desktop test suspends message processing, verifies that queued work is insufficient, then pumps the window thread and checks that independent windows remain visible. This does not prove that a permanently stalled host releases its appbar reservations. The guard never terminates that process.
 
 ### Emergency recovery without UI acknowledgement

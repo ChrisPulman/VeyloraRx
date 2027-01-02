@@ -99,14 +99,17 @@ public sealed class GuardExitTests
     }
 
     /// <summary>Prevents late removal from affecting a resumed generation without blocking the UI.</summary>
+    /// <param name="hidden">Whether fullscreen yield already hid the strips.</param>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
-    public async Task Exit_BlockedReservationRemovalDefersResume()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Exit_BlockedReservationRemovalDefersResume(bool hidden)
     {
         const int TimeoutSeconds = 5;
         const int Bars = 2;
         var timeout = TimeSpan.FromSeconds(TimeoutSeconds);
-        using var scenario = new RecoveryScenario { Count = Bars };
+        using var scenario = new RecoveryScenario { Count = Bars, Withdrawn = hidden };
         using var session = new RecoverySession(scenario.Platform);
         using var waiting = new ManualResetEventSlim();
         using var proceed = new ManualResetEventSlim();
@@ -125,7 +128,7 @@ public sealed class GuardExitTests
         {
             await Assert.That(waiting.Wait(timeout)).IsTrue();
             await Assert.That(target).IsEqualTo(((nint)1, 1));
-            await Assert.That(scenario.Raised.Count).IsEqualTo(Bars);
+            await Assert.That(scenario.Raised.Count).IsEqualTo(hidden ? 0 : Bars);
             await Assert.That(File.Exists(scenario.Path)).IsFalse();
             await Assert.That(session.CheckHealth()).IsFalse();
             await Assert.That(session.Resume()).IsFalse();
@@ -139,7 +142,7 @@ public sealed class GuardExitTests
         await Assert.That(released).IsTrue();
         await Assert.That(session.Resume()).IsTrue();
         scenario.Platform.GuardExited(guard, EventArgs.Empty);
-        await Assert.That(scenario.Raised.Count).IsEqualTo(Bars);
+        await Assert.That(scenario.Raised.Count).IsEqualTo(hidden ? 0 : Bars);
         await Assert.That(session.CheckHealth()).IsTrue();
     }
 

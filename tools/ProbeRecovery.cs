@@ -252,6 +252,9 @@ namespace VeyloraRx.Tools
         /// <summary>Independent process handle for observing the actual guard exit without firing the host event inline.</summary>
         private Process? _guard;
 
+        /// <summary>Set by the surviving host worker after hidden-strip cleanup.</summary>
+        private volatile bool _reservationsRemoved;
+
         /// <summary>Initializes a new instance of the <see cref="ProbeRecovery"/> class.</summary>
         /// <param name="id">Fixture ID.</param>
         /// <param name="fault">Fault type.</param>
@@ -478,6 +481,7 @@ namespace VeyloraRx.Tools
                 PostMessage = (_, _, _, _) => _fault == LostWindow ? throw new InvalidOperationException("Notification to a reassigned window.") : _fault == RequestShow,
                 HideHost = static (_, _) => { },
                 HostWithdrawn = static (_, _) => true,
+                ReleaseAppBars = static (_, _) => { },
             };
             var status = RecoveryGuard.Run(int.Parse(arguments[1], CultureInfo.InvariantCulture), 1, Reveal, arguments[4], operations);
             _ = trigger?.Unregister(null);
@@ -726,7 +730,7 @@ namespace VeyloraRx.Tools
         /// <param name="platform">The host's recovery adapter.</param>
         /// <returns>Whether the guard exited and the worker replayed the transaction.</returns>
         private bool WorkerReplayed(WindowsRecoveryPlatform platform) =>
-            _withdrawn.WaitOne(Timeout) && ObservedGuardExit() && Validate(0, platform);
+            _withdrawn.WaitOne(Timeout) && ObservedGuardExit() && SpinWait.SpinUntil(() => _reservationsRemoved, Timeout) && Validate(0, platform);
 
         /// <summary>Releases the old guard only when the replacement holds the journal mutex.</summary>
         /// <param name="parent">Original process handle.</param>
@@ -874,6 +878,8 @@ namespace VeyloraRx.Tools
             Capture = h => new(h, new(1, 1, SessionId), h == Secondary),
             StartProcess = StartProbeProcess,
             HideHost = _ => _withdrawn.Set(),
+            HostWithdrawn = static (_, _) => true,
+            RemoveReservations = (window, process) => _reservationsRemoved = window == 1 && process == Environment.ProcessId,
             RestoreTaskbars = FallbackShow,
         };
 

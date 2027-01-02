@@ -69,8 +69,8 @@ public static class RecoveryGuard
         EventWaitHandle? release = null;
         EventWaitHandle? completed = null;
         EventWaitHandle? request = null;
-
         var restored = false;
+        var emergency = true;
         try
         {
             // The host can cancel and close its handles while taskbars are being enumerated.
@@ -98,7 +98,7 @@ public static class RecoveryGuard
                 }
 
                 _ = ready.Set();
-                _ = Observe(parent, release, (owner.ProcessId, hostWindow, revealMessage), operations, request, snapshot.Windows);
+                emergency = Observe(parent, release, (owner.ProcessId, hostWindow, revealMessage), operations, request, snapshot.Windows);
             }
         }
         catch (Exception error) when (IsHandshakeFailure(error))
@@ -118,11 +118,7 @@ public static class RecoveryGuard
                 using (completed)
                 using (request)
                 {
-                    restored = RestoreGuardTransaction(owner, snapshot, hostWindow, operations);
-                    if (restored)
-                    {
-                        _ = completed?.Set();
-                    }
+                    restored = RestoreAndAcknowledge(owner, snapshot, hostWindow, operations, emergency, completed);
                 }
             }
         }
@@ -135,24 +131,28 @@ public static class RecoveryGuard
     /// <param name="snapshot">The original fallback snapshot.</param>
     /// <param name="hostWindow">The host window.</param>
     /// <param name="operations">The guard boundaries.</param>
+    /// <param name="emergency">Whether the host may be unable to return its own reservations.</param>
     /// <returns>Whether all recovery postconditions passed.</returns>
-    internal static bool RestoreGuardTransaction(RecoveryOwner owner, GuardSnapshot? snapshot, nint hostWindow, GuardOperations operations)
+    internal static bool RestoreGuardTransaction(RecoveryOwner owner, GuardSnapshot? snapshot, nint hostWindow, GuardOperations operations, bool emergency = true)
     {
         if (!RestoreShell(owner, snapshot, hostWindow, operations))
         {
             return false;
         }
 
-        if (WaitForWithdrawal(hostWindow, owner.ProcessId, operations))
+        var withdrawn = WaitForWithdrawal(hostWindow, owner.ProcessId, operations);
+        if (!withdrawn)
         {
-            return true;
+            PrioritizeTaskbars(snapshot, operations);
         }
 
-        // A hung bar can still cover Explorer. Placement is best effort and cannot acknowledge withdrawal.
-        PrioritizeTaskbars(snapshot, operations);
-        ReleaseReservations(snapshot, operations, hostWindow);
+        // A hidden surface can still own a reservation. Only an orderly release can skip cleanup.
+        if (emergency || !withdrawn)
+        {
+            ReleaseReservations(snapshot, operations, hostWindow);
+        }
 
-        return false;
+        return withdrawn;
     }
 
     /// <summary>Revalidates an expired lease before releasing screen space on the guard worker.</summary>
@@ -347,6 +347,25 @@ public static class RecoveryGuard
             && lookup((uint)processId, out uint session)
             && lookup((uint)Environment.ProcessId, out uint ownSession)
             && session == ownSession;
+    }
+
+    /// <summary>Signals independent repair only after the guard has verified recovery.</summary>
+    /// <param name="owner">Verified host lifetime.</param>
+    /// <param name="snapshot">Original taskbar identities.</param>
+    /// <param name="hostWindow">Primary desktop bar.</param>
+    /// <param name="operations">Recovery boundaries.</param>
+    /// <param name="emergency">Whether host cleanup may have been interrupted.</param>
+    /// <param name="completed">Optional repair acknowledgement.</param>
+    /// <returns>Whether the guard verified recovery.</returns>
+    private static bool RestoreAndAcknowledge(RecoveryOwner owner, GuardSnapshot? snapshot, nint hostWindow, GuardOperations operations, bool emergency, EventWaitHandle? completed)
+    {
+        var restored = RestoreGuardTransaction(owner, snapshot, hostWindow, operations, emergency);
+        if (restored)
+        {
+            _ = completed?.Set();
+        }
+
+        return restored;
     }
 
     /// <summary>Revalidates both the host window and process lifetime immediately before readiness.</summary>
