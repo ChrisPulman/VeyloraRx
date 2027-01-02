@@ -41,9 +41,6 @@ internal sealed partial class Desktop
     /// <summary>Defines the control key.</summary>
     private const int ControlKey = 17;
 
-    /// <summary>Defines the pin key.</summary>
-    private const int PinKey = 80;
-
     /// <summary>Defines the key down.</summary>
     private const int KeyDown = 0x100;
 
@@ -424,26 +421,25 @@ internal sealed partial class Desktop
     /// <returns>Whether handled.</returns>
     private bool ControlShortcut(int key, in Tile row)
     {
-        if (key == 'N' && State.Page == ShellPage.Files)
+        if (key == ShortcutGuide.Browser && State.Page == ShellPage.Files)
         {
             ExpandFiles();
             return true;
         }
 
-        if (key == PinKey && row.Verb == LaunchVerb)
+        if (key == ShortcutGuide.Pin && row.Verb == LaunchVerb)
         {
             EditSelection(row, true);
             return true;
         }
 
-        const int GroupKey = 0x47;
-        if (key == GroupKey && row.Verb == WindowVerb && FindTask(row.Target) is { } task)
+        if (key == ShortcutGuide.Group && row.Verb == WindowVerb && FindTask(row.Target) is { } task)
         {
             OpenGroup(task);
             return true;
         }
 
-        return key == SnapKey ? OpenSnap(row) : Snap(row, key);
+        return key == ShortcutGuide.Snap ? OpenSnap(row) : Snap(row, key);
     }
 
     /// <summary>Positions the selected window on its current monitor.</summary>
@@ -647,6 +643,20 @@ internal sealed partial class Desktop
         }
     }
 
+    /// <summary>Opens the browser associated with the chosen command.</summary>
+    /// <param name="verb">A guide link or the native Explorer handoff.</param>
+    private void OpenBrowser(string verb)
+    {
+        if (verb == ShortcutGuide.BrowserVerb)
+        {
+            ExpandFiles();
+        }
+        else
+        {
+            Launch(ExplorerPath);
+        }
+    }
+
     /// <summary>Executes a user-selected launcher action.</summary>
     /// <param name="row">The row.</param>
     private void RunAction(in Tile row)
@@ -665,9 +675,9 @@ internal sealed partial class Desktop
                 break;
             }
 
-            case "explorer":
+            case ShortcutGuide.BrowserVerb or "explorer":
             {
-                Launch(ExplorerPath);
+                OpenBrowser(row.Verb);
                 break;
             }
 

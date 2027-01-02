@@ -208,7 +208,7 @@ internal sealed partial class Desktop
             _ = AppendMenu(menu, Separator, 0, string.Empty);
             Choice(menu, (int)FilePart.Checks, "&Item check boxes", _checks);
             Choice(menu, ViewNavigation, "Na&vigation pane", _navigation);
-            Choice(menu, (int)FilePart.Details, $"Details &pane\tAlt+Shift+{DetailsPaneKey}", _details);
+            Choice(menu, (int)FilePart.Details, $"Details &pane\tAlt+Shift+{ShortcutGuide.Details}", _details);
             Choice(menu, ViewThumbnails, ThumbnailLabel, _thumbnails);
             Choice(menu, ViewExtensions, "File name &extensions", _showExtensions);
             Choice(menu, Exposure, "&Hidden items", _hidden);

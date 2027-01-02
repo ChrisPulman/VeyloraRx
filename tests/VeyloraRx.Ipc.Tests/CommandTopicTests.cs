@@ -86,7 +86,7 @@ public sealed class CommandTopicTests
     public async Task ChecksText()
     {
         const int MaximumInputLength = 1024;
-        foreach (var topic in new[] { CommandTopic.Search, CommandTopic.Run, CommandTopic.Access, CommandTopic.Timer, CommandTopic.Todo, CommandTopic.Event, CommandTopic.Notify })
+        foreach (var topic in new[] { CommandTopic.Keys, CommandTopic.Search, CommandTopic.Run, CommandTopic.Access, CommandTopic.Timer, CommandTopic.Todo, CommandTopic.Event, CommandTopic.Notify })
         {
             await Assert.That(CommandTopics.Validate(topic, ["sample", "query"])).IsTrue();
         }

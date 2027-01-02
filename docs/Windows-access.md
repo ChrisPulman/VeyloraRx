@@ -22,6 +22,21 @@ The optional first word selects a category. Remaining words form a case-insensit
 
 The list describes what this build can request. Windows edition, device support and local policy determine availability. For keyboard actions and interactive controls, use `VeyloraRxCtl access` in a running session.
 
+### Find VeyloraRx shortcuts
+
+Press **Ctrl+Alt+Space** and type `?` to browse the guide. Keep typing to filter by action or key. The **Search help** panel accepts the same filter without the question mark. Try `? duplicate tab`, `? snap` or `? Ctrl+Up`.
+
+Choose a contextual shortcut to open its view. For example, choosing **Duplicate tab** opens a file window where you can press **Ctrl+Shift+K**. Choosing a snap shortcut opens the window list so you can select the target. The **Show Windows controls** row reveals the native taskbar directly.
+
+| Context | Shortcut | Action |
+| --- | --- | --- |
+| Selected window | Ctrl+Up | Maximize |
+| Pinned apps | Ctrl+Up | Move the selected pin earlier |
+| File list | Ctrl+Shift+C | Copy selected paths |
+| Separate file window | Ctrl+Shift+6 | Switch to Details |
+
+With the desktop running, `VeyloraRxCtl keys` lists the guide's keyboard actions. Add a case-insensitive substring to narrow the list, such as `VeyloraRxCtl keys duplicate tab --json`. Reading the list leaves the current panel, files and selection unchanged. The separate `shortcuts` command below lists Windows actions offline.
+
 ### Find and preview a keyboard action
 
 Run `VeyloraRxCtl shortcuts` offline. Each line contains a preview command, the displayed chord or **Media key**, and the action title, separated by tabs. The optional filter matches title, ID, target or chord with the same spacing rules as Windows access. Append `--json` to read the lines from the response's `result` field.
