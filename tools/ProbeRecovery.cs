@@ -42,7 +42,8 @@ foreach (var fault in new[]
     ProbeRecovery.DuringArm, ProbeRecovery.DuringValidation, ProbeRecovery.DuringHide, ProbeRecovery.Emergency, ProbeRecovery.QueuedQuit, ProbeRecovery.Retry, ProbeRecovery.Fallback,
     ProbeRecovery.Partial, ProbeRecovery.ExitOwner, ProbeRecovery.LateShow, ProbeRecovery.MissingJournal, ProbeRecovery.GuardExit,
     ProbeRecovery.GuardDuringHide, ProbeRecovery.GuardWithoutJournal, ProbeRecovery.WorkerShow, ProbeRecovery.WorkerPrimary, ProbeRecovery.Replacement, ProbeRecovery.GuardReplacement,
-    ProbeRecovery.DelayedPrimary, ProbeRecovery.LateShell, ProbeRecovery.EarlyExit, ProbeRecovery.LockedShell, ProbeRecovery.AfterReplay, ProbeRecovery.LivePrimary, ProbeRecovery.StaleGuard,
+    ProbeRecovery.DelayedPrimary, ProbeRecovery.LateShell, ProbeRecovery.EarlyExit, ProbeRecovery.UnreadableExit,
+    ProbeRecovery.LockedShell, ProbeRecovery.AfterReplay, ProbeRecovery.LivePrimary, ProbeRecovery.StaleGuard,
     ProbeRecovery.HotkeyShow, ProbeRecovery.RequestShow, ProbeRecovery.WaitFailure, ProbeRecovery.ReleaseShow,
     "restore", "stalled", ProbeRecovery.StalledShow, ProbeRecovery.LostWindow,
     ProbeRecovery.BeforePrimary, ProbeRecovery.BeforeSecondary,
@@ -146,6 +147,9 @@ namespace VeyloraRx.Tools
 
         /// <summary>The first simulated Explorer launcher exits before creating a shell window.</summary>
         internal const string EarlyExit = "early-shell-exit";
+
+        /// <summary>Two failed exit observations overlap a successful shell handoff.</summary>
+        internal const string UnreadableExit = "unreadable-shell-exit";
 
         /// <summary>Windows rejects the first Explorer launch with a sharing violation.</summary>
         internal const string LockedShell = "locked-shell";
@@ -293,7 +297,7 @@ namespace VeyloraRx.Tools
         private bool AbruptGuard => _fault is GuardExit or GuardDuringHide or GuardWithoutJournal or WorkerShow or WorkerPrimary;
 
         /// <summary>Gets a value indicating whether replacement requires a shell launch.</summary>
-        private bool RestartShell => _fault is LateShell or EarlyExit or LockedShell;
+        private bool RestartShell => _fault is LateShell or EarlyExit or UnreadableExit or LockedShell;
 
         /// <summary>Gets whether both normal replay and emergency fallback must fail first.</summary>
         private bool DelayedShow => _fault is WorkerShow or LateShow or StalledShow or LostWindow or HotkeyShow or RequestShow or WaitFailure or ReleaseShow;
@@ -877,6 +881,7 @@ namespace VeyloraRx.Tools
             PrimaryVisible = PrimaryVisible,
             Capture = h => new(h, new(1, 1, SessionId), h == Secondary),
             StartProcess = StartProbeProcess,
+            WaitForExit = ObserveExit,
             HideHost = _ => _withdrawn.Set(),
             HostWithdrawn = static (_, _) => true,
             RemoveReservations = (window, process) => _reservationsRemoved = window == 1 && process == Environment.ProcessId,
@@ -885,7 +890,34 @@ namespace VeyloraRx.Tools
 
         /// <summary>Checks shell handoff evidence before the coordinator can attempt independent repair.</summary>
         /// <returns>Whether the required guard launches have completed.</returns>
-        private bool GuardShellReady() => _fault != AfterReplay || (_primary.WaitOne(0) && File.ReadAllText(RetryMarker) == "LLS");
+        private bool GuardShellReady() => _fault switch
+        {
+            AfterReplay => _primary.WaitOne(0) && File.ReadAllText(RetryMarker) == "LLS",
+            UnreadableExit => _primary.WaitOne(0) && File.ReadAllText(RetryMarker) == "LWW",
+            _ => true,
+        };
+
+        /// <summary>Simulates a successful handoff while the shell launcher cannot be queried.</summary>
+        /// <param name="process">Simulated launcher or actual guard process.</param>
+        /// <param name="milliseconds">Requested wait duration.</param>
+        /// <returns>The real wait outcome for other process handles.</returns>
+        /// <exception cref="System.ComponentModel.Win32Exception">Access denied to the simulated launcher.</exception>
+        private bool ObserveExit(Process process, int milliseconds)
+        {
+            const int Denied = 5;
+            if (_fault != UnreadableExit || process.Id != Environment.ProcessId || milliseconds != 0)
+            {
+                return process.WaitForExit(milliseconds);
+            }
+
+            File.AppendAllText(RetryMarker, "W");
+            if (File.ReadAllText(RetryMarker) == "LWW")
+            {
+                _ = _primary.Set();
+            }
+
+            throw new System.ComponentModel.Win32Exception(Denied);
+        }
 
         /// <summary>Removes the simulated shell only after the requested fault boundary.</summary>
         /// <returns>A nonzero handle when the shell is available.</returns>
@@ -920,22 +952,35 @@ namespace VeyloraRx.Tools
                     throw new InvalidOperationException("Unexpected shell launch.");
                 }
 
-                CheckLaunchLock();
-                if (_fault == EarlyExit && !File.Exists(RetryMarker))
-                {
-                    var failed = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--shell-failure") { UseShellExecute = false });
-                    File.WriteAllText(RetryMarker, Hidden);
-                    return failed;
-                }
-
-                _ = _primary.Set();
-                return null;
+                return LaunchReplacement();
             }
 
             var process = Process.Start(start)!;
             _guard = Process.GetProcessById(process.Id);
             _ = _guard.SafeHandle;
             return process;
+        }
+
+        /// <summary>Simulates the requested shell launch after verifying its path and journal state.</summary>
+        /// <returns>A process handle for scenarios that observe launcher lifetime.</returns>
+        private Process? LaunchReplacement()
+        {
+            if (_fault == UnreadableExit)
+            {
+                File.AppendAllText(RetryMarker, "L");
+                return Process.GetCurrentProcess();
+            }
+
+            CheckLaunchLock();
+            if (_fault == EarlyExit && !File.Exists(RetryMarker))
+            {
+                var failed = Process.Start(new ProcessStartInfo(Environment.ProcessPath!, "--shell-failure") { UseShellExecute = false });
+                File.WriteAllText(RetryMarker, Hidden);
+                return failed;
+            }
+
+            _ = _primary.Set();
+            return null;
         }
 
         /// <summary>Refuses two starts after journal retirement and records the successful handoff.</summary>
