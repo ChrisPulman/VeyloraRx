@@ -18,6 +18,60 @@ public sealed class ApplicationIconTests
     /// <summary>Limits asynchronous tests without relying on sleeps.</summary>
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
+    /// <summary>Only browser-exclusive entries retire, including pending requests and late native results.</summary>
+    /// <returns>Shared handle lifetime and queue checks.</returns>
+    [Test]
+    public async Task RetireBrowserImages()
+    {
+        const string Shared = "shared.exe";
+        const string Preview = "preview.ico";
+        const string Pending = "pending.lnk";
+        const string Blocked = "blocked.ico";
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var released = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var resume = new ManualResetEventSlim();
+        using var ready = new SemaphoreSlim(0);
+        var loads = new List<string>();
+        using var icons = new ApplicationIcons(
+            (_, path, _) =>
+            {
+                loads.Add(path);
+                if (path != Blocked)
+                {
+                    return new(1, static _ => true);
+                }
+
+                started.SetResult();
+                _ = resume.Wait(Deadline);
+                return new(1, _ => released.TrySetResult());
+            },
+            () => _ = ready.Release());
+        foreach (var path in new[] { Shared, Preview, Pending })
+        {
+            _ = icons.Get(null, path, Small, 0, fileOnly: true);
+            await Assert.That(await ready.WaitAsync(Deadline)).IsTrue();
+        }
+
+        var shared = icons.Get(null, Shared, Small, 0);
+        var preview = icons.Peek(null, Preview, Small, fileOnly: true);
+        var promoted = icons.Peek(null, Pending, Small);
+        _ = icons.Get(null, Blocked, Small, 0, fileOnly: true);
+        await started.Task.WaitAsync(Deadline);
+        _ = icons.Get(null, Pending, Large, 0, fileOnly: true);
+        _ = icons.Get(null, Shared, Small, 0, fileOnly: true);
+        icons.ReleaseFileIcons();
+        resume.Set();
+        await released.Task.WaitAsync(Deadline);
+        _ = icons.Get(null, Shared, Large, 0);
+        await Assert.That(await ready.WaitAsync(Deadline)).IsTrue();
+        await Assert.That(preview!.IsClosed).IsTrue();
+        await Assert.That(shared!.IsClosed).IsFalse();
+        await Assert.That(promoted!.IsClosed).IsFalse();
+        await Assert.That(icons.Peek(null, Preview, Small)).IsNull();
+        await Assert.That(icons.Peek(null, Pending, Large)).IsNull();
+        await Assert.That(string.Join('|', loads)).IsEqualTo($"{Shared}|{Preview}|{Pending}|{Blocked}|{Shared}");
+    }
+
     /// <summary>Proves repeated drawing reuses the owned handle without allocating.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]

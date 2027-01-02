@@ -58,6 +58,10 @@ Four [recovery cases](Recovery-qualification.md#automated-coverage) use isolated
 
 ## Explorer window retention
 
+Path-specific artwork can occupy up to 128 entries during a scan. Closing the last file view releases entries used exclusively by file browsers and detaches outstanding lookups. A late result is destroyed by the worker. The next browser session can reload individual previews. Stock folder and shared type icons remain available, as do icons requested by another surface such as the dock.
+
+For comparison, the [initial isolated run](https://github.com/ChrisPulman/VeyloraRx/actions/runs/53269934841) recorded 453 GDI objects, 180 USER objects and 443 process handles after each of the last five closes. These counts include the desktop and shared system resources. Compare the same stages across runs, allowing for variation in the runner.
+
 The compact browser and each independent window keep only the newest unpublished folder projection. The worker produces complete views in order. The UI still validates the revision before displaying one. Closing the browser detaches the callback and releases pending data even when the UI queue has yet to drain. A burst test requires one queued callback and zero managed allocations for 8,192 replacements after warmup.
 
 After the full desktop coverage run, the verifier reruns `ExplorerWindowRetention` alone in a fresh TUnit process. Search the job log for `Explorer isolated`. Six cycles share one desktop and its icon cache. Each cycle opens two lists, sends 320 scroll inputs, adds a file per folder, waits for both lists to update and closes both windows. The test checks the window registry and native list handles after disposal. It drains callbacks before and after a 100 ms settling interval.

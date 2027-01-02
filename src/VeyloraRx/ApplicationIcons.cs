@@ -154,23 +154,31 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     /// <param name="pixels">The physical icon size.</param>
     /// <param name="now">The current monotonic clock reading.</param>
     /// <param name="version">Existing folder metadata for an eligible thumbnail.</param>
+    /// <param name="fileOnly">Whether this request belongs exclusively to a file browser.</param>
     /// <returns>A cached handle or null for the fallback symbol.</returns>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    internal ApplicationIcon? Get(WindowItem? window, string path, int pixels, long now, (long Modified, long Size) version = default) =>
-        Find(window, path, pixels, now, version)?.Icon;
+    internal ApplicationIcon? Get(WindowItem? window, string path, int pixels, long now, (long Modified, long Size) version = default, bool fileOnly = false) =>
+        Find(window, path, pixels, now, version, fileOnly)?.Icon;
 
     /// <summary>Reads a published icon without scheduling, evicting or promoting entries during a completion paint.</summary>
     /// <param name="window">The application identity, if present.</param>
     /// <param name="path">The file or application path.</param>
     /// <param name="pixels">Physical icon size.</param>
     /// <param name="version">Metadata from the visible folder snapshot.</param>
+    /// <param name="fileOnly">Whether this request belongs exclusively to a file browser.</param>
     /// <returns>A borrowed handle for the current paint, or null for fallback artwork.</returns>
-    internal ApplicationIcon? Peek(WindowItem? window, string path, int pixels, (long Modified, long Size) version = default)
+    internal ApplicationIcon? Peek(WindowItem? window, string path, int pixels, (long Modified, long Size) version = default, bool fileOnly = false)
     {
         var key = KeyFor(window, path, pixels, version);
         lock (_gate)
         {
-            return _entries.GetValueOrDefault(key)?.Value.Icon;
+            if (!_entries.TryGetValue(key, out var node))
+            {
+                return null;
+            }
+
+            node.Value.FileOnly &= fileOnly;
+            return node.Value.Icon;
         }
     }
 
@@ -205,6 +213,25 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
                 var path = key.Path.AsSpan();
                 if (CachedThumbnail.Eligible(Path.GetExtension(path), default, key.Pixels)
                     && Path.GetDirectoryName(path).Equals(folder, StringComparison.OrdinalIgnoreCase))
+                {
+                    Remove(node);
+                }
+
+                node = next;
+            }
+        }
+    }
+
+    /// <summary>Detaches outstanding work and releases images unique to file views after the last browser closes.</summary>
+    internal void ReleaseFileIcons()
+    {
+        lock (_gate)
+        {
+            var node = _recent.First;
+            while (node is not null)
+            {
+                var next = node.Next;
+                if (node.Value.FileOnly)
                 {
                     Remove(node);
                 }
@@ -252,8 +279,9 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
     /// <param name="pixels">The icon size, or zero for a shortcut target.</param>
     /// <param name="now">The monotonic clock.</param>
     /// <param name="version">Thumbnail version from the displayed snapshot.</param>
+    /// <param name="fileOnly">Whether this request belongs exclusively to a file browser.</param>
     /// <returns>A cached entry, or null on a miss.</returns>
-    private Entry? Find(WindowItem? window, string path, int pixels, long now, (long Modified, long Size) version = default)
+    private Entry? Find(WindowItem? window, string path, int pixels, long now, (long Modified, long Size) version = default, bool fileOnly = false)
     {
         var key = KeyFor(window, path, pixels, version);
         lock (_gate)
@@ -267,6 +295,7 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
             {
                 if (node.Value.Expires > now)
                 {
+                    node.Value.FileOnly &= fileOnly;
                     if (node != _recent.First)
                     {
                         _recent.Remove(node);
@@ -290,6 +319,7 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
             }
 
             _next = Enqueue(node, key, window);
+            _next.Value.FileOnly = fileOnly;
             _entries.Add(key, _next);
             if (!_running)
             {
@@ -442,6 +472,9 @@ internal sealed class ApplicationIcons : IDisposable, IThreadPoolWorkItem
 
         /// <summary>Gets or sets the source for discovery.</summary>
         internal WindowItem? Window { get; set; } = window;
+
+        /// <summary>Gets or sets a value indicating whether only file browsers requested this path.</summary>
+        internal bool FileOnly { get; set; }
 
         /// <summary>Gets or sets a value indicating whether discovery has yet to start.</summary>
         internal bool Pending { get; set; } = true;
