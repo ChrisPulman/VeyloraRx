@@ -49,12 +49,17 @@ public sealed partial class DesktopTests
     }
 
     /// <summary>Locates an indexed search hit without starting a second cache worker.</summary>
+    /// <param name="tab">Use an adjacent destination tab instead of another window.</param>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
-    public async Task IndexedLocationKeepsSearchAndWorker()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task IndexedLocationKeepsSearchAndWorker(bool tab)
     {
-        var trace = await SessionTrace(static () =>
+        var trace = await SessionTrace(() =>
         {
+            const uint TextLength = 0xE;
+            const string Query = "Report";
             using var root = new SessionRoot();
             var volume = Directory.CreateDirectory(Path.Combine(root.Path, "volume")).FullName;
             File.WriteAllText(Path.Combine(volume, "A.txt"), string.Empty);
@@ -63,21 +68,30 @@ public sealed partial class DesktopTests
             using var fixture = new FilesFixture(catalog);
             var host = fixture.Host;
             using var search = host.OpenExplorer(string.Empty);
-            _ = SetWindowText(GetDlgItem(search.Window, BrowserSearch), "Report");
+            var edit = GetDlgItem(search.Window, BrowserSearch);
+            _ = SetWindowText(edit, Query);
             WaitBrowser(fixture, search, 1);
             var worker = host.DriveWorker;
-            fixture.Popup = static (_, _, _, _) => Desktop.OpenLocation;
+            fixture.Popup = (_, _, _, _) => tab ? Desktop.LocationTab : Desktop.OpenLocation;
             var list = GetDlgItem(search.Window, Desktop.FolderList);
             _ = SendMessage(search.Window, Desktop.FileContextMessage, (nuint)list, -1);
-            var browser = LocationWindow(host, search.Window);
+            var browser = tab ? search : LocationWindow(host, search.Window);
             WaitBrowser(fixture, browser, InitialFileCount);
             var destination = GetDlgItem(browser.Window, Desktop.FolderList);
             var selected = SendMessage(destination, 0x187, 1, 0);
-            var retained = search.Directory.Length == 0 && SendMessage(list, FileCountMessage, 0, 0) == 1;
+            var opened = browser.Directory == volume && SendMessage(GetDlgItem(browser.Window, BrowserSearch), TextLength, 0, 0) == 0;
+            if (tab)
+            {
+                opened &= host.Explorers.Count == 1;
+                search.Activate(FilePart.Tab1);
+                WaitBrowser(fixture, search, 1);
+            }
+
+            var retained = SendMessage(edit, TextLength, 0, 0) == Query.Length && search.Directory.Length == 0 && SendMessage(list, FileCountMessage, 0, 0) == 1;
             var shared = ReferenceEquals(worker, host.DriveWorker);
             catalog.Stop();
             var stopped = SpinWait.SpinUntil(() => worker.IsCompletedSuccessfully, TimeSpan.FromSeconds(BrowserTimeout));
-            return [(browser.Directory == volume).ToString(), (selected > 0).ToString(), retained.ToString(), (shared && stopped).ToString()];
+            return [opened.ToString(), (selected > 0).ToString(), retained.ToString(), (shared && stopped).ToString()];
         });
         await Assert.That(trace).IsEqualTo("True|True|True|True");
     }

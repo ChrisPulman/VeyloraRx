@@ -192,7 +192,7 @@ internal sealed partial class Desktop
 
             if (_view.Directory.Length > 0 || _view.IsIndexed)
             {
-                _host.AppendFilters(parent, _filter);
+                _host.AppendFilters(parent, _tabs.Filter);
             }
 
             if (_view.Directory.Length == 0)
@@ -271,7 +271,7 @@ internal sealed partial class Desktop
             }
             else if (IsFilter(command))
             {
-                _ = SetWindowText(_edit, ChangeFilter(_filter, command));
+                _ = SetWindowText(_edit, ChangeFilter(_tabs.Filter, command));
             }
             else if (command == ViewThumbnails)
             {

@@ -434,7 +434,12 @@ internal sealed partial class Desktop
 
                 case EditId when code == EditChanged:
                 {
-                    _filter = ReadEdit(_edit);
+                    if (_restoringFilter)
+                    {
+                        return;
+                    }
+
+                    _tabs.Filter = ReadEdit(_edit);
                     _selected = 0;
                     Request(false);
                     break;
@@ -767,10 +772,18 @@ internal sealed partial class Desktop
             _mode = string.Empty;
             _zipSources = [];
             _status = string.Empty;
-            _filter = string.Empty;
             _view.Badges?.Retire();
             _view = new("Opening…");
-            _ = SetWindowText(_edit, string.Empty);
+            _restoringFilter = true;
+            try
+            {
+                _ = SetWindowText(_edit, _tabs.Filter);
+            }
+            finally
+            {
+                _restoringFilter = false;
+            }
+
             _ = SendMessage(_list, ResetList, 0, 0);
             Arrange();
             Request(true, focus: focus);

@@ -116,7 +116,8 @@ public sealed partial class DesktopTests
             var absent = false;
             fixture.Popup = (menu, _, _, _) =>
             {
-                absent = GetMenuState(menu, (uint)FilePart.FolderTabs, 0) == uint.MaxValue;
+                absent = GetMenuState(menu, (uint)FilePart.FolderTabs, 0) == uint.MaxValue
+                    && GetMenuState(menu, Desktop.LocationTab, 0) == uint.MaxValue;
                 return (int)FilePart.FolderTabs;
             };
             _ = SendMessage(browser.Window, Desktop.FileContextMessage, (nuint)list, -1);
