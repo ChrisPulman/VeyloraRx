@@ -728,9 +728,9 @@ internal sealed partial class Desktop : IDisposable
     {
         switch (message)
         {
-            case FileContextMessage when (nint)word == ListWindow:
+            case FileContextMessage:
             {
-                CompactContext(data);
+                ContextMenu(window, (nint)word, data);
                 break;
             }
 
