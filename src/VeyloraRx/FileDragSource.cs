@@ -6,13 +6,17 @@ using System.Runtime.InteropServices.Marshalling;
 
 namespace VeyloraRx;
 
-/// <summary>Owns one left-button offer. Cancellation stays latched across a Reveal reset.</summary>
+/// <summary>Owns one mouse-button offer. Cancellation stays latched across a Reveal reset.</summary>
 /// <param name="reveal">Borrowed recovery event for the lifetime of the shell.</param>
+/// <param name="right">Whether the right mouse button initiated the offer.</param>
 [GeneratedComClass]
-internal sealed partial class FileDragSource(EventWaitHandle? reveal) : IDropSource
+internal sealed partial class FileDragSource(EventWaitHandle? reveal, bool right = false) : IDropSource
 {
     /// <summary>Set on the drag STA, including reentrant session and recovery messages.</summary>
     private bool _cancelled;
+
+    /// <summary>Gets a value indicating whether the destination may choose between copy and link.</summary>
+    internal bool RightButton { get; } = right;
 
     /// <inheritdoc/>
     public int QueryContinueDrag(int escape, uint keys)
@@ -20,13 +24,15 @@ internal sealed partial class FileDragSource(EventWaitHandle? reveal) : IDropSou
         const int Cancelled = 0x40101;
         const int Dropped = 0x40100;
         const uint LeftButton = 1;
-        if (_cancelled || escape != 0 || reveal?.WaitOne(0) == true)
+        const uint RightMask = 2;
+        var button = RightButton ? RightMask : LeftButton;
+        if (_cancelled || escape != 0 || (keys & (button ^ (LeftButton | RightMask))) != 0 || reveal?.WaitOne(0) == true)
         {
             _cancelled = true;
             return Cancelled;
         }
 
-        return (keys & LeftButton) == 0 ? Dropped : 0;
+        return (keys & button) == 0 ? Dropped : 0;
     }
 
     /// <inheritdoc/>

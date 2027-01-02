@@ -73,11 +73,27 @@ internal static class FileDrag
             }
 
             var allowed = link ? Link : Copy;
+            if (source.RightButton)
+            {
+                allowed = Copy | Link;
+            }
+
             var pointer = ComInterfaceMarshaller<IDropSource>.ConvertToUnmanaged(source);
             try
             {
                 var result = loop(0, target, (nint)pointer, allowed, out var accepted);
-                return result == Dropped && accepted != allowed ? Cancelled : result;
+                if (result != Dropped)
+                {
+                    return result;
+                }
+
+                if (accepted is not (Copy or Link) || (accepted & allowed) == 0)
+                {
+                    return Cancelled;
+                }
+
+                link = accepted == Link;
+                return Dropped;
             }
             finally
             {
