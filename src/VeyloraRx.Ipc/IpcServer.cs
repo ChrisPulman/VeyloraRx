@@ -248,7 +248,7 @@ public sealed partial class IpcServer
             return false;
         }
 
-        if (string.IsNullOrWhiteSpace(request.Command) || request.Command.Length > MaximumCommand || request.Arguments is null || request.Arguments.Length > CommandTopics.MaximumArguments)
+        if (string.IsNullOrWhiteSpace(request.Command) || request.Command.Length > MaximumCommand || request.Arguments is null)
         {
             return false;
         }

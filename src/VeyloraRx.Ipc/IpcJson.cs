@@ -127,9 +127,9 @@ internal static class IpcJson
     private static IpcRequest ReadRequest(JsonElement element)
     {
         var properties = ReadObject(element, RequestProperties);
-        var arguments = properties.GetValueOrDefault("arguments");
+        _ = properties.TryGetProperty("arguments"u8, out var arguments);
         string[]? values = null;
-        if (arguments.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+        if (arguments.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined) && arguments.GetArrayLength() <= CommandTopics.MaximumArguments)
         {
             values = new string[arguments.GetArrayLength()];
             var index = 0;
@@ -141,11 +141,11 @@ internal static class IpcJson
         }
 
         return new(
-            checked((int)ReadInteger(properties, "version").GetValueOrDefault()),
-            ReadString(properties, RequestIdProperty)!,
-            ReadString(properties, "command")!,
+            checked((int)ReadInteger(properties, "version"u8).GetValueOrDefault()),
+            ReadString(properties, "requestId"u8)!,
+            ReadString(properties, "command"u8)!,
             values!,
-            ReadInteger(properties, "expectedRevision"));
+            ReadInteger(properties, "expectedRevision"u8));
     }
 
     /// <summary>Reads response fields.</summary>
@@ -154,48 +154,57 @@ internal static class IpcJson
     private static IpcResponse ReadResponse(JsonElement element)
     {
         var properties = ReadObject(element, ResponseProperties);
-        var error = properties.GetValueOrDefault("error");
+        _ = properties.TryGetProperty("error"u8, out var error);
         IpcError? parsedError = null;
         if (error.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
         {
             var fields = ReadObject(error, ErrorProperties);
-            parsedError = new(ReadString(fields, "code")!, ReadString(fields, "message")!);
+            parsedError = new(ReadString(fields, "code"u8)!, ReadString(fields, "message"u8)!);
         }
 
         return new(
-            ReadString(properties, RequestIdProperty)!,
-            ReadString(properties, "status")!,
-            ReadInteger(properties, "revision").GetValueOrDefault(),
-            ReadString(properties, "result"),
+            ReadString(properties, "requestId"u8)!,
+            ReadString(properties, "status"u8)!,
+            ReadInteger(properties, "revision"u8).GetValueOrDefault(),
+            ReadString(properties, "result"u8),
             parsedError);
     }
 
     /// <summary>Rejects unknown and duplicate members instead of accepting ambiguous requests.</summary>
     /// <param name="element">The object.</param>
     /// <param name="allowed">The allowed names.</param>
-    /// <returns>The member table.</returns>
+    /// <returns>The validated object.</returns>
     /// <exception cref="JsonException">A member is unknown or repeated.</exception>
-    private static Dictionary<string, JsonElement> ReadObject(JsonElement element, string[] allowed)
+    private static JsonElement ReadObject(JsonElement element, string[] allowed)
     {
-        var properties = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
+        var seen = 0;
         foreach (var property in element.EnumerateObject())
         {
-            if (Array.IndexOf(allowed, property.Name) < 0 || !properties.TryAdd(property.Name, property.Value))
+            var index = 0;
+            while (index < allowed.Length && !property.NameEquals(allowed[index]))
+            {
+                index++;
+            }
+
+            var bit = 1 << index;
+            if (index == allowed.Length || (seen & bit) != 0)
             {
                 throw new JsonException("Unknown or duplicate protocol member.");
             }
+
+            seen |= bit;
         }
 
-        return properties;
+        return element;
     }
 
     /// <summary>Reads an optional string field.</summary>
     /// <param name="properties">The object members.</param>
     /// <param name="name">The field name.</param>
     /// <returns>The string or null when absent.</returns>
-    private static string? ReadString(Dictionary<string, JsonElement> properties, string name)
+    private static string? ReadString(JsonElement properties, ReadOnlySpan<byte> name)
     {
-        var value = properties.GetValueOrDefault(name);
+        _ = properties.TryGetProperty(name, out var value);
         return value.ValueKind == JsonValueKind.Undefined ? null : value.GetString();
     }
 
@@ -203,9 +212,9 @@ internal static class IpcJson
     /// <param name="properties">The object members.</param>
     /// <param name="name">The field name.</param>
     /// <returns>The integer or null when absent.</returns>
-    private static long? ReadInteger(Dictionary<string, JsonElement> properties, string name)
+    private static long? ReadInteger(JsonElement properties, ReadOnlySpan<byte> name)
     {
-        var value = properties.GetValueOrDefault(name);
+        _ = properties.TryGetProperty(name, out var value);
         return value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined ? null : value.GetInt64();
     }
 }
