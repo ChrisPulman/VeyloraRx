@@ -35,6 +35,9 @@ public sealed partial class IpcServer
     /// <summary>Bounds callbacks even when a host does not honor cancellation promptly.</summary>
     private static readonly SemaphoreSlim CallbackSlots = new(ClientLimit, ClientLimit);
 
+    /// <summary>Serializes failed lane replacement so other instances retain endpoint ownership.</summary>
+    private readonly Lock _repair = new();
+
     /// <summary>Handles shutdown only after the client receives its response.</summary>
     private readonly Action<IpcResponse>? _delivered;
 
@@ -77,6 +80,12 @@ public sealed partial class IpcServer
     /// <summary>Gets a local, test-owned endpoint override; production uses the current logon endpoint.</summary>
     internal string? IsolatedEndpoint { get; init; }
 
+    /// <summary>Gets the native reset operation for an accepted connection.</summary>
+    internal Action<NamedPipeServerStream> Disconnect { get; init; } = static pipe => pipe.Disconnect();
+
+    /// <summary>Gets the protected pipe factory for initial and replacement instances.</summary>
+    internal Func<string, PipeSecurity, bool, NamedPipeServerStream> OpenPipe { get; init; } = CreatePipe;
+
     /// <summary>Runs eight bounded client lanes until cancellation. A second host fails closed.</summary>
     /// <param name="cancellationToken">The cancellationToken.</param>
     /// <returns>The operation result.</returns>
@@ -98,13 +107,13 @@ public sealed partial class IpcServer
         {
             for (var i = 0; i < pipes.Length; i++)
             {
-                pipes[i] = CreatePipe(name, security, i == 0);
+                pipes[i] = OpenPipe(name, security, i == 0);
             }
 
             var lanes = new Task[ClientLimit];
             for (var i = 0; i < lanes.Length; i++)
             {
-                lanes[i] = ServeAsync(pipes[i], lifetime.Token);
+                lanes[i] = ServeAsync(pipes, i, name, security, lifetime.Token);
             }
 
             _ = await Task.WhenAny(lanes).ConfigureAwait(false);
@@ -144,6 +153,23 @@ public sealed partial class IpcServer
 
         return name;
     }
+
+    /// <summary>Creates a protected pipe instance.</summary>
+    /// <param name="name">The name.</param>
+    /// <param name="security">The security.</param>
+    /// <param name="first">The first.</param>
+    /// <returns>The operation result.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static NamedPipeServerStream CreatePipe(string name, PipeSecurity security, bool first) =>
+        NamedPipeServerStreamAcl.Create(
+            name,
+            PipeDirection.InOut,
+            ClientLimit,
+            PipeTransmissionMode.Byte,
+            PipeOptions.Asynchronous | (first ? PipeOptions.FirstPipeInstance : PipeOptions.None),
+            BufferSize,
+            BufferSize,
+            security);
 
     /// <summary>Reports an uncertain outcome without disclosing exception details or retrying the action.</summary>
     /// <param name="request">Command that started execution.</param>
@@ -206,23 +232,6 @@ public sealed partial class IpcServer
         }
     }
 
-    /// <summary>Creates a protected pipe instance.</summary>
-    /// <param name="name">The name.</param>
-    /// <param name="security">The security.</param>
-    /// <param name="first">The first.</param>
-    /// <returns>The operation result.</returns>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static NamedPipeServerStream CreatePipe(string name, PipeSecurity security, bool first) =>
-        NamedPipeServerStreamAcl.Create(
-            name,
-            PipeDirection.InOut,
-            ClientLimit,
-            PipeTransmissionMode.Byte,
-            PipeOptions.Asynchronous | (first ? PipeOptions.FirstPipeInstance : PipeOptions.None),
-            BufferSize,
-            BufferSize,
-            security);
-
     /// <summary>Closes pipe handles after all asynchronous operations have stopped.</summary>
     /// <param name="pipes">The fully or partially created pipe set.</param>
     private static void DisposePipes(NamedPipeServerStream[] pipes)
@@ -266,41 +275,68 @@ public sealed partial class IpcServer
         return !Array.Exists(request.Arguments, static argument => argument is null || argument.Length > MaximumArgumentLength);
     }
 
-    /// <summary>Services connections on one lane.</summary>
-    /// <param name="pipe">The pipe.</param>
-    /// <param name="cancellationToken">The cancellationToken.</param>
-    /// <returns>The operation result.</returns>
-    private async Task ServeAsync(NamedPipeServerStream pipe, CancellationToken cancellationToken)
+    /// <summary>Services connections on one lane and replaces a broken listener without replaying the request.</summary>
+    /// <param name="pipes">Instances owned by this server run.</param>
+    /// <param name="index">Exclusive lane index.</param>
+    /// <param name="name">Local endpoint.</param>
+    /// <param name="security">Original access rules.</param>
+    /// <param name="cancellationToken">Server shutdown.</param>
+    /// <returns>Completion when the lane stops.</returns>
+    private async Task ServeAsync(NamedPipeServerStream[] pipes, int index, string name, PipeSecurity security, CancellationToken cancellationToken)
     {
         var header = new byte[sizeof(int)];
         while (!cancellationToken.IsCancellationRequested)
         {
-            var accepted = false;
+            var pipe = pipes[index];
             try
             {
                 await pipe.WaitForConnectionAsync(cancellationToken).ConfigureAwait(false);
-                accepted = true;
-                using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                deadline.CancelAfter(TimeSpan.FromSeconds(TransportTimeoutSeconds));
-                if (!_isClientInSession(pipe.SafePipeHandle))
+                try
                 {
-                    continue;
+                    using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                    deadline.CancelAfter(TimeSpan.FromSeconds(TransportTimeoutSeconds));
+                    if (_isClientInSession(pipe.SafePipeHandle))
+                    {
+                        await ProcessRequestAsync(header, pipe, deadline.Token).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception exception) when (exception is IOException or JsonException or OperationCanceledException)
+                {
+                    // A malformed, disconnected or expired connection still needs a reset.
                 }
 
-                await ProcessRequestAsync(header, pipe, deadline.Token).ConfigureAwait(false);
+                Disconnect(pipe);
             }
-            catch (Exception exception) when (exception is IOException or JsonException or OperationCanceledException)
+            catch (OperationCanceledException)
             {
-                // A malformed, disconnected or expired connection does not stop other clients.
+                return;
             }
-            finally
+            catch (Exception exception) when (exception is IOException or InvalidOperationException)
             {
-                // Reading EOF marks the stream broken. Disconnect still has to reset it for reuse.
-                if (accepted)
+                const int RecoveryDelayMilliseconds = 50;
+                await Task.Delay(RecoveryDelayMilliseconds, CancellationToken.None).ConfigureAwait(false);
+                if (cancellationToken.IsCancellationRequested)
                 {
-                    pipe.Disconnect();
+                    return;
                 }
+
+                Trace.TraceWarning("Replacing command listener {0} after transport failure ({1}).", index, exception.HResult);
+                ReplacePipe(pipes, index, name, security);
             }
+        }
+    }
+
+    /// <summary>Replaces an idle broken instance under the ownership lock. Failure stops the run.</summary>
+    /// <param name="pipes">Owned instances.</param>
+    /// <param name="index">Failed lane.</param>
+    /// <param name="name">Local endpoint.</param>
+    /// <param name="security">Original access rules.</param>
+    private void ReplacePipe(NamedPipeServerStream[] pipes, int index, string name, PipeSecurity security)
+    {
+        lock (_repair)
+        {
+            pipes[index].Dispose();
+            pipes[index] = OpenPipe(name, security, false);
         }
     }
 

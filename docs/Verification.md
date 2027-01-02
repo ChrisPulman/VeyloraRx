@@ -245,6 +245,8 @@ Private desktop tests verified that opening an indexed result selects the correc
 
 ## Named pipe deadlines and recovery
 
+The [listener recovery tests](../tests/VeyloraRx.Ipc.Tests/ListenerRecoveryTests.cs) hold seven real clients open on an isolated Windows pipe and inject a reset failure after the eighth client receives its reply. A replacement must serve the next client while a previously connected peer remains usable. The tests check the exact callback count, duplicate-host rejection, shutdown during repair and endpoint reuse after a replacement fails. These checks simulate the failure at the pipe operation boundary.
+
 Each server lane owns one four-byte header across connections. The client shares one header across both directions of an exchange. TUnit checks that a partial header cannot contaminate the next reply, an empty argument list reuses storage and a throwing desktop command returns `handler_failed` without replay or loss of the next queued command. The reader validates the length before renting storage, decodes only the declared bytes and clears that range before returning the buffer. The server releases the request buffer before dispatch. TUnit checks successful parsing, malformed JSON, truncated reads and cancellation after header validation with an oversized buffer and an out-of-frame sentinel.
 
 The packaged probe checks a 128-character correlation ID and rejects longer or blank IDs and blank topics. A 64-character unknown topic, 128 extra arguments and an 8,192-character extra argument must reach command validation and return `unsupported`. It disconnects after one length byte and after one of two declared payload bytes before exercising all eight lanes.

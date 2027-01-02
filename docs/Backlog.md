@@ -288,6 +288,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F24. [Reject oversized reply text before allocating a JSON buffer](Verification.md#reply-recovery-and-client-input-rejection), retain the encoded byte check and exercise direct envelope, revision and topic rejections against the packaged host.
 - [x] F24, F28. [Reuse command frame storage](Verification.md#named-pipe-deadlines-and-recovery), clear borrowed bytes on every exit and verify six malformed JSON schemas against the packaged listener.
 - [x] F24, F28. Contain desktop command exceptions, reuse per-lane frame headers and empty argument arrays, and [check exact envelope boundaries and truncated clients](Verification.md#named-pipe-deadlines-and-recovery).
+- [x] F24. [Recover failed listener resets](Verification.md#named-pipe-deadlines-and-recovery) without disconnecting healthy peers, replaying requests or dropping first-instance protection. Check shutdown and replacement failure.
 - [ ] F24. Exercise remaining rejection cases on published builds, check remaining Windows handoffs and qualify local transport security and deadlines.
 
 ## Controls and optional tools
