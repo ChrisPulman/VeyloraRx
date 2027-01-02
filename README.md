@@ -172,6 +172,8 @@ The publish check writes separate `VeyloraRx.exe` and `VeyloraRxCtl.exe` outputs
 
 ### Portable ZIP
 
+Successful **Windows verification** pull request runs retain the unsigned `VeyloraRx-win-x64.zip` for seven days. Review the proposed merge and follow the [isolated alpha test and recovery guide](docs/Alpha-Testing.md) before running it. The ZIP contains both Native AOT executables, documentation and branding.
+
 Pass the two output folders printed by the publish check to [Package.cs](tools/Package.cs), desktop first. Replace the example folder names with the actual paths.
 
 ```text

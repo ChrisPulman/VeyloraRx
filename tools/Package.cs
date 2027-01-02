@@ -6,21 +6,29 @@ using System.IO.Compression;
 using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 
-const string Archive = "artifacts/VeyloraRx-win-x64.zip";
+const string ArchiveName = "VeyloraRx-win-x64.zip";
 
 const string Desktop = "VeyloraRx.exe";
 
 const string Client = "VeyloraRxCtl.exe";
 
+const int RequiredArguments = 2;
+
+const int WithOutputFolder = 3;
+
 var error = Console.Error;
 
-if (args.Length != 2 || !File.Exists("VeyloraRx.slnx"))
+if (args.Length is not (RequiredArguments or WithOutputFolder) || !File.Exists("VeyloraRx.slnx"))
 {
-    error.WriteLine("From the repository root run dotnet run tools/Package.cs -- <desktop publish folder> <client publish folder>");
+    error.WriteLine("From the repository root run dotnet run tools/Package.cs -- <desktop publish folder> <client publish folder> [new output folder]");
     return 1;
 }
 
-var pending = $"{Archive}.{Guid.NewGuid():N}.tmp";
+var folder = args.Length == WithOutputFolder ? args[RequiredArguments] : "artifacts";
+
+var archivePath = Path.Combine(folder, ArchiveName);
+
+var pending = $"{archivePath}.{Guid.NewGuid():N}.tmp";
 
 try
 {
@@ -34,13 +42,13 @@ try
     };
     AddResources(files, "docs", [".md", ".png"]);
     AddResources(files, "branding", [".md", ".svg", ".ico", ".png"]);
-    _ = Directory.CreateDirectory("artifacts");
+    _ = Directory.CreateDirectory(folder);
     WriteArchive(pending, files);
     VerifyArchive(pending, files);
-    File.Move(pending, Archive, true);
-    using var published = File.OpenRead(Archive);
+    File.Move(pending, archivePath, overwrite: args.Length == RequiredArguments);
+    using var published = File.OpenRead(archivePath);
     var output = Console.Out;
-    output.WriteLine($"Verified {files.Count} files in {Archive}");
+    output.WriteLine($"Verified {files.Count} files in {archivePath}");
     output.WriteLine($"SHA-256 {Convert.ToHexString(SHA256.HashData(published))}");
     return 0;
 }
@@ -57,10 +65,13 @@ finally
 static string CheckPublish(string folder, string name)
 {
     var path = Path.Combine(folder, name);
-    using var dlls = Directory.EnumerateFiles(folder, "*.dll", SearchOption.AllDirectories).GetEnumerator();
-    if (dlls.MoveNext())
+    var symbols = Path.ChangeExtension(path, ".pdb");
+    foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
     {
-        throw new InvalidDataException($"Unexpected DLL in {folder}");
+        if (!file.Equals(path, StringComparison.OrdinalIgnoreCase) && !file.Equals(symbols, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException($"Unexpected publish file {file}");
+        }
     }
 
     using var stream = File.OpenRead(path);
@@ -103,6 +114,11 @@ static void WriteArchive(string path, SortedDictionary<string, string> files)
 static void VerifyArchive(string path, SortedDictionary<string, string> files)
 {
     using var archive = ZipFile.OpenRead(path);
+    if (archive.Entries.Count != files.Count)
+    {
+        throw new InvalidDataException("Unexpected archive entry count.");
+    }
+
     foreach (var (name, file) in files)
     {
         using var original = File.OpenRead(file);
