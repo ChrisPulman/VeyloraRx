@@ -14,31 +14,7 @@ using Microsoft.Win32.SafeHandles;
 using VeyloraRx.Recovery;
 using VeyloraRx.Tools;
 
-const string Safe = "--safe";
-
-const string Repair = "--restore";
-
-const string Takeover = "takeover";
-
-const string Revealed = "revealed";
-
-const string Resume = "resume";
-
-const int WaitMilliseconds = 15_000;
-
-const string Client = "VeyloraRxCtl.exe";
-
-const string Host = "VeyloraRx.exe";
-
 const string Product = "VeyloraRx";
-
-const string Status = "status";
-
-const string Error = "error";
-
-const string Success = "ok";
-
-var output = Console.Out;
 
 if (!Environment.Is64BitProcess || args is not ["--verify-takeover"] || Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true"
     || Environment.GetEnvironmentVariable("VEYLORARX_RUNNER") != "github-hosted"
@@ -52,213 +28,7 @@ if (Process.GetProcessesByName(Product).Length != 0)
     throw new InvalidOperationException("The runner must have no previous instance.");
 }
 
-VerifyTakeover();
-
-VerifyColdRepair(output);
-
-void VerifyTakeover()
-{
-    var baseline = RecoveryProbe.Capture();
-    using var host = Process.Start(new ProcessStartInfo(Preview(Host)) { UseShellExecute = false })!;
-    try
-    {
-        WaitForHost(host, Takeover);
-        baseline.CheckHidden(host);
-        foreach (var command in new[] { Safe, Repair })
-        {
-            RunPeer(command);
-            baseline.WaitForRecovery();
-            Expect(0, Success, Revealed, Status);
-            Expect(0, Success, Resume, Resume);
-            Expect(0, Success, Takeover, Status);
-            baseline.CheckHidden(host);
-        }
-
-        VerifyGuardLoss(host, baseline, output);
-
-        // Retain the replacement guard so host loss also verifies the new handshake.
-        using var guard = RecoveryProbe.GuardChild.Open(host, Preview(Host));
-
-        // An enumerated Process can otherwise reopen by PID after the short-lived guard exits.
-        var guardHandle = guard.SafeHandle;
-        var start = Stopwatch.GetTimestamp();
-        host.Kill();
-        if (!host.WaitForExit(WaitMilliseconds) || !guard.WaitForExit(WaitMilliseconds)
-            || !RecoveryProbe.GetExitCodeProcess(guardHandle, out var exitCode) || exitCode != 0)
-        {
-            throw new InvalidOperationException("The independent guard did not finish cleanly after host loss.");
-        }
-
-        baseline.WaitForRecovery();
-        output.WriteLine($"Guard recovered {baseline.Count} Explorer taskbars after host loss in {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms.");
-        RunPeer(Repair);
-        baseline.WaitForRecovery();
-        output.WriteLine("Verified duplicate safe launch, independent restore, resume, host crash and repeated repair.");
-    }
-    catch
-    {
-        if (!host.HasExited)
-        {
-            host.Kill();
-            _ = host.WaitForExit(WaitMilliseconds);
-        }
-
-        RunPeer(Repair);
-        throw;
-    }
-}
-
-static void VerifyGuardLoss(Process host, RecoveryProbe baseline, TextWriter log)
-{
-    const int HealthIntervalMilliseconds = 1200;
-    using var guard = RecoveryProbe.GuardChild.Open(host, Preview(Host));
-    var start = Stopwatch.GetTimestamp();
-    guard.Kill();
-    if (!guard.WaitForExit(WaitMilliseconds))
-    {
-        throw new TimeoutException("The original guard did not exit.");
-    }
-
-    baseline.WaitForRecovery();
-    var elapsed = Stopwatch.GetElapsedTime(start);
-    WaitForHost(host, Revealed);
-    Thread.Sleep(HealthIntervalMilliseconds);
-    Expect(0, Success, Revealed, Status);
-    baseline.WaitForRecovery();
-    log.WriteLine($"Host recovered {baseline.Count} Explorer taskbars after guard loss in {elapsed.TotalMilliseconds:F0} ms.");
-
-    Expect(0, Success, Resume, Resume);
-    Expect(0, Success, Takeover, Status);
-    baseline.CheckHidden(host);
-    if (host.HasExited)
-    {
-        throw new InvalidOperationException("Guard replacement lost the original host.");
-    }
-}
-
-static void VerifyColdRepair(TextWriter log)
-{
-    var baseline = RecoveryProbe.Capture();
-    var path = Path.GetFullPath(WindowsRecoveryJournalPlatform.JournalPath);
-    var key = SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant()));
-    using var barrier = new Mutex(false, $@"Local\VeyloraRx.Journal.{Convert.ToHexString(key)}");
-    if (!barrier.WaitOne(0))
-    {
-        throw new InvalidOperationException("The recovery journal is already busy.");
-    }
-
-    using var host = Process.Start(new ProcessStartInfo(Preview(Host)) { UseShellExecute = false })!;
-    try
-    {
-        using var peer = RecoveryProbe.InterruptStartup(host, barrier, new(Preview(Host), Repair) { UseShellExecute = false });
-        CheckPeer(peer, Repair);
-        WaitForHost(host, Revealed);
-        baseline.WaitForRecovery();
-        log.WriteLine("Verified independent Reveal during packaged startup.");
-
-        Expect(0, Success, Resume, Resume);
-        Expect(0, Success, Takeover, Status);
-        using var guard = RecoveryProbe.GuardChild.Open(host, Preview(Host));
-        baseline.CheckHidden(host);
-        var journal = File.ReadAllBytes(path);
-        RecoveryProbe.StopPair(host, guard, barrier);
-        if (!baseline.OriginalVisibility(false) || !journal.AsSpan().SequenceEqual(File.ReadAllBytes(path)))
-        {
-            throw new InvalidOperationException("Expected both peers gone with an intact orphaned transaction.");
-        }
-
-        var start = Stopwatch.GetTimestamp();
-        RunPeer(Repair);
-        baseline.WaitForRecovery();
-        log.WriteLine($"Cold repair recovered {baseline.Count} Explorer taskbars after losing both peers in {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms.");
-        RunPeer(Repair);
-        baseline.WaitForRecovery();
-    }
-    catch
-    {
-        if (!host.HasExited)
-        {
-            host.Kill();
-            _ = host.WaitForExit(WaitMilliseconds);
-        }
-
-        RunPeer(Repair);
-        throw;
-    }
-}
-
-static void RunPeer(string command)
-{
-    using var peer = Process.Start(new ProcessStartInfo(Preview(Host), command) { UseShellExecute = false })!;
-    CheckPeer(peer, command);
-}
-
-static void CheckPeer(Process peer, string command)
-{
-    if (!peer.WaitForExit(WaitMilliseconds) || peer.WaitForExitStatus().ExitCode != 0)
-    {
-        throw new InvalidOperationException($"Independent {command} failed.");
-    }
-}
-
-static string Preview(string executable) => Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP")!, "preview", executable);
-
-static void WaitForHost(Process host, string expected)
-{
-    const int StartupSeconds = 45;
-    const int PollMilliseconds = 200;
-    var start = Stopwatch.GetTimestamp();
-    while (!host.HasExited && Stopwatch.GetElapsedTime(start) < TimeSpan.FromSeconds(StartupSeconds))
-    {
-        var reply = Call([Status]);
-        if (reply == (0, Success, expected) && !host.HasExited)
-        {
-            return;
-        }
-
-        if (reply is not (1, Error, "timed_out" or "not_running") && !(expected == Revealed && reply == (0, Success, Takeover)))
-        {
-            throw new InvalidOperationException($"Unexpected startup reply {reply}.");
-        }
-
-        Thread.Sleep(PollMilliseconds);
-    }
-
-    throw new TimeoutException($"The live host did not reach {expected} mode.");
-}
-
-static void Expect(int code, string status, string value, params string[] command)
-{
-    var reply = Call(command);
-    if (reply != (code, status, value))
-    {
-        throw new InvalidOperationException($"{string.Join(' ', command)} returned {reply}, expected {(code, status, value)}.");
-    }
-}
-
-static (int Exit, string Status, string Value) Call(string[] command)
-{
-    var start = new ProcessStartInfo(Preview(Client)) { UseShellExecute = false, RedirectStandardOutput = true };
-    foreach (var argument in command)
-    {
-        start.ArgumentList.Add(argument);
-    }
-
-    start.ArgumentList.Add("--json");
-    using var cli = Process.Start(start)!;
-    var output = cli.StandardOutput.ReadToEndAsync();
-    if (!cli.WaitForExit(WaitMilliseconds))
-    {
-        cli.Kill();
-        throw new TimeoutException(command[0]);
-    }
-
-    using var json = JsonDocument.Parse(output.GetAwaiter().GetResult());
-    var root = json.RootElement;
-    var status = root.GetProperty(Status).GetString()!;
-    var value = status == Error ? root.GetProperty(Error).GetProperty("code") : root.GetProperty("result");
-    return (cli.WaitForExitStatus().ExitCode, status, value.GetString()!);
-}
+RecoveryProbe.Scenarios.Verify(Console.Out);
 
 namespace VeyloraRx.Tools
 {
@@ -528,6 +298,516 @@ namespace VeyloraRx.Tools
             }
 
             throw new InvalidOperationException("Unstable taskbar enumeration.");
+        }
+
+        /// <summary>Runs the hosted checks against separate lifetimes of the same package.</summary>
+        internal static class Scenarios
+        {
+            /// <summary>Safe launch argument.</summary>
+            private const string Safe = "--safe";
+
+            /// <summary>Independent recovery argument.</summary>
+            private const string Repair = "--restore";
+
+            /// <summary>Active guarded mode.</summary>
+            private const string Takeover = "takeover";
+
+            /// <summary>Latched Windows mode.</summary>
+            private const string Revealed = "revealed";
+
+            /// <summary>Explicit reactivation command.</summary>
+            private const string Resume = "resume";
+
+            /// <summary>Bound on peer shutdown.</summary>
+            private const int WaitMilliseconds = 15_000;
+
+            /// <summary>Packaged command client.</summary>
+            private const string Client = "VeyloraRxCtl.exe";
+
+            /// <summary>Packaged desktop executable.</summary>
+            private const string Host = "VeyloraRx.exe";
+
+            /// <summary>Desktop status query.</summary>
+            private const string Status = "status";
+
+            /// <summary>Failure envelope.</summary>
+            private const string Error = "error";
+
+            /// <summary>Successful reply.</summary>
+            private const string Success = "ok";
+
+            /// <summary>Runs each scenario with a fresh desktop owner.</summary>
+            /// <param name="output">Probe output.</param>
+            internal static void Verify(TextWriter output)
+            {
+                VerifyTakeover(output);
+                VerifyColdRepair(output);
+                VerifyEmergency(output);
+            }
+
+            /// <summary>Verifies live recovery after independent requests and process loss.</summary>
+            /// <param name="output">Probe output.</param>
+            /// <exception cref="InvalidOperationException">The packaged process returned an unexpected result.</exception>
+            private static void VerifyTakeover(TextWriter output)
+            {
+                var baseline = Capture();
+                using var host = Process.Start(new ProcessStartInfo(Preview(Host)) { UseShellExecute = false })!;
+                try
+                {
+                    WaitForHost(host, Takeover);
+                    baseline.CheckHidden(host);
+                    foreach (var command in new[] { Safe, Repair })
+                    {
+                        RunPeer(command);
+                        baseline.WaitForRecovery();
+                        Expect(0, Success, Revealed, Status);
+                        Expect(0, Success, Resume, Resume);
+                        Expect(0, Success, Takeover, Status);
+                        baseline.CheckHidden(host);
+                    }
+
+                    VerifyGuardLoss(host, baseline, output);
+
+                    // Retain the replacement guard so host loss also verifies the new handshake.
+                    using var guard = GuardChild.Open(host, Preview(Host));
+
+                    // An enumerated Process can otherwise reopen by PID after the short-lived guard exits.
+                    var guardHandle = guard.SafeHandle;
+                    var start = Stopwatch.GetTimestamp();
+                    host.Kill();
+                    if (!host.WaitForExit(WaitMilliseconds) || !guard.WaitForExit(WaitMilliseconds)
+                        || !GetExitCodeProcess(guardHandle, out var exitCode) || exitCode != 0)
+                    {
+                        throw new InvalidOperationException("The independent guard did not finish cleanly after host loss.");
+                    }
+
+                    baseline.WaitForRecovery();
+                    output.WriteLine($"Guard recovered {baseline.Count} Explorer taskbars after host loss in {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms.");
+                    RunPeer(Repair);
+                    baseline.WaitForRecovery();
+                    output.WriteLine("Verified duplicate safe launch, independent restore, resume, host crash and repeated repair.");
+                }
+                catch
+                {
+                    if (!host.HasExited)
+                    {
+                        host.Kill();
+                        _ = host.WaitForExit(WaitMilliseconds);
+                    }
+
+                    RunPeer(Repair);
+                    throw;
+                }
+            }
+
+            /// <summary>Stops the guard and verifies replacement after explicit Resume.</summary>
+            /// <param name="host">Owned desktop.</param>
+            /// <param name="baseline">Original Explorer windows.</param>
+            /// <param name="log">Probe output.</param>
+            /// <exception cref="TimeoutException">The process did not respond before the deadline.</exception>
+            /// <exception cref="InvalidOperationException">The packaged process returned an unexpected result.</exception>
+            private static void VerifyGuardLoss(Process host, RecoveryProbe baseline, TextWriter log)
+            {
+                const int HealthIntervalMilliseconds = 1200;
+                using var guard = GuardChild.Open(host, Preview(Host));
+                var start = Stopwatch.GetTimestamp();
+                guard.Kill();
+                if (!guard.WaitForExit(WaitMilliseconds))
+                {
+                    throw new TimeoutException("The original guard did not exit.");
+                }
+
+                baseline.WaitForRecovery();
+                var elapsed = Stopwatch.GetElapsedTime(start);
+                WaitForHost(host, Revealed);
+                Thread.Sleep(HealthIntervalMilliseconds);
+                Expect(0, Success, Revealed, Status);
+                baseline.WaitForRecovery();
+                log.WriteLine($"Host recovered {baseline.Count} Explorer taskbars after guard loss in {elapsed.TotalMilliseconds:F0} ms.");
+
+                Expect(0, Success, Resume, Resume);
+                Expect(0, Success, Takeover, Status);
+                baseline.CheckHidden(host);
+                if (host.HasExited)
+                {
+                    throw new InvalidOperationException("Guard replacement lost the original host.");
+                }
+            }
+
+            /// <summary>Interrupts startup and then verifies cold repair of an orphaned transaction.</summary>
+            /// <param name="log">Probe output.</param>
+            /// <exception cref="InvalidOperationException">The packaged process returned an unexpected result.</exception>
+            private static void VerifyColdRepair(TextWriter log)
+            {
+                var baseline = Capture();
+                var path = Path.GetFullPath(WindowsRecoveryJournalPlatform.JournalPath);
+                var key = SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant()));
+                using var barrier = new Mutex(false, $@"Local\VeyloraRx.Journal.{Convert.ToHexString(key)}");
+                if (!barrier.WaitOne(0))
+                {
+                    throw new InvalidOperationException("The recovery journal is already busy.");
+                }
+
+                using var host = Process.Start(new ProcessStartInfo(Preview(Host)) { UseShellExecute = false })!;
+                try
+                {
+                    using var peer = InterruptStartup(host, barrier, new(Preview(Host), Repair) { UseShellExecute = false });
+                    CheckPeer(peer, Repair);
+                    WaitForHost(host, Revealed);
+                    baseline.WaitForRecovery();
+                    log.WriteLine("Verified independent Reveal during packaged startup.");
+
+                    Expect(0, Success, Resume, Resume);
+                    Expect(0, Success, Takeover, Status);
+                    using var guard = GuardChild.Open(host, Preview(Host));
+                    baseline.CheckHidden(host);
+                    var journal = File.ReadAllBytes(path);
+                    StopPair(host, guard, barrier);
+                    if (!baseline.OriginalVisibility(false) || !journal.AsSpan().SequenceEqual(File.ReadAllBytes(path)))
+                    {
+                        throw new InvalidOperationException("Expected both peers gone with an intact orphaned transaction.");
+                    }
+
+                    var start = Stopwatch.GetTimestamp();
+                    RunPeer(Repair);
+                    baseline.WaitForRecovery();
+                    log.WriteLine($"Cold repair recovered {baseline.Count} Explorer taskbars after losing both peers in {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms.");
+                    RunPeer(Repair);
+                    baseline.WaitForRecovery();
+                }
+                catch
+                {
+                    if (!host.HasExited)
+                    {
+                        host.Kill();
+                        _ = host.WaitForExit(WaitMilliseconds);
+                    }
+
+                    RunPeer(Repair);
+                    throw;
+                }
+            }
+
+            /// <summary>Exercises a shortcut conflict and recovery after the conflict clears.</summary>
+            /// <param name="log">Probe output.</param>
+            private static void VerifyEmergency(TextWriter log)
+            {
+                var baseline = Capture();
+                var operations = new GuardOperations();
+                using var host = new Process { StartInfo = new(Preview(Host)) { UseShellExecute = false } };
+                Emergency.Reserve(operations);
+                var started = false;
+                try
+                {
+                    try
+                    {
+                        started = host.Start();
+                        WaitForHost(host, "alongside");
+                        baseline.WaitForRecovery();
+                    }
+                    finally
+                    {
+                        Emergency.Release(operations);
+                    }
+
+                    log.WriteLine("Verified Explorer remained available during a Ctrl+Shift+F11 conflict.");
+                    RunPeer(Repair);
+                    WaitForHost(host, Revealed);
+                    Expect(0, Success, Resume, Resume);
+                    Expect(0, Success, Takeover, Status);
+                    baseline.CheckHidden(host);
+                    Trigger(host, baseline, operations, log);
+                    Shutdown(host, baseline, operations, log);
+                }
+                catch
+                {
+                    if (started && !host.HasExited)
+                    {
+                        host.Kill();
+                        _ = host.WaitForExit(WaitMilliseconds);
+                    }
+
+                    RunPeer(Repair);
+                    throw;
+                }
+            }
+
+            /// <summary>Measures emergency recovery through the Windows keyboard queue.</summary>
+            /// <param name="host">Owned desktop.</param>
+            /// <param name="baseline">Original Explorer windows.</param>
+            /// <param name="operations">Native guard operations.</param>
+            /// <param name="log">Probe output.</param>
+            private static void Trigger(Process host, RecoveryProbe baseline, GuardOperations operations, TextWriter log)
+            {
+                using var first = GuardChild.Open(host, Preview(Host));
+                var handle = first.SafeHandle;
+                var start = Stopwatch.GetTimestamp();
+                Emergency.Press();
+                baseline.WaitForRecovery();
+                var elapsed = Stopwatch.GetElapsedTime(start);
+                WaitForHost(host, Revealed);
+                Emergency.CheckControls(host, operations);
+                CheckGuardExit(first, handle);
+                log.WriteLine($"Injected Ctrl+Shift+F11 restored {baseline.Count} Explorer taskbars in {elapsed.TotalMilliseconds:F0} ms. Resume and Quit are visible.");
+            }
+
+            /// <summary>Requests clean shutdown without first revealing Windows.</summary>
+            /// <param name="host">Owned desktop.</param>
+            /// <param name="baseline">Original Explorer windows.</param>
+            /// <param name="operations">Native guard operations.</param>
+            /// <param name="log">Probe output.</param>
+            /// <exception cref="InvalidOperationException">The packaged process returned an unexpected result.</exception>
+            private static void Shutdown(Process host, RecoveryProbe baseline, GuardOperations operations, TextWriter log)
+            {
+                const string Quit = "quit";
+                Expect(0, Success, Resume, Resume);
+                Expect(0, Success, Takeover, Status);
+                baseline.CheckHidden(host);
+                using var guard = GuardChild.Open(host, Preview(Host));
+                var handle = guard.SafeHandle;
+                Expect(0, "handed_off", Quit, Quit);
+                if (!host.WaitForExit(WaitMilliseconds) || host.WaitForExitStatus().ExitCode != 0)
+                {
+                    throw new InvalidOperationException("The desktop did not exit cleanly under takeover.");
+                }
+
+                CheckGuardExit(guard, handle);
+                baseline.WaitForRecovery();
+                Emergency.Reserve(operations);
+                Emergency.Release(operations);
+                log.WriteLine("Verified clean shutdown under takeover, Explorer recovery and emergency shortcut release.");
+            }
+
+            /// <summary>Requires successful exit of the exact guard retained before the action.</summary>
+            /// <param name="guard">Verified guard.</param>
+            /// <param name="handle">Retained process handle.</param>
+            /// <exception cref="InvalidOperationException">The packaged process returned an unexpected result.</exception>
+            private static void CheckGuardExit(Process guard, SafeProcessHandle handle)
+            {
+                if (!guard.WaitForExit(WaitMilliseconds) || !GetExitCodeProcess(handle, out var code) || code != 0)
+                {
+                    throw new InvalidOperationException("The verified recovery guard did not exit successfully.");
+                }
+            }
+
+            /// <summary>Starts a separate desktop command.</summary>
+            /// <param name="command">Client arguments or desktop switch.</param>
+            private static void RunPeer(string command)
+            {
+                using var peer = Process.Start(new ProcessStartInfo(Preview(Host), command) { UseShellExecute = false })!;
+                CheckPeer(peer, command);
+            }
+
+            /// <summary>Checks completion of a short-lived desktop command.</summary>
+            /// <param name="peer">Independent process.</param>
+            /// <param name="command">Client arguments or desktop switch.</param>
+            /// <exception cref="InvalidOperationException">The packaged process returned an unexpected result.</exception>
+            private static void CheckPeer(Process peer, string command)
+            {
+                if (!peer.WaitForExit(WaitMilliseconds) || peer.WaitForExitStatus().ExitCode != 0)
+                {
+                    throw new InvalidOperationException($"Independent {command} failed.");
+                }
+            }
+
+            /// <summary>Resolves a verified executable in the extracted preview.</summary>
+            /// <param name="executable">Package filename.</param>
+            /// <returns>Absolute path.</returns>
+            [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+            private static string Preview(string executable) => Path.Combine(Environment.GetEnvironmentVariable("RUNNER_TEMP")!, "preview", executable);
+
+            /// <summary>Waits for the live owner to reach the required state.</summary>
+            /// <param name="host">Owned desktop.</param>
+            /// <param name="expected">Required mode.</param>
+            /// <exception cref="InvalidOperationException">The packaged process returned an unexpected result.</exception>
+            /// <exception cref="TimeoutException">The process did not respond before the deadline.</exception>
+            private static void WaitForHost(Process host, string expected)
+            {
+                const int StartupSeconds = 45;
+                const int PollMilliseconds = 200;
+                var start = Stopwatch.GetTimestamp();
+                while (!host.HasExited && Stopwatch.GetElapsedTime(start) < TimeSpan.FromSeconds(StartupSeconds))
+                {
+                    var reply = Call([Status]);
+                    if (reply == (0, Success, expected) && !host.HasExited)
+                    {
+                        return;
+                    }
+
+                    if (reply is not (1, Error, "timed_out" or "not_running") && !(expected == Revealed && reply == (0, Success, Takeover)))
+                    {
+                        throw new InvalidOperationException($"Unexpected startup reply {reply}.");
+                    }
+
+                    Thread.Sleep(PollMilliseconds);
+                }
+
+                throw new TimeoutException($"The live host did not reach {expected} mode.");
+            }
+
+            /// <summary>Checks all fields of a packaged command reply.</summary>
+            /// <param name="code">Expected exit code.</param>
+            /// <param name="status">Expected envelope.</param>
+            /// <param name="value">Expected payload.</param>
+            /// <param name="command">Client arguments or desktop switch.</param>
+            /// <exception cref="InvalidOperationException">The packaged process returned an unexpected result.</exception>
+            private static void Expect(int code, string status, string value, params string[] command)
+            {
+                var reply = Call(command);
+                if (reply != (code, status, value))
+                {
+                    throw new InvalidOperationException($"{string.Join(' ', command)} returned {reply}, expected {(code, status, value)}.");
+                }
+            }
+
+            /// <summary>Invokes the packaged client with a bounded wait.</summary>
+            /// <param name="command">Client arguments or desktop switch.</param>
+            /// <returns>Decoded client reply.</returns>
+            /// <exception cref="TimeoutException">The process did not respond before the deadline.</exception>
+            private static (int Exit, string Status, string Value) Call(string[] command)
+            {
+                var start = new ProcessStartInfo(Preview(Client)) { UseShellExecute = false, RedirectStandardOutput = true };
+                foreach (var argument in command)
+                {
+                    start.ArgumentList.Add(argument);
+                }
+
+                start.ArgumentList.Add("--json");
+                using var cli = Process.Start(start)!;
+
+                // This probe requests only short status and acknowledgement replies.
+                if (!cli.WaitForExit(WaitMilliseconds))
+                {
+                    cli.Kill();
+                    throw new TimeoutException(command[0]);
+                }
+
+                using var json = JsonDocument.Parse(cli.StandardOutput.ReadToEnd());
+                var root = json.RootElement;
+                var status = root.GetProperty(Status).GetString()!;
+                var value = status == Error ? root.GetProperty(Error).GetProperty("code") : root.GetProperty("result");
+                return (cli.WaitForExitStatus().ExitCode, status, value.GetString()!);
+            }
+        }
+
+        /// <summary>Exercises the actual global shortcut only on the isolated runner desktop.</summary>
+        internal static partial class Emergency
+        {
+            /// <summary>Reserved thread hotkey identifier for this probe.</summary>
+            private const int Identifier = 95;
+
+            /// <summary>Ctrl and Shift without autorepeat.</summary>
+            private const uint Modifiers = 0x4006;
+
+            /// <summary>F11 virtual key.</summary>
+            private const byte FunctionKey = 0x7A;
+
+            /// <summary>Win64 INPUT record size.</summary>
+            private const int RecordSize = 40;
+
+            /// <summary>Reserves the recovery chord on this thread.</summary>
+            /// <param name="operations">Windows hotkey operations.</param>
+            /// <exception cref="InvalidOperationException">The chord is already owned.</exception>
+            internal static void Reserve(GuardOperations operations)
+            {
+                if (!operations.RegisterHotKey(0, Identifier, Modifiers, FunctionKey))
+                {
+                    throw new InvalidOperationException("Ctrl+Shift+F11 was not available to the probe.");
+                }
+            }
+
+            /// <summary>Releases only the probe's thread registration.</summary>
+            /// <param name="operations">Windows hotkey operations.</param>
+            /// <exception cref="InvalidOperationException">The registration was lost.</exception>
+            internal static void Release(GuardOperations operations)
+            {
+                if (!operations.UnregisterHotKey(0, Identifier))
+                {
+                    throw new InvalidOperationException("Could not release the probe's shortcut.");
+                }
+            }
+
+            /// <summary>Checks for conflicting modifiers before sending one complete press and release.</summary>
+            /// <exception cref="InvalidOperationException">The desktop cannot accept the emergency chord.</exception>
+            internal static unsafe void Press()
+            {
+                const byte Control = 0x11;
+                const byte Shift = 0x10;
+                const byte Alt = 0x12;
+                const byte LeftWindows = 0x5B;
+                const byte RightWindows = 0x5C;
+                const int Keyboard = 1;
+                const int KeyOffset = 8;
+                const int FlagsOffset = 12;
+                const byte KeyUp = 2;
+                const int Presses = 3;
+                ReadOnlySpan<byte> check = [Control, Shift, FunctionKey, Alt, LeftWindows, RightWindows];
+                foreach (var key in check)
+                {
+                    if (NativeMethods.GetAsyncKeyState(key) < 0)
+                    {
+                        throw new InvalidOperationException("Emergency probe requires an idle keyboard.");
+                    }
+                }
+
+                ReadOnlySpan<byte> keys = [Control, Shift, FunctionKey, FunctionKey, Shift, Control];
+                Span<byte> records = stackalloc byte[RecordSize * (Presses + Presses)];
+                records.Clear();
+                for (var i = 0; i < keys.Length; i++)
+                {
+                    var record = records.Slice(i * RecordSize, RecordSize);
+                    record[0] = Keyboard;
+                    record[KeyOffset] = keys[i];
+                    record[FlagsOffset] = i < Presses ? (byte)0 : KeyUp;
+                }
+
+                fixed (byte* input = records)
+                {
+                    if (NativeMethods.SendInput((uint)keys.Length, input, RecordSize) != keys.Length)
+                    {
+                        _ = NativeMethods.SendInput(Presses, input + (Presses * RecordSize), RecordSize);
+                        throw new InvalidOperationException("Windows did not accept the complete recovery shortcut.");
+                    }
+                }
+            }
+
+            /// <summary>Checks the visible controls belong to the retained packaged host.</summary>
+            /// <param name="host">Owned desktop process.</param>
+            /// <param name="operations">Owner and session validator.</param>
+            /// <exception cref="InvalidOperationException">The recovery surface is missing or belongs to a different host.</exception>
+            internal static void CheckControls(Process host, GuardOperations operations)
+            {
+                const string Button = "Button";
+                var surface = FindWindow(0, 0, "Static", "Windows controls");
+                var resume = FindWindow(surface, 0, Button, "Resume VeyloraRx");
+                var quit = FindWindow(surface, 0, Button, "Quit");
+                if (host.HasExited || !operations.ValidateOwner(host.Id, surface) || !Visible(surface)
+                    || !operations.ValidateOwner(host.Id, resume) || !Visible(resume)
+                    || !operations.ValidateOwner(host.Id, quit) || !Visible(quit))
+                {
+                    throw new InvalidOperationException("The packaged Resume and Quit controls were not visible.");
+                }
+            }
+
+            /// <summary>Windows input boundaries.</summary>
+            private static partial class NativeMethods
+            {
+                /// <summary>Checks the high bit for a held key.</summary>
+                /// <param name="key">Virtual key.</param>
+                /// <returns>Asynchronous key state.</returns>
+                [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+                [LibraryImport("user32.dll")]
+                internal static partial short GetAsyncKeyState(int key);
+
+                /// <summary>Inserts keyboard records into the disposable session.</summary>
+                /// <param name="count">Number of records.</param>
+                /// <param name="input">Zero-initialized Win64 keyboard records.</param>
+                /// <param name="size">Size of one INPUT.</param>
+                /// <returns>Accepted record count.</returns>
+                [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+                [LibraryImport("user32.dll")]
+                internal static unsafe partial uint SendInput(uint count, byte* input, int size);
+            }
         }
 
         /// <summary>Restricts guard failure injection to one verified child of the hosted probe's packaged desktop.</summary>
