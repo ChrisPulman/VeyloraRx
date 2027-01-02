@@ -405,7 +405,7 @@ Path timings overlap. These figures isolate predicate costs and omit enumeration
 
 ## Text search costs
 
-The [Windows x64 Native AOT probe](../tools/ProfileContent.cs) compares the original per-term reader with the single-pass scanner. Each case puts all matches at the end of a UTF-8 file. The first read is 4 KiB. Only an unfinished search rents a 32 KiB read-ahead buffer. The scanner checks for a newer query every 4 KiB of decoding, preserves incomplete Unicode scalars and clears the rented buffers before returning them. A synchronous read can delay cancellation.
+The [Windows x64 Native AOT probe](../tools/ProfileContent.cs) compares the original per-term reader with the single-pass scanner. Each case puts all matches at the end of a UTF-8 file. The first read is 4 KiB. Only an unfinished search rents a 32 KiB read-ahead buffer. The scanner checks for cancellation and replacement before inspecting metadata, before opening the file, after opening it, after each read (including partial reads and EOF) and between 4 KiB decode blocks. A replacement stops the search even when the late read contains the last required match. Short reads accumulate until the window fills or a zero-byte read signals EOF. The decoder preserves incomplete Unicode scalars and the scanner clears rented buffers before returning them. A synchronous Windows operation already in progress can delay cancellation until it returns.
 
 | Prefix | Terms | Previous µs | Single pass µs | Previous bytes | Single pass bytes |
 | --- | ---: | ---: | ---: | ---: | ---: |

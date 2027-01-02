@@ -62,7 +62,7 @@ internal static class TextFileSearch
 
         try
         {
-            if (terms.IsEmpty || obsolete() || (File.GetAttributes(path) & Unavailable) != 0)
+            if (terms.IsEmpty || !Current(obsolete, token) || (File.GetAttributes(path) & Unavailable) != 0 || !Current(obsolete, token))
             {
                 return false;
             }
@@ -74,6 +74,134 @@ internal static class TextFileSearch
         {
             return false;
         }
+    }
+
+    /// <summary>Preserves only the overlap needed to match across decoded chunks.</summary>
+    /// <param name="stream">Unbuffered file stream.</param>
+    /// <param name="terms">Required literals.</param>
+    /// <param name="longest">Maximum literal length.</param>
+    /// <param name="obsolete">Reports supersession.</param>
+    /// <param name="token">Query lifetime.</param>
+    /// <returns>Whether the file contains all requested text.</returns>
+    internal static bool Find(Stream stream, ReadOnlySpan<string> terms, int longest, Func<bool> obsolete, CancellationToken token)
+    {
+        if (!Current(obsolete, token))
+        {
+            return false;
+        }
+
+        const int StackLimit = 128;
+        Span<bool> found = terms.Length <= StackLimit ? stackalloc bool[terms.Length] : new bool[terms.Length];
+        found.Clear();
+        return Scan(stream, terms, longest, found, obsolete, token);
+    }
+
+    /// <summary>Decodes successive windows and tracks the remaining literals.</summary>
+    /// <param name="stream">Source stream.</param>
+    /// <param name="terms">Required literals.</param>
+    /// <param name="longest">Maximum literal length.</param>
+    /// <param name="found">Per-term matches across all windows.</param>
+    /// <param name="obsolete">Reports supersession.</param>
+    /// <param name="token">Query lifetime.</param>
+    /// <returns>Whether every literal matched.</returns>
+    private static bool Scan(Stream stream, ReadOnlySpan<string> terms, int longest, Span<bool> found, Func<bool> obsolete, CancellationToken token)
+    {
+        const int SurrogatePair = 2;
+        var remaining = terms.Length;
+        var buffer = ArrayPool<char>.Shared.Rent(checked(Block + longest + SurrogatePair));
+        Span<byte> first = stackalloc byte[Block];
+        byte[]? bytes = null;
+        try
+        {
+            scoped ReadOnlySpan<byte> pending = default;
+            Decoder? decoder = null;
+            var retained = 0;
+            do
+            {
+                if (pending.IsEmpty)
+                {
+                    var destination = decoder is null ? first : ReadWindow(ref bytes);
+                    var length = Fill(stream, destination, obsolete, token);
+                    if (length < 0)
+                    {
+                        return false;
+                    }
+
+                    pending = destination[..length];
+                }
+
+                var read = Math.Min(Block, pending.Length);
+                var source = pending[..read];
+                pending = pending[read..];
+                decoder ??= StartDecoder(ref source);
+                var written = decoder.GetChars(source, buffer.AsSpan(retained), read < Block);
+                var text = buffer.AsSpan(0, retained + written);
+                if (text.Contains('\0'))
+                {
+                    return false;
+                }
+
+                remaining -= MarkMatches(text, terms, found);
+                if (remaining == 0 || read < Block)
+                {
+                    return remaining == 0;
+                }
+
+                retained = Math.Min(longest - 1, text.Length);
+                text[^retained..].CopyTo(buffer);
+            }
+            while (Current(obsolete, token));
+
+            return false;
+        }
+        finally
+        {
+            ArrayPool<char>.Shared.Return(buffer, true);
+            if (bytes is not null)
+            {
+                ArrayPool<byte>.Shared.Return(bytes, true);
+            }
+        }
+    }
+
+    /// <summary>Checks query lifetime before issuing more I/O or consuming a completed read.</summary>
+    /// <param name="obsolete">Reports supersession.</param>
+    /// <param name="token">Query lifetime.</param>
+    /// <returns>Whether the current query can continue.</returns>
+    private static bool Current(Func<bool> obsolete, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        var replaced = obsolete();
+        token.ThrowIfCancellationRequested();
+        return !replaced;
+    }
+
+    /// <summary>Fills a decode window without treating short reads as end of file.</summary>
+    /// <param name="stream">Unbuffered source.</param>
+    /// <param name="destination">Initial block or read-ahead buffer.</param>
+    /// <param name="obsolete">Reports supersession.</param>
+    /// <param name="token">Query lifetime.</param>
+    /// <returns>Bytes available, or minus one when superseded.</returns>
+    private static int Fill(Stream stream, Span<byte> destination, Func<bool> obsolete, CancellationToken token)
+    {
+        var total = 0;
+        while (total < destination.Length)
+        {
+            var read = stream.Read(destination[total..]);
+            if (!Current(obsolete, token))
+            {
+                return -1;
+            }
+
+            if (read == 0)
+            {
+                break;
+            }
+
+            total += read;
+        }
+
+        return total;
     }
 
     /// <summary>Chooses one decoder for the file and excludes its byte order mark from search.</summary>
@@ -93,77 +221,6 @@ internal static class TextFileSearch
         }
 
         return Utf8.GetDecoder();
-    }
-
-    /// <summary>Preserves only the overlap needed to match across decoded chunks.</summary>
-    /// <param name="stream">Unbuffered file stream.</param>
-    /// <param name="terms">Required literals.</param>
-    /// <param name="longest">Maximum literal length.</param>
-    /// <param name="obsolete">Reports supersession.</param>
-    /// <param name="token">Query lifetime.</param>
-    /// <returns>Whether the file contains all requested text.</returns>
-    private static bool Find(Stream stream, ReadOnlySpan<string> terms, int longest, Func<bool> obsolete, CancellationToken token)
-    {
-        const int StackLimit = 128;
-        const int SurrogatePair = 2;
-        Span<bool> found = terms.Length <= StackLimit ? stackalloc bool[terms.Length] : new bool[terms.Length];
-        found.Clear();
-        var remaining = terms.Length;
-        var buffer = ArrayPool<char>.Shared.Rent(checked(Block + longest + SurrogatePair));
-        Span<byte> first = stackalloc byte[Block];
-        byte[]? bytes = null;
-        try
-        {
-            scoped ReadOnlySpan<byte> pending = default;
-            Decoder? decoder = null;
-            var retained = 0;
-            do
-            {
-                token.ThrowIfCancellationRequested();
-                if (pending.IsEmpty)
-                {
-                    var destination = decoder is null ? first : ReadWindow(ref bytes);
-                    var length = stream.ReadAtLeast(destination, destination.Length, throwOnEndOfStream: false);
-                    pending = destination[..length];
-                }
-
-                var read = Math.Min(Block, pending.Length);
-                var source = pending[..read];
-                pending = pending[read..];
-                decoder ??= StartDecoder(ref source);
-                var written = decoder.GetChars(source, buffer.AsSpan(retained), read < Block);
-                var text = buffer.AsSpan(0, retained + written);
-                if (text.Contains('\0'))
-                {
-                    return false;
-                }
-
-                remaining -= MarkMatches(text, terms, found);
-                if (remaining == 0)
-                {
-                    return true;
-                }
-
-                if (read < Block)
-                {
-                    return false;
-                }
-
-                retained = Math.Min(longest - 1, text.Length);
-                text[^retained..].CopyTo(buffer);
-            }
-            while (!obsolete());
-
-            return false;
-        }
-        finally
-        {
-            ArrayPool<char>.Shared.Return(buffer, true);
-            if (bytes is not null)
-            {
-                ArrayPool<byte>.Shared.Return(bytes, true);
-            }
-        }
     }
 
     /// <summary>Rents read-ahead space only after a full first block without a conclusive result.</summary>
