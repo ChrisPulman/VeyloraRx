@@ -2,6 +2,7 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using VeyloraRx.Shelf;
@@ -24,7 +25,7 @@ internal sealed class FileQuery
     private const FileAttributes Invalid = (FileAttributes)(-1);
 
     /// <summary>Whether to include the parent directory during folder matching.</summary>
-    private readonly bool _needsPath;
+    private readonly bool _hasPathFilter;
 
     /// <summary>Parsed conditions, evaluated in inexpensive-first order.</summary>
     private readonly (string Kind, string Value)[] _conditions;
@@ -46,9 +47,9 @@ internal sealed class FileQuery
         Name = string.Empty;
         foreach (var condition in conditions)
         {
-            _needsPath |= condition.Kind is "path" or Content;
             if (condition.Kind == "path")
             {
+                _hasPathFilter = true;
                 continue;
             }
 
@@ -58,7 +59,16 @@ internal sealed class FileQuery
                 continue;
             }
 
-            var literal = condition.Kind == "ext" ? $".{condition.Value.TrimStart('.')}" : condition.Value;
+            var literal = condition.Value;
+            if (condition.Kind == "ext")
+            {
+                literal = literal.TrimStart('.');
+                if (literal.Length != 0)
+                {
+                    literal = $".{literal}";
+                }
+            }
+
             if (literal.Length > Name.Length)
             {
                 Name = literal;
@@ -178,9 +188,16 @@ internal sealed class FileQuery
     /// <param name="item">Enumerated file metadata.</param>
     /// <param name="token">Query lifetime.</param>
     /// <returns>Whether the row matches.</returns>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    internal bool MatchesFolder(string directory, in FolderItem item, CancellationToken token) =>
-        Matches(_needsPath ? Path.Join(directory, item.Name) : item.Name, item, static () => false, token);
+    internal bool MatchesFolder(string directory, in FolderItem item, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!MetadataMatches(item.Name, item) || !(_hasPathFilter ? MatchesJoinedPath(directory, item.Name) : MatchesPath(item.Name)))
+        {
+            return false;
+        }
+
+        return !ReadsContent || TextFileSearch.ContainsAll(Path.Join(directory, item.Name), CollectionsMarshal.AsSpan(_literals), static () => false, token);
+    }
 
     /// <summary>Tests packed path text before allocating a file system path.</summary>
     /// <param name="path">The complete candidate path.</param>
@@ -358,13 +375,38 @@ internal sealed class FileQuery
         _comparisons.Add((kind, valid ? expression[..length] : "invalid", expected));
     }
 
+    /// <summary>Tests the exact joined path without allocating a string per row.</summary>
+    /// <param name="directory">Snapshot directory.</param>
+    /// <param name="name">File or folder name.</param>
+    /// <returns>Whether all path conditions match.</returns>
+    private bool MatchesJoinedPath(string directory, string name)
+    {
+        const int StackLimit = 512;
+        var length = checked(directory.Length + name.Length + 1);
+        char[]? rental = null;
+        Span<char> path = length <= StackLimit ? stackalloc char[length] : (rental = ArrayPool<char>.Shared.Rent(length));
+        try
+        {
+            // Capacity includes both inputs and the optional separator.
+            _ = Path.TryJoin(directory, name, path, out var written);
+            return MatchesPath(path[..written]);
+        }
+        finally
+        {
+            if (rental is not null)
+            {
+                ArrayPool<char>.Shared.Return(rental, true);
+            }
+        }
+    }
+
     /// <summary>Uses available snapshot metadata or one live lookup for all predicates.</summary>
     /// <param name="path">Candidate.</param>
     /// <param name="entry">Optional folder metadata.</param>
     /// <returns>Whether metadata matches.</returns>
     private bool MetadataMatches(string path, FolderItem? entry)
     {
-        if (_required == 0 && _comparisons.Count == 0)
+        if (_required == 0 && _comparisons.Count == 0 && !(ReadsContent && entry.HasValue))
         {
             return true;
         }

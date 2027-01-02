@@ -36,6 +36,31 @@ public sealed partial class DesktopTests
     /// <summary>Shared persistent catalog filename.</summary>
     private const string SharedCacheName = "Files.dbrx";
 
+    /// <summary>Checks extensionless files through both candidate prefilters.</summary>
+    /// <returns>Verification task.</returns>
+    [Test]
+    public async Task ExtensionlessSearch()
+    {
+        using var root = new SessionRoot();
+        var token = CancellationToken.None;
+        var plain = Path.Join(root.Path, "README");
+        var document = $"{plain}.txt";
+        await File.WriteAllTextAsync(plain, "needle");
+        await File.WriteAllTextAsync(document, "needle");
+        var folder = FolderSnapshot.Read(root.Path, FolderOrder.Name, token);
+        var catalog = new DriveCatalog(Path.Join(root.Path, DriveStateDirectory)) { Serial = static _ => 1, Files = (_, _) => [plain, document] };
+        await catalog.RefreshAsync([root.Path], false, static () => { }, token);
+        foreach (var query in new[] { "ext:", "ext:.", "name:read ext: path:README content:needle" })
+        {
+            var view = new FolderView(folder, query, token);
+            await Assert.That(view.Count).IsEqualTo(1);
+            await Assert.That(view.Row(0).Target).IsEqualTo(plain);
+            var indexed = catalog.Search(query, [], static () => false, token);
+            await Assert.That(indexed.Count).IsEqualTo(1);
+            await Assert.That(indexed[0].Target).IsEqualTo(plain);
+        }
+    }
+
     /// <summary>Applies all predicates before limiting hits, including after ReactiveDB restoration.</summary>
     /// <returns>Verification task.</returns>
     [Test]
