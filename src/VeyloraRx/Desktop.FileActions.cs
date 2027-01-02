@@ -21,6 +21,9 @@ internal sealed partial class Desktop
     /// <summary>Folder or drive row.</summary>
     internal const string BrowseItem = "browse";
 
+    /// <summary>Stages a file selection for copying.</summary>
+    private const string CopyFileAction = "copy-file";
+
     /// <summary>Menu commands.</summary>
     private const string FileAction = "file-action";
 
@@ -201,7 +204,7 @@ internal sealed partial class Desktop
                 return;
             }
 
-            case "copy-file" or "cut":
+            case CopyFileAction or "cut":
             {
                 StagePaths(Panel, _menuPaths.Length > 0 ? _menuPaths : [_fileSelection.Target], command == "cut");
                 break;
@@ -400,6 +403,28 @@ internal sealed partial class Desktop
 
         StartTransfer("copy", paths, destination, string.Empty);
         return string.Empty;
+    }
+
+    /// <summary>Checks whether the published results can serve as a copy source.</summary>
+    /// <param name="view">Current list projection.</param>
+    /// <returns>Whether the index is available for copying.</returns>
+    private bool CanCopyIndexed(FolderView view) => view.IsIndexed && _operation is null;
+
+    /// <summary>Copies a complete indexed selection without disturbing an earlier batch on rejection.</summary>
+    /// <param name="owner">Clipboard owner.</param>
+    /// <param name="list">Selection source.</param>
+    /// <param name="view">Published search results.</param>
+    /// <returns>Whether a batch was staged.</returns>
+    private bool StageIndexedCopy(nint owner, nint list, FolderView view)
+    {
+        var paths = CapturePaths(list, view, SelectedFileCount(list), true);
+        if (paths.Length == 0)
+        {
+            return false;
+        }
+
+        StagePaths(owner, paths, false);
+        return true;
     }
 
     /// <summary>Preserves local paste and publishes only explicit copies to Windows.</summary>
@@ -602,7 +627,14 @@ internal sealed partial class Desktop
         {
             commands.Add(new("Cancel file operation", FileAction, "cancel"));
         }
-        else if (_directory.Length != 0)
+        else if (_menuOrigin.View is { IsIndexed: true })
+        {
+            if (_menuPaths.Length > 0 || CanShowProperties(_fileSelection))
+            {
+                commands.Add(new("Copy", FileAction, CopyFileAction));
+            }
+        }
+        else if (_menuOrigin.View is not null)
         {
             AddOperations(commands);
         }
@@ -659,12 +691,12 @@ internal sealed partial class Desktop
 
         if (_menuPaths.Length > 0)
         {
-            commands.Add(new($"Copy {_menuPaths.Length:N0} items", FileAction, "copy-file"));
+            commands.Add(new($"Copy {_menuPaths.Length:N0} items", FileAction, CopyFileAction));
             commands.Add(new($"Move {_menuPaths.Length:N0} items", FileAction, "cut"));
         }
         else if (_fileSelection.Target?.Length > 0)
         {
-            commands.Add(new(_fileSelection.Verb == FileItem ? "Copy file" : "Copy folder", FileAction, "copy-file"));
+            commands.Add(new(_fileSelection.Verb == FileItem ? "Copy file" : "Copy folder", FileAction, CopyFileAction));
             commands.Add(new("Move to another folder", FileAction, "cut"));
             commands.Add(new("Rename", FileAction, RenameAction));
         }
