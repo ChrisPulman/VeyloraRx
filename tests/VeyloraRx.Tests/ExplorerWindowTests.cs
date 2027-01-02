@@ -102,7 +102,7 @@ public sealed partial class DesktopTests
     public async Task SharedExplorerIndex()
     {
         var trace = await SessionTrace(CheckSharedIndex);
-        await Assert.That(trace).IsEqualTo("True|True|True|True|True");
+        await Assert.That(trace).IsEqualTo("True|True|True|True|True|True");
     }
 
     /// <summary>Checks account navigation from compact and standalone Explorer windows.</summary>
@@ -476,8 +476,12 @@ public sealed partial class DesktopTests
         fixture.Wait(1);
         fixture.Model.State.Close();
         WaitBrowser(fixture, second, 1);
-        _ = second.Key(new() { Window = GetDlgItem(second.Window, BrowserSearch), Message = 0x100, Word = SubmitKey });
-        trace.Add((fixture.Launches[0] == next).ToString());
+        var enter = new NativeMessage { Window = GetDlgItem(second.Window, BrowserSearch), Message = 0x100, Word = SubmitKey };
+        _ = second.Key(enter);
+        trace.Add((fixture.Launches.Count == 0).ToString());
+        SelectBrowserRow(second, 0);
+        _ = second.Key(enter);
+        trace.Add(fixture.Launches.SequenceEqual([next]).ToString());
         second.Activate(FilePart.Drives);
         WaitBrowser(fixture, second, 1);
         second.RefreshIndex();
