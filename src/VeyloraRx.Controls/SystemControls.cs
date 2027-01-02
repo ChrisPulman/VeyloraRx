@@ -13,20 +13,6 @@ public static class SystemControls
     /// <summary>The power user menu gesture.</summary>
     private const string PowerMenu = "key:win-x";
 
-    /// <summary>Indexes exact command IDs and displayed shortcuts once, outside search and paint.</summary>
-    private static readonly Dictionary<string, (SystemControl Control, string? Label)> ById;
-
-    /// <summary>Initializes static members of the <see cref="SystemControls"/> class.</summary>
-    static SystemControls()
-    {
-        ById = [with(Items.Count, StringComparer.Ordinal)];
-        foreach (var item in Items)
-        {
-            var label = WindowsControlLauncher.Shortcut(item.Target);
-            ById.Add(item.Id, (item, label));
-        }
-    }
-
     /// <summary>Gets all available controls.</summary>
     public static IReadOnlyList<SystemControl> Items { get; } = Array.AsReadOnly(
     [
@@ -306,13 +292,13 @@ public static class SystemControls
     /// <param name="id">The exact command identifier.</param>
     /// <returns>The keyboard equivalent, or null if none is registered.</returns>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public static string? Shortcut(string id) => ById.GetValueOrDefault(id).Label;
+    public static string? Shortcut(string id) => Lookup.Entries.GetValueOrDefault(id).Label;
 
     /// <summary>Restricts direct Settings requests to registered Windows Settings targets.</summary>
     /// <param name="id">Exact catalogue identifier.</param>
     /// <returns>Whether the identifier opens a Settings page.</returns>
     public static bool IsSettingsPage(string id) =>
-        ById.TryGetValue(id, out var entry) && entry.Control.Target.StartsWith("ms-settings:", StringComparison.Ordinal);
+        Lookup.Entries.TryGetValue(id, out var entry) && entry.Control.Target.StartsWith("ms-settings:", StringComparison.Ordinal);
 
     /// <summary>Matches a trimmed access filter against metadata or a displayed or compact chord.</summary>
     /// <param name="control">The catalogue action.</param>
@@ -322,15 +308,13 @@ public static class SystemControls
     {
         ArgumentNullException.ThrowIfNull(control);
         ArgumentNullException.ThrowIfNull(query);
-        if (control.Title.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || control.Id.Contains(query, StringComparison.OrdinalIgnoreCase)
-            || control.Target.Contains(query, StringComparison.OrdinalIgnoreCase))
+        if (control.MatchesMetadata(query))
         {
             return true;
         }
 
         return control.Target.StartsWith("key:", StringComparison.Ordinal)
-            && ById.GetValueOrDefault(control.Id).Label is { } chord
+            && Lookup.Entries.GetValueOrDefault(control.Id).Label is { } chord
             && MatchesChord(chord, query);
     }
 
@@ -380,7 +364,7 @@ public static class SystemControls
     {
         ArgumentNullException.ThrowIfNull(launcher);
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
-        if (!ById.TryGetValue(id, out var entry))
+        if (!Lookup.Entries.TryGetValue(id, out var entry))
         {
             throw new ArgumentException("Unknown control identifier.", nameof(id));
         }
@@ -391,7 +375,7 @@ public static class SystemControls
     /// <summary>Checks every field before a caller-supplied action reaches Windows.</summary>
     /// <param name="control">The candidate command.</param>
     /// <returns>Whether it matches the trusted catalogue entry.</returns>
-    internal static bool IsRegistered(SystemControl control) => ById.GetValueOrDefault(control.Id).Control == control;
+    internal static bool IsRegistered(SystemControl control) => Lookup.Entries.GetValueOrDefault(control.Id).Control == control;
 
     /// <summary>Looks up whole key names, or a chord fragment with arbitrary spacing around separators.</summary>
     /// <param name="chord">Registered shortcut as displayed.</param>
@@ -447,5 +431,24 @@ public static class SystemControls
         }
 
         return chord.TrimStart().StartsWith(query.TrimStart(), StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Defers shortcut resolution for callers that only enumerate the catalogue.</summary>
+    private static class Lookup
+    {
+        /// <summary>Initializes the ordinal command lookup exactly once.</summary>
+        static Lookup()
+        {
+            var items = Items;
+            Entries = [with(items.Count, StringComparer.Ordinal)];
+            for (var index = 0; index < items.Count; index++)
+            {
+                var item = items[index];
+                Entries.Add(item.Id, (item, WindowsControlLauncher.Shortcut(item.Target)));
+            }
+        }
+
+        /// <summary>Gets registered commands and their shortcut labels.</summary>
+        internal static Dictionary<string, (SystemControl Control, string? Label)> Entries { get; }
     }
 }

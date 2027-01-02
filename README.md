@@ -186,6 +186,8 @@ The optional command client talks to a running VeyloraRx session over a local na
 
 If a command reports `handler_failed`, its outcome is uncertain. Check the current state before retrying. VeyloraRx keeps listening for other commands and does not automatically repeat the failed request.
 
+Run `VeyloraRxCtl destinations` to [find Windows commands offline](docs/Windows-access.md#find-a-windows-command). Try `VeyloraRxCtl destinations display` or `VeyloraRxCtl destinations panel folder --json`. Listing commands leaves the desktop unchanged.
+
 Use `VeyloraRxCtl access shell:` to browse 20 [Explorer destinations](docs/Windows-access.md#explorer-destinations) or `VeyloraRxCtl folder downloads` to open Downloads directly. `folder` accepts a registered ID only. A `handed_off` response means Windows accepted the request or VeyloraRx queued shutdown.
 
 ## Project guides

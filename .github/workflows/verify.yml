@@ -63,6 +63,11 @@ jobs:
           tar.exe -xf "%PREVIEW_ZIP%" -C "%RUNNER_TEMP%\preview" VeyloraRxCtl.exe || exit /b 1
           "%RUNNER_TEMP%\preview\VeyloraRxCtl.exe" version --json || exit /b 1
           "%RUNNER_TEMP%\preview\VeyloraRxCtl.exe" help || exit /b 1
+          "%RUNNER_TEMP%\preview\VeyloraRxCtl.exe" panel --help --json > "%RUNNER_TEMP%\preview\invalid.json"
+          if not "%ERRORLEVEL%"=="2" exit /b 1
+          findstr /l /c:"invalid_usage" "%RUNNER_TEMP%\preview\invalid.json" || exit /b 1
+          "%RUNNER_TEMP%\preview\VeyloraRxCtl.exe" destinations panel folder --json > "%RUNNER_TEMP%\preview\routes.json" || exit /b 1
+          findstr /l /c:"panel folder-options" "%RUNNER_TEMP%\preview\routes.json" || exit /b 1
 
       - name: Retain the unsigned Windows x64 preview
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

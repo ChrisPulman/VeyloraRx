@@ -5,6 +5,9 @@
     <Description>VeyloraRx command client</Description>
     <ApplicationIcon>../../branding/icon-light.ico</ApplicationIcon>
   </PropertyGroup>
-  <ItemGroup><ProjectReference Include="../VeyloraRx.Ipc/VeyloraRx.Ipc.csproj" /></ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../VeyloraRx.Ipc/VeyloraRx.Ipc.csproj" />
+    <ProjectReference Include="../VeyloraRx.Controls/VeyloraRx.Controls.csproj" />
+  </ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="VeyloraRx.Tests" /></ItemGroup>
 </Project>

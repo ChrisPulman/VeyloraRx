@@ -9,4 +9,13 @@ namespace VeyloraRx.Controls;
 /// <param name="Title">The display title.</param>
 /// <param name="Target">The Windows destination or keyboard handoff.</param>
 [System.Diagnostics.DebuggerDisplay("{Title} ({Id})")]
-public sealed record SystemControl(string Id, string Title, string Target);
+public sealed record SystemControl(string Id, string Title, string Target)
+{
+    /// <summary>Searches registered names and targets without building the shortcut index.</summary>
+    /// <param name="query">The caller's trimmed filter.</param>
+    /// <returns>Whether any field contains the filter.</returns>
+    public bool MatchesMetadata(string query) =>
+        Title.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || Id.Contains(query, StringComparison.OrdinalIgnoreCase)
+        || Target.Contains(query, StringComparison.OrdinalIgnoreCase);
+}

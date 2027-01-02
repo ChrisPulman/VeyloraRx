@@ -6,6 +6,22 @@
 
 **Release invariant.** On each supported Windows 11 build, every feature the signed-in user can access on the stock desktop must remain reachable from VeyloraRx. Windows policy, privileges, optional components, hardware, account and edition still apply. A link to Settings does not substitute for a specific tray action, original notification reply, jump list or desktop switcher. Those require access to the real control.
 
+## Find a Windows command
+
+Run `VeyloraRxCtl destinations` without a running shell to list the 205 registered direct routes. Each line gives the command followed by a tab and the Windows title. To open a result with the shell running, pass just the command before the tab to `VeyloraRxCtl`.
+
+| Find | Command |
+| --- | --- |
+| All 20 Explorer locations | `VeyloraRxCtl destinations folder` |
+| Matching Control Panel entries | `VeyloraRxCtl destinations panel folder` |
+| Windows Settings pages related to displays | `VeyloraRxCtl destinations settings-page display` |
+| Native management tools | `VeyloraRxCtl destinations tool` |
+| A title across every category | `VeyloraRxCtl destinations File Explorer Options` |
+
+The optional first word selects a category. Remaining words form a case-insensitive substring filter on the title, control ID or registered target. For example, the Control Panel search returns `panel folder-options` for File Explorer Options. Append `--json` for the standard response envelope with the list in `result`. No matches yield an empty result. Filters use the same 1,024-character input limit as the access command.
+
+The list describes what this build can request. Windows edition, device support and local policy determine availability. For keyboard actions and interactive controls, use `VeyloraRxCtl access` in a running session.
+
 ## Current launch routes
 
 Select **Windows shortcuts and settings** in the launcher or open it with `VeyloraRxCtl access`. The optional argument filters titles, IDs, target names and keyboard shortcuts. Type `Win+Ctrl+Enter`, `Win +Ctrl+ Enter` or `Win + Ctrl + Enter` to find Narrator. Search for a complete key name such as `Esc` or `Print Screen` to find shortcuts that use it. A filter never executes a control. Select a row to invoke it.
