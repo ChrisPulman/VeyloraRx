@@ -161,12 +161,26 @@ internal sealed partial class Desktop
         }
     }
 
+    /// <summary>Checks indexed copy readiness.</summary>
+    /// <returns>Whether the indexed selection is current and idle.</returns>
+    private bool ReadyForIndexedCopy() => !_folderPending && CanCopyIndexed(_files);
+
     /// <summary>Stages the active folder selection without reopening or reloading the folder.</summary>
     /// <param name="key">Selected copy or move key.</param>
     private void StageCompactTransfer(FileGesture key)
     {
         const int Shift = 0x10;
         var text = KeyState(Shift) < 0;
+        if (_files.IsIndexed && !text)
+        {
+            if (key == FileGesture.Copy && ReadyForIndexedCopy())
+            {
+                _ = StageIndexedCopy(Panel, ListWindow, _files);
+            }
+
+            return;
+        }
+
         CaptureCompactSelection(text);
         if (text)
         {

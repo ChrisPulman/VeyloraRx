@@ -318,7 +318,8 @@ public sealed partial class DesktopTests
         fixture.Model.State.SetQuery("stale");
         fixture.Choose(1);
         host.FileToolbar(Desktop.FilesButton);
-        trace.Add((fixture.Count == 8 && fixture.Launches.Count == 0).ToString());
+        const int NavigationOnly = 6;
+        trace.Add((fixture.Count == NavigationOnly && !HasIndexedWrite(fixture) && fixture.Launches.Count == 0).ToString());
         host.Navigate(fixture.Data);
         fixture.Wait(InitialFileCount);
         fixture.Choose(1);

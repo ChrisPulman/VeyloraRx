@@ -602,7 +602,18 @@ internal sealed partial class Desktop
     private void RememberFolder()
     {
         _menuOrigin = default;
-        if (_folderPending || _files.Directory.Length == 0)
+        if (_folderPending)
+        {
+            return;
+        }
+
+        if (_files.IsIndexed)
+        {
+            _menuOrigin = (_files, State.Query, 0);
+            return;
+        }
+
+        if (_files.Directory.Length == 0)
         {
             return;
         }

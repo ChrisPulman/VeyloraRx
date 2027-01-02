@@ -305,19 +305,7 @@ internal sealed partial class Desktop
         AppendOpenCommands(menu, single);
 
         AppendFolderNavigation(menu, view, rows, browser?.FreeTabs ?? 0);
-        if (view.Directory.Length > 0 && _operation is null)
-        {
-            _ = AppendMenu(menu, disabled, (nuint)FilePart.Cut, $"Cu&t\tCtrl+{FileGestureBindings.Cut}");
-            _ = AppendMenu(menu, disabled, (nuint)FilePart.Copy, $"&Copy\tCtrl+{FileGestureBindings.Copy}");
-            _ = AppendMenu(menu, 0, (nuint)FilePart.Paste, $"&Paste here\tCtrl+{FileGestureBindings.Paste}");
-            var singleOnly = rows.Length == 1 ? 0U : 1U;
-            _ = AppendMenu(menu, singleOnly, (nuint)FilePart.Rename, "Rena&me…");
-            _ = AppendMenu(menu, singleOnly, CreateShortcut, "Create shortcut");
-            _ = AppendMenu(menu, disabled, (nuint)FilePart.Zip, "Compress to &ZIP…");
-            _ = AppendMenu(menu, 0, (nuint)FilePart.New, "New &folder…");
-            _ = AppendMenu(menu, 0, (nuint)FilePart.NewText, "New te&xt document…");
-        }
-
+        AppendEditCommands(menu, view, disabled, rows.Length);
         _ = AppendMenu(menu, disabled, (nuint)FilePart.CopyPath, $"Copy as pat&h\tCtrl+Shift+{FileGestureBindings.Copy}");
         _ = AppendMenu(menu, Separator, 0, string.Empty);
         _ = AppendMenu(menu, 0, MarkAll, $"Select &all\tCtrl+{FileGestureBindings.Select}");
@@ -331,6 +319,38 @@ internal sealed partial class Desktop
         _ = AppendMenu(menu, 0, (nuint)FilePart.Refresh, "&Refresh");
         _ = AppendMenu(menu, 0, (nuint)FilePart.Windows, "Show in Windows &Explorer");
         _ = AppendMenu(menu, disabled, (nuint)FilePart.Properties, "P&roperties\tAlt+Enter");
+    }
+
+    /// <summary>Offers destination operations only for a real folder.</summary>
+    /// <param name="menu">Native menu.</param>
+    /// <param name="view">Current list projection.</param>
+    /// <param name="disabled">Selection availability flag.</param>
+    /// <param name="count">Captured row count.</param>
+    private void AppendEditCommands(nint menu, FolderView view, uint disabled, int count)
+    {
+        var writable = view.Directory.Length > 0 && _operation is null;
+        if (writable)
+        {
+            _ = AppendMenu(menu, disabled, (nuint)FilePart.Cut, $"Cu&t\tCtrl+{FileGestureBindings.Cut}");
+        }
+
+        if (writable || CanCopyIndexed(view))
+        {
+            _ = AppendMenu(menu, disabled, (nuint)FilePart.Copy, $"&Copy\tCtrl+{FileGestureBindings.Copy}");
+        }
+
+        if (!writable)
+        {
+            return;
+        }
+
+        _ = AppendMenu(menu, 0, (nuint)FilePart.Paste, $"&Paste here\tCtrl+{FileGestureBindings.Paste}");
+        var singleOnly = count == 1 ? 0U : 1U;
+        _ = AppendMenu(menu, singleOnly, (nuint)FilePart.Rename, "Rena&me…");
+        _ = AppendMenu(menu, singleOnly, CreateShortcut, "Create shortcut");
+        _ = AppendMenu(menu, disabled, (nuint)FilePart.Zip, "Compress to &ZIP…");
+        _ = AppendMenu(menu, 0, (nuint)FilePart.New, "New &folder…");
+        _ = AppendMenu(menu, 0, (nuint)FilePart.NewText, "New te&xt document…");
     }
 
     /// <summary>Opens a validated item's parent without launching the item or reading it on the UI thread.</summary>

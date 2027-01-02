@@ -200,6 +200,8 @@ The command accepts physical file lists in Windows Unicode or ANSI format up to 
 
 ### Copy files to Windows
 
+In connected-drive search results, select up to 1,024 files from any combination of folders. Use **Ctrl+C**, the context menu or **Actions → Copy** in compact Files. Open a destination folder before pasting. Search results cannot receive a paste, and the Actions menu keeps the previous folder out of scope. To move or rename a file, use **Open file location** first.
+
 Choose **Copy** or press **Ctrl+C** in either file list, then paste in Windows Explorer or another app that accepts files. VeyloraRx puts the selected paths on the Windows clipboard as [CF_HDROP](https://learn.microsoft.com/en-us/windows/win32/shell/clipboard#cf_hdrop) in display order. Other apps can read these paths. Copying the list does not open file contents. The receiving app handles the transfer.
 
 The list can contain up to 1,024 paths and occupy up to 1 MiB including the header and terminators. If Windows cannot accept the list, VeyloraRx alerts you and keeps the selection available for internal paste. Retry **Copy** before pasting in another app.

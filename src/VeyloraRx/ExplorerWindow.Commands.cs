@@ -816,6 +816,11 @@ internal sealed partial class Desktop
             if (Directory.Length == 0 || _host._operation is not null)
             {
                 _status = "Open a folder and wait for any current operation to finish.";
+                if (part == FilePart.Copy && BrowserMenuReady && _host.CanCopyIndexed(_view))
+                {
+                    _status = _host.StageIndexedCopy(Window, _list, _view) ? "Ready to paste" : "Select up to 1,024 items.";
+                }
+
                 Repaint();
                 return;
             }
