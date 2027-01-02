@@ -25,7 +25,7 @@ public sealed partial class DesktopTests
     public async Task FileContextWorkflows()
     {
         var trace = await SessionTrace(TraceFileMenuCommands);
-        await Assert.That(trace).IsEqualTo("True|True|True|True|True|True|True|True|True|True|True|True");
+        await Assert.That(trace).IsEqualTo("True|True|True|True|True|True|True|True|True|True|True|True|True");
     }
 
     /// <summary>Changing the native selection or choosing a disabled or absent action must cancel the command.</summary>
@@ -148,7 +148,7 @@ public sealed partial class DesktopTests
         trace.Add((fixture.FileWrites[0].Paths[0] == fixture.File).ToString());
         Show((int)FilePart.Cut);
         trace.Add((fixture.FileWrites.Count == 1 && File.Exists(fixture.File)).ToString());
-        foreach (var part in new[] { FilePart.New, FilePart.NewText, FilePart.Zip, FilePart.Rename })
+        foreach (var part in new[] { FilePart.New, FilePart.NewText, FilePart.NewBitmap, FilePart.Zip, FilePart.Rename })
         {
             Show((int)part);
             trace.Add((fixture.Count == 1 && host.ResultAt(0).Title.Length > 0).ToString());

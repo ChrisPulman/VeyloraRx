@@ -10,6 +10,9 @@ internal enum FilePart
     /// <summary>Hidden inspector.</summary>
     None = 0,
 
+    /// <summary>Menu command for creating an empty colour bitmap.</summary>
+    NewBitmap = 222,
+
     /// <summary>Menu and keyboard command outside the toolbar control range.</summary>
     Preview = 223,
 

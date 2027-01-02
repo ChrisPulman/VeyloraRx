@@ -42,6 +42,9 @@ internal sealed partial class Desktop
     /// <summary>Create a text document.</summary>
     private const string NewTextAction = "new-text";
 
+    /// <summary>Creates a staged blank bitmap.</summary>
+    private const string NewBitmapAction = "new-bitmap";
+
     /// <summary>Create a ZIP archive from the current selection.</summary>
     private const string ZipAction = "zip";
 
@@ -210,7 +213,7 @@ internal sealed partial class Desktop
                 break;
             }
 
-            case RenameAction or "new" or NewTextAction or ZipAction:
+            case RenameAction or "new" or NewTextAction or NewBitmapAction or ZipAction:
             {
                 EnterFileName(command);
                 return;
@@ -265,6 +268,11 @@ internal sealed partial class Desktop
         if (command == ZipAction)
         {
             return $"{message} An interrupted ZIP may leave a .partial file in {destination}.";
+        }
+
+        if (command == NewBitmapAction)
+        {
+            return $"{message} An interrupted bitmap may leave a .partial file in {destination}.";
         }
 
         if (command == "copy")
@@ -353,6 +361,12 @@ internal sealed partial class Desktop
             case ShortcutAction:
             {
                 ExplorerFiles.CreateShortcut(source, destination, meter.Token);
+                break;
+            }
+
+            case NewBitmapAction:
+            {
+                ExplorerFiles.NewBitmap(destination, name, meter);
                 break;
             }
 
@@ -449,6 +463,7 @@ internal sealed partial class Desktop
         var label = command switch
         {
             NewTextAction => "Create text file (.txt)",
+            NewBitmapAction => "Create bitmap image (.bmp)",
             ZipAction => "Create ZIP archive (.zip)",
             RenameAction => "Rename selected item",
             _ => "Create folder",
@@ -704,10 +719,13 @@ internal sealed partial class Desktop
         commands.Add(new("New folder", FileAction, "new"));
         commands.Add(new("New text file", FileAction, NewTextAction));
         AddArchiveAction(commands);
-        if (!_folderPending && _files.Directory.Length > 0)
+        if (_folderPending || _files.Directory.Length == 0)
         {
-            commands.Add(new("Copy from Windows clipboard   ·   Ctrl+Shift+V", FileAction, WindowsPaste));
+            return;
         }
+
+        commands.Add(new("New bitmap image", FileAction, NewBitmapAction));
+        commands.Add(new("Copy from Windows clipboard   ·   Ctrl+Shift+V", FileAction, WindowsPaste));
     }
 
     /// <summary>Offers archive creation for a fully captured selection or an empty folder.</summary>
@@ -727,7 +745,7 @@ internal sealed partial class Desktop
     /// <param name="row">Current selection.</param>
     private void FileChoice(in Tile row)
     {
-        if (_fileMode is RenameAction or "new" or NewTextAction or ZipAction)
+        if (_fileMode is RenameAction or "new" or NewTextAction or NewBitmapAction or ZipAction)
         {
             BeginFileOperation(_fileMode, State.Query);
         }
@@ -784,7 +802,7 @@ internal sealed partial class Desktop
         {
             ZipAction => !string.IsNullOrEmpty(_fileSelection.Target) ? [_fileSelection.Target] : _menuPaths,
             RenameAction => [_fileSelection.Target],
-            "new" or NewTextAction => [string.Empty],
+            "new" or NewTextAction or NewBitmapAction => [string.Empty],
             _ => _transfer,
         };
         var destination = _directory;

@@ -460,7 +460,7 @@ internal sealed partial class Desktop
                     break;
                 }
 
-                case >= (int)FilePart.Preview and < (int)FilePart.End:
+                case >= (int)FilePart.NewBitmap and < (int)FilePart.End:
                 {
                     Activate((FilePart)id);
                     break;
@@ -808,6 +808,10 @@ internal sealed partial class Desktop
             else if (part == FilePart.NewText)
             {
                 Entry(NewTextAction, "New text file.txt");
+            }
+            else if (part == FilePart.NewBitmap)
+            {
+                Entry(NewBitmapAction, "New bitmap image.bmp");
             }
             else if (part == FilePart.Zip)
             {

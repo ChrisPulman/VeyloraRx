@@ -46,6 +46,12 @@ Folder navigation accepts up to eight folders or drives. If the selection includ
 
 Properties asks Windows for the selected path’s [registered property sheet](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/ns-shellapi-shellexecuteinfow). Windows chooses the tabs for the file type and installed extensions. If Windows rejects the request, VeyloraRx reports the error and leaves the file unopened.
 
+## New bitmap image
+
+Open a folder, right-click the file list and choose **New bitmap image…**. In compact Files, choose **Actions → New bitmap image**. Enter a name and press **Enter**. VeyloraRx adds `.bmp` if needed. The new file contains a white 256 × 256 canvas in 24-bit colour. Use **Open with…** to choose an editor.
+
+The worker writes and flushes a temporary file in the same folder before giving it the final name. An existing item keeps its name and contents. An interruption or a name conflict during publication can leave a `.VeyloraRx-*.partial` file for inspection. Use Windows Explorer for linked or provider-managed folders that reject this operation.
+
 ## Create shortcut
 
 In the compact file list or a standalone Explorer window, select up to 1,024 files and folders, press **Shift+F10** and choose **Create shortcut** or **Create shortcuts**. For example, selecting `Guide.pdf` creates `Guide.pdf - Shortcut.lnk` in the same folder. The command requires a loaded folder and an idle transfer worker. It does not launch the item or replace an existing shortcut. Rename the existing shortcut first if you want another one.
@@ -90,7 +96,7 @@ Right-click a file or folder in either view, or use **Shift+F10** or the **Menu*
 | 1–8 folders or drives | **Open in new window** opens one tab per folder in display order. Standalone Explorer also offers **Open in new tabs** when every folder fits in the current window. Including a file removes both commands. |
 | Up to 1,024 items in a folder | **Cut**, **Copy**, **Copy as path** and **Compress to ZIP**. Cut stages a move within VeyloraRx. It leaves the originals in place until you paste. |
 | Folder list | **Select files only** and **Select folders only** act on all visible results, including rows outside the viewport. **Select same type** requires one selected item. **Select same size** and **Select same attributes** require one file. They match the exact byte length or the full Windows attribute flags across the filtered folder. Neither command reads file contents or identifies duplicates. |
-| Folder background | **Paste here**, **New folder** and **New text document**. Paste targets the open directory, even when another folder is selected. |
+| Folder background | **Paste here**, **New folder**, **New text document** and **New bitmap image**. Paste targets the open directory, even when another folder is selected. |
 | Any list | **Refresh**, **Select all**, **Select none**, **Invert selection** and **Show in Windows Explorer**. Use Windows Explorer for sharing, deletion, provider commands and installed extensions. |
 
 The popup checks the selection again after Windows returns the command. Changing the selected rows or replacing the folder view cancels the action. Reveal, session lock and shutdown dismiss the menu. Folder editing commands are unavailable during transfers and in drive search or the drive picker.
@@ -214,7 +220,7 @@ Select **VeyloraRx File Explorer** or run `VeyloraRxCtl files` while VeyloraRx i
 | Change the list | Choose **View**. Switch between details and compact rows, show hidden and system entries or sort by name, newest modification, largest size or file type. Select the current order again to reverse it. Folders come first in either direction. |
 | Copy a file or folder | Select an item and choose **Actions → Copy file** or **Copy folder**. Browse to another folder and choose **Actions → Paste here**. |
 | Move a file or directory | Choose **Move to another folder** and then **Paste here** on the same volume. |
-| Rename or create | Use **Rename**, **New folder** or **New text file**, enter one name and press **Enter**. |
+| Rename or create | Use **Rename**, **New folder**, **New text file** or **New bitmap image**, enter one name and press **Enter**. |
 | Open the Windows shell | Use **Actions → Open in Windows File Explorer**. This is also the route for copying trees with links or cloud placeholders, crossing volumes during a move, deleting, editing permissions and using shell extensions. |
 
 **Open with…** passes the selected file path directly to the [Windows application chooser](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shopenwithdialog) with [OAIF_EXEC](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/ns-shlobj_core-openasinfo). VeyloraRx requests no association change. If the chooser fails, VeyloraRx reports the error and leaves the file unopened.

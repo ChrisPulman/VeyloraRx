@@ -207,14 +207,14 @@ public sealed partial class DesktopTests
         fixture.Wait(InitialFileCount);
         fixture.Model.State.Select(1);
         host.FileToolbar(Desktop.FilesButton);
-        const int FileActions = 16;
+        const int FileActions = 17;
         trace.Add((fixture.Count == FileActions).ToString());
         host.FileCommand("copy-file");
         fixture.Wait(InitialFileCount);
         host.Navigate(fixture.Child);
         fixture.Wait(0);
         host.FileToolbar(Desktop.FilesButton);
-        const int PasteActions = 11;
+        const int PasteActions = 12;
         trace.Add((fixture.Count == PasteActions).ToString());
         host.FileCommand(PasteCommand);
         fixture.Complete();
@@ -346,7 +346,7 @@ public sealed partial class DesktopTests
         host.Navigate(fixture.Child);
         fixture.Wait(0);
         host.FileToolbar(Desktop.FilesButton);
-        const int EmptyFolderActions = 10;
+        const int EmptyFolderActions = 11;
         trace.Add((fixture.Count == EmptyFolderActions).ToString());
         host.FileToolbar(Desktop.ViewButton);
         trace.Add((fixture.Count == 6).ToString());

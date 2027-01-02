@@ -33,7 +33,7 @@ internal sealed partial class Desktop
     /// <returns>The worker's own counters.</returns>
     private TransferMeter BeginProgress(string command, int total, CancellationToken token)
     {
-        if (command is not ("copy" or "move" or ZipAction))
+        if (command is not ("copy" or "move" or ZipAction or NewBitmapAction))
         {
             return new(token);
         }
@@ -41,11 +41,12 @@ internal sealed partial class Desktop
         _activity = command switch
         {
             ZipAction => "Compressing",
+            NewBitmapAction => "Creating bitmap",
             "move" => "Moving",
             _ => "Copying",
         };
         _transferTotal = total;
-        _meter = new(token, Bar) { StagingName = command is "copy" or ZipAction ? ExplorerFiles.NewStagingName() : null };
+        _meter = new(token, Bar) { StagingName = command is "copy" or ZipAction or NewBitmapAction ? ExplorerFiles.NewStagingName() : null };
         UpdateProgress();
         return _meter;
     }
