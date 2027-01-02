@@ -37,7 +37,7 @@ internal sealed class ExplorerTooltips : IDisposable
     /// <param name="control">Child whose caption describes its action.</param>
     internal unsafe void Add(nint control)
     {
-        var tool = new Tool { Size = (uint)sizeof(Tool), Flags = 0x11, Parent = _parent, Id = (nuint)control, Text = -1 };
+        var tool = new Tool { Size = (uint)sizeof(Tool), Flags = 0x11, Parent = _parent, Id = (nuint)control, Bounds = default, Instance = 0, Text = -1, Parameter = 0 };
         _ = SendMessage(Window, 0x0432, 0, (nint)(&tool));
     }
 
@@ -48,7 +48,7 @@ internal sealed class ExplorerTooltips : IDisposable
     {
         var request = (Description*)notification;
         const uint GetDescription = unchecked((uint)-530);
-        if (request->Window != Window || request->Code != GetDescription)
+        if (notification == 0 || request->Window != Window || request->Code != GetDescription)
         {
             return false;
         }
@@ -59,7 +59,7 @@ internal sealed class ExplorerTooltips : IDisposable
         return true;
     }
 
-    /// <summary>Native TOOLINFOW layout.</summary>
+    /// <summary>TOOLINFOW through lParam for compatibility with both classic and themed common controls.</summary>
     [StructLayout(LayoutKind.Sequential)]
     internal readonly record struct Tool
     {
@@ -86,9 +86,6 @@ internal sealed class ExplorerTooltips : IDisposable
 
         /// <summary>Gets optional application data.</summary>
         internal nint Parameter { get; init; }
-
-        /// <summary>Gets the reserved native field.</summary>
-        internal nint Reserved { get; init; }
     }
 
     /// <summary>Native NMTTDISPINFOW layout with its inline caption buffer.</summary>

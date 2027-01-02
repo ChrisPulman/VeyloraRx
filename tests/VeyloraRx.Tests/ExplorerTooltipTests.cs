@@ -15,7 +15,7 @@ public sealed partial class DesktopTests
     public async Task ExplorerNativeTooltips()
     {
         var trace = await SessionTrace(TraceNativeTooltips);
-        await Assert.That(trace).IsEqualTo("True|True|Back|View (Tiles)|True|True|True|True");
+        await Assert.That(trace).IsEqualTo("True|True|Back|View (Tiles)|True|True|True|True|True");
     }
 
     /// <summary>Uses the real tooltip common control without interactive pointer input.</summary>
@@ -27,7 +27,8 @@ public sealed partial class DesktopTests
         WaitBrowser(fixture, browser, InitialFileCount);
         var tips = browser.Tooltips;
         var control = GetDlgItem(browser.Window, (int)FilePart.Back);
-        var tool = new ExplorerTooltips.Tool { Size = (uint)sizeof(ExplorerTooltips.Tool), Parent = browser.Window, Id = (nuint)control };
+        char* caption = stackalloc char[ExplorerTooltips.Description.Capacity];
+        var tool = new ExplorerTooltips.Tool { Size = (uint)sizeof(ExplorerTooltips.Tool), Flags = 1, Parent = browser.Window, Id = (nuint)control, Text = (nint)caption };
         var trace = new List<string> { (SendMessage(tips.Window, 0x0435, 0, (nint)(&tool)) != 0).ToString() };
         trace.Add(((tool.Flags & 0x11) == 0x11).ToString());
         const int NotificationBytes = 256;
@@ -49,6 +50,7 @@ public sealed partial class DesktopTests
         request.Window = browser.Tooltips.Window;
         trace.Add((browser.Handle(0x004E, 0, (nint)storage) == 0 && new string((char*)request.Text) == "View (Tiles)").ToString());
         trace.Add((GetClientRect(tips.Window, out _) != 0).ToString());
+        trace.Add((!tips.Describe(0)).ToString());
         return trace;
     }
 }
