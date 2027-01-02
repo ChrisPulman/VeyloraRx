@@ -96,6 +96,18 @@ internal sealed partial class Desktop
             var left = padding + (span * position / tiles);
             Place(strip.Buttons[index], left, top, padding + (span * (position + 1) / tiles) - left, height);
         }
+
+        // Moving overlapping child windows can preserve pixels copied from their old neighbours.
+        // Repaint the final layout, including every child, after all positions have settled.
+        RedrawSurface(dock);
+    }
+
+    /// <summary>Repaints a complete surface and its child controls after their layout settles.</summary>
+    /// <param name="window">Surface whose retained client pixels are stale.</param>
+    private static void RedrawSurface(nint window)
+    {
+        const uint RepaintChildren = 0x0085;
+        _ = RedrawWindow(window, 0, 0, RepaintChildren);
     }
 
     /// <summary>Selects themed icon painting for footers and ordinary label painting elsewhere.</summary>

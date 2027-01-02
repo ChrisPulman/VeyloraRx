@@ -47,6 +47,8 @@ Enable **Auto-hide dock** in Settings to keep a thin pointer target at the edge 
 
 Use **Task View** to manage Windows desktops. Search for **New virtual desktop**, **Previous desktop** or **Next desktop** to use Windows desktop shortcuts. **Show Windows controls** keeps the original Windows shell within reach.
 
+In **Windows**, use **Close view** to dismiss the switcher while keeping the selected application open. Live previews stay in place as a transfer updates its progress in the window title.
+
 Right-click a running app on the dock and choose **Close window**. For a group, choose a window by title or select **Close all windows** to close the group on that dock. Apps can ask you to save changes or decline the request. A pin with no running window has no close command.
 
 The dock shows your pinned apps first, even when they’re closed. Select a pin to launch it. A running app with several windows on one display gets a count. Select the group to choose a window. Pins to executables and packaged apps join their matching windows. A local shortcut can join a running app when it names an executable without arguments. Other shortcuts stay separate. Launching a closed app always uses the original pin.

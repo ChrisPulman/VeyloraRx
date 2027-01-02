@@ -60,6 +60,7 @@ internal sealed partial class Desktop
         }
 
         _ = ShowWindow(Panel, ShowNormal);
+        RedrawSurface(Panel);
     }
 
     /// <summary>Starts a transition using the last successfully positioned panel.</summary>

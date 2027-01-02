@@ -38,9 +38,7 @@ public sealed partial class DesktopTests
         const int ExpectedCopies = 3;
         var writes = fixture.FileWrites;
         _ = SendMessage(list, SetBrowserSelection, 1, 0);
-        browser.Activate(FilePart.Copy);
-        browser.Activate(FilePart.Cut);
-        browser.Activate(FilePart.Paste);
+        TryClipboardActions(browser);
         var trace = new List<string> { ((writes.Count, fixture.FileReads.Count) == (0, 0)).ToString() };
 
         _ = SetWindowText(search, "IndexedCopy");
@@ -57,6 +55,8 @@ public sealed partial class DesktopTests
             copyEnabled = (GetMenuState(menu, (uint)FilePart.Copy, 0) & Unavailable) == 0;
             cutUnavailable = (GetMenuState(menu, (uint)FilePart.Cut, 0) & Unavailable) != 0;
             pasteUnavailable = (GetMenuState(menu, (uint)FilePart.Paste, 0) & Unavailable) != 0;
+            browser.RefreshIndex();
+            WaitBrowser(fixture, browser, InitialFileCount);
             return (int)FilePart.Copy;
         };
         _ = SendMessage(browser.Window, Desktop.FileContextMessage, (nuint)list, -1);
@@ -68,9 +68,7 @@ public sealed partial class DesktopTests
         trace.Add(browser.Key(key).ToString());
         trace.Add((writes.Count == ExpectedCopies && writes[^1].Owner == browser.Window && ContainsBothHits(writes[^1].Paths, first, second)).ToString());
         _ = SendMessage(list, SetBrowserSelection, 0, -1);
-        browser.Activate(FilePart.Copy);
-        browser.Activate(FilePart.Cut);
-        browser.Activate(FilePart.Paste);
+        TryClipboardActions(browser);
         trace.Add(((writes.Count, fixture.FileReads.Count) == (ExpectedCopies, 0)).ToString());
 
         using var destination = fixture.Host.OpenExplorer(fixture.Child);
@@ -94,5 +92,14 @@ public sealed partial class DesktopTests
         _ = SendMessage(list, SetBrowserSelection, 1, -1);
         browser.RefreshIndex();
         WaitBrowser(fixture, browser, InitialFileCount);
+    }
+
+    /// <summary>Checks copy, cut and paste commands with no transferable selection.</summary>
+    /// <param name="browser">Isolated browser.</param>
+    private static void TryClipboardActions(Desktop.ExplorerWindow browser)
+    {
+        browser.Activate(FilePart.Copy);
+        browser.Activate(FilePart.Cut);
+        browser.Activate(FilePart.Paste);
     }
 }

@@ -150,6 +150,7 @@ internal sealed partial class Desktop
         }
 
         _ = SetWindowText(Panel, $"VeyloraRx  /  {page}");
+        ArrangeViewClose();
         _ = SendText(Edit, 0x1501, 1, page == ShellPage.Search ? "Search apps, files and commands" : $"Filter {page}");
         Refresh();
         ShowPanel(IsWindowVisible(Panel) == 0 && MotionAllowed());

@@ -35,6 +35,9 @@ internal sealed partial class Desktop
         /// <summary>Native frame.</summary>
         private readonly OwnedWindow _owner;
 
+        /// <summary>Native hover descriptions for browser controls.</summary>
+        private readonly ExplorerTooltips _tooltips;
+
         /// <summary>Materialized buttons and their last placements.</summary>
         private readonly (nint Handle, NativeRect Bounds)[] _buttons = new (nint Handle, NativeRect Bounds)[FilePart.End - FilePart.Back];
 
@@ -141,11 +144,15 @@ internal sealed partial class Desktop
         {
             _host = host;
             _owner = new(handle);
+            _tooltips = new(handle);
             _colors = new(host._model.Settings.Theme, (int)GetDpiForWindow(handle));
         }
 
         /// <summary>Gets the browser frame.</summary>
         internal nint Window => _owner.Window;
+
+        /// <summary>Gets native hover descriptions owned by this frame.</summary>
+        internal ExplorerTooltips Tooltips => _tooltips;
 
         /// <summary>Gets a value indicating whether the current folder has settled.</summary>
         internal bool Ready => !_pending;
@@ -183,6 +190,7 @@ internal sealed partial class Desktop
 
             _host.ReleaseUnusedFileIcons();
             _host.ForgetChildren(Window);
+            _tooltips.Dispose();
             _owner.Dispose();
             _colors.Dispose();
             _stop.Dispose();
@@ -211,6 +219,7 @@ internal sealed partial class Desktop
             _ = SendMessage(_address, Limit, InputLength, 0);
             _ = _host.Child(Window, ActionButton, "Open");
             _ = _host.Child(Window, Exposure, "Hidden files");
+            _tooltips.Add(GetDlgItem(Window, Exposure));
             _ = _host.Child(Window, CancelTransferButton, "Cancel file operation");
             _tabs.Visit(directory);
             if (!_tabs.AddFolders(additional))
@@ -273,7 +282,7 @@ internal sealed partial class Desktop
         /// <param name="data">Second argument.</param>
         /// <returns>Native result.</returns>
         internal nint Handle(uint message, nuint word, nint data) =>
-            _dragRow >= 0 && DragMessage(message, word, data) ? 0 : FrameMessage(message, word, data);
+            (message == 0x004E && _tooltips.Describe(data)) || (_dragRow >= 0 && DragMessage(message, word, data)) ? 0 : FrameMessage(message, word, data);
 
         /// <summary>Applies the latest generation only, on the window thread.</summary>
         /// <param name="generation">Read generation.</param>
@@ -428,6 +437,7 @@ internal sealed partial class Desktop
                     if (bounds.Right > bounds.Left)
                     {
                         button = (_host.Child(Window, (int)part, label, bounds: bounds), bounds);
+                        _tooltips.Add(button.Handle);
                     }
 
                     continue;
