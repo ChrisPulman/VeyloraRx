@@ -352,7 +352,7 @@ internal sealed partial class Desktop
 
             case ShortcutAction:
             {
-                ExplorerFiles.CreateShortcut(source, meter.Token);
+                ExplorerFiles.CreateShortcut(source, destination, meter.Token);
                 break;
             }
 

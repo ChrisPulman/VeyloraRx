@@ -9,18 +9,19 @@ namespace VeyloraRx.Windows;
 /// <summary>Creates native file references without invoking the selected item.</summary>
 public static partial class ExplorerFiles
 {
-    /// <summary>Writes a new sibling shortcut through the Windows shell link implementation.</summary>
+    /// <summary>Writes a new shortcut in the chosen folder through the Windows shell link implementation.</summary>
     /// <param name="source">Selected file or directory.</param>
+    /// <param name="directory">Loaded destination folder.</param>
     /// <param name="token">Transfer cancellation.</param>
     /// <exception cref="IOException">The destination is occupied or Windows cannot save the shortcut.</exception>
-    internal static unsafe void CreateShortcut(string source, CancellationToken token)
+    internal static unsafe void CreateShortcut(string source, string directory, CancellationToken token)
     {
         const int SetPath = 20;
         const uint InProcess = 1;
         token.ThrowIfCancellationRequested();
         var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
+        var destination = $"{Destination(path, directory)} - Shortcut.lnk";
         _ = File.GetAttributes(path);
-        var destination = $"{path} - Shortcut.lnk";
         if (Path.Exists(destination))
         {
             throw new IOException("A shortcut with this name already exists.");
@@ -38,7 +39,7 @@ public static partial class ExplorerFiles
                 CheckShortcutResult(((delegate* unmanaged[Stdcall]<nint, char*, int>)methods[SetPath])(link, target));
             }
 
-            var staging = Path.Join(Path.GetDirectoryName(path), NewStagingName());
+            var staging = Path.Join(Path.GetDirectoryName(destination), NewStagingName());
             token.ThrowIfCancellationRequested();
             SaveShortcut(link, staging);
             PublishCopy(staging, destination, token);

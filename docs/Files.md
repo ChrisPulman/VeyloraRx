@@ -46,9 +46,13 @@ Properties asks Windows for the selected path’s [registered property sheet](ht
 
 ## Create shortcut
 
-In the compact file list or a standalone Explorer window, select one file or folder, press **Shift+F10** and choose **Create shortcut**. For example, selecting `Guide.pdf` creates `Guide.pdf - Shortcut.lnk` in the same folder. The command requires a loaded folder and an idle transfer worker. It does not launch the item or replace an existing shortcut. Rename the existing shortcut first if you want another one.
+In the compact file list or a standalone Explorer window, select up to 1,024 files and folders, press **Shift+F10** and choose **Create shortcut** or **Create shortcuts**. For example, selecting `Guide.pdf` creates `Guide.pdf - Shortcut.lnk` in the same folder. The command requires a loaded folder and an idle transfer worker. It does not launch the item or replace an existing shortcut. Rename the existing shortcut first if you want another one.
 
-The worker saves the link to a new sibling `.partial` file through a [Windows file stream](https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/nf-shlwapi-shcreatestreamonfileex). It closes the stream and checks cancellation before publishing the final name. A crash or a competing write can leave a partial file. The original target stays in place.
+To place links elsewhere, copy the selection, open the destination folder, press **Shift+F10** and choose **Paste shortcuts**. This uses the same source as Paste. A pending VeyloraRx selection takes priority. Hold **Shift** when choosing the command to read the Windows file clipboard instead. A pending cut remains staged. Creating links leaves the source items in place, and a later move can change where the links point.
+
+The worker creates links in order and stops on the first collision, error or cancellation. Links already published stay in place. Two sources with the same leaf name produce a collision in the destination.
+
+The worker saves the link to a new `.partial` file in the destination folder through a [Windows file stream](https://learn.microsoft.com/en-us/windows/win32/api/shlwapi/nf-shlwapi-shcreatestreamonfileex). It closes the stream and checks cancellation before publishing the final name. A crash or a competing write can leave a partial file. The original target stays in place.
 
 ## ZIP archives
 
