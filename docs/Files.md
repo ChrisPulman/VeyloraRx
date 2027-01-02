@@ -387,7 +387,23 @@ The [Native AOT probe](../tools/ProfileOverlay.cs) publishes 8,192 synthetic cha
 
 The full traversal timings overlap. The main latency saving comes from stopping early. Byte counts cover traversal on the calling thread with a prebuilt callback. Parsing, allocating final results, file reads, database access and rendering are outside the measurement. Run `dotnet publish tools/ProfileOverlay.cs -c Release -r win-x64 -o artifacts/overlay`, then `artifacts\overlay\ProfileOverlay.exe`.
 
-### Text search costs
+### Folder path filters
+
+Use `ext:` or `ext:.` to find names without an extension in folders and indexed drives. Combine this with other terms, for example `name:read ext: content:needle`.
+
+Folder searches check snapshot metadata first. A `path:` condition uses a stack buffer up to 512 characters including separator capacity, then a cleared array pool rental for longer paths. Only candidates that survive the filters and need a content read require a full path string.
+
+Run the [Native AOT probe](../tools/ProfileContent.cs) with `--folder-paths` to repeat the filter measurements without disk I/O. Each Windows x64 run measures 100,000 evaluations of one synthetic row after warmup. These ranges cover two runs of each build in alternating order (baseline, updated, updated, baseline).
+
+| Predicate | Previous median ms | Updated median ms | Previous bytes | Updated bytes |
+| --- | ---: | ---: | ---: | ---: |
+| Matching path and extension | 12.65–20.07 | 12.63–12.77 | 8,000,000 | 0 |
+| Missing path and matching extension | 12.48–18.68 | 12.93–14.15 | 8,000,000 | 0 |
+| Size rejects content candidate | 6.87–7.74 | 3.49–3.77 | 8,000,000 | 0 |
+
+Path timings overlap. These figures isolate predicate costs and omit enumeration, query parsing, content reads, result storage and rendering.
+
+## Text search costs
 
 The [Windows x64 Native AOT probe](../tools/ProfileContent.cs) compares the original per-term reader with the single-pass scanner. Each case puts all matches at the end of a UTF-8 file. The first read is 4 KiB. Only an unfinished search rents a 32 KiB read-ahead buffer. The scanner checks for a newer query every 4 KiB of decoding, preserves incomplete Unicode scalars and clears the rented buffers before returning them. A synchronous read can delay cancellation.
 
