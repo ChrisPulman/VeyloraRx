@@ -2,6 +2,16 @@
 
 The release checks include simulated taskbars, a separate Native AOT guard process and isolated Windows desktop tests. Destructive tests against a real Explorer session still require a disposable Windows VM.
 
+## Packaged host loss on a disposable Windows runner
+
+[Windows verification](../.github/workflows/verify.yml) runs the [takeover probe](../tools/ProbeTakeover.cs) after the safe-mode checks on a GitHub-hosted Windows Server VM. The probe requires an explicit takeover argument, hosted job context, no previous VeyloraRx instance, no pending session journal and a verified visible Explorer primary. A missing baseline fails the job.
+
+The probe records each visible Explorer taskbar and starts the packaged desktop normally. It requires takeover status, hidden original handles and both journal copies identifying the exact host and captured taskbars. A second launch with `--safe` and an independent `--restore` must each reveal Windows, retire the journal and leave the first host available for explicit Resume. The probe checks ownership again after each Resume.
+
+The probe then terminates only the host it started. The separate guard must exit successfully and restore visibility of the same Explorer windows without assistance. The elapsed sample includes process exit and verification. A subsequent independent repair must succeed with no remaining journal. A repair attempted during failure cleanup cannot turn a failed check into a pass.
+
+This checks the runner's actual shell session. Windows 11 hardware, physical emergency shortcuts, Explorer restart, guard loss and interrupted startup require separate evidence. Never run the takeover probe on a working desktop.
+
 ## Automated coverage
 
 The guard walks at most 128 taskbar candidates across both classes, including hidden and unverified windows. A repeated handle or an additional candidate invalidates the entire walk before identity checks. Discovery uses a fixed stack buffer and copies only accepted handles to the result. An empty result keeps takeover disarmed.
