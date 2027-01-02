@@ -10,11 +10,14 @@ namespace VeyloraRx.Tests;
 [GeneratedComClass]
 internal sealed partial class CancelSource : IDropSource
 {
-    /// <inheritdoc/>
-    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public int QueryContinueDrag(int escape, uint keys) => 0x40101;
+    /// <summary>Gets whether to simulate a managed callback failure at the COM boundary.</summary>
+    internal bool Fail { get; init; }
 
     /// <inheritdoc/>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public int GiveFeedback(uint effect) => 0x40102;
+    public int QueryContinueDrag(int escape, uint keys) => Fail ? throw new OperationCanceledException() : 0x40101;
+
+    /// <inheritdoc/>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public int GiveFeedback(uint effect) => Fail ? throw new OperationCanceledException() : 0x40102;
 }

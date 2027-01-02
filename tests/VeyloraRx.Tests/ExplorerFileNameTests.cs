@@ -53,7 +53,7 @@ public sealed partial class DesktopTests
             const int Bits = 16;
             var calls = 0;
             using var signal = new ManualResetEvent(false);
-            using var fixture = new FilesFixture(reveal: signal, drag: (_, _) =>
+            using var fixture = new FilesFixture(reveal: signal, drag: (_, _, _) =>
             {
                 calls++;
                 return string.Empty;

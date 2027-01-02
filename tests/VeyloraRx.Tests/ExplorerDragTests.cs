@@ -27,6 +27,68 @@ public sealed partial class DesktopTests
         await Assert.That(trace).IsEqualTo("False|False|True|2|True|2|False|True");
     }
 
+    /// <summary>Reentrant recovery and lock messages veto a drop even after event reset.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task InterruptModalDrag()
+    {
+        var trace = await SessionTrace(static () =>
+        {
+            const uint SessionChange = 0x02B1;
+            const int SessionLock = 7;
+            const int Far = 4096;
+            const int Cancelled = 0x40101;
+            var results = new List<string>();
+            using var signal = new ManualResetEvent(false);
+            nint bar = 0;
+            var count = 0;
+            using var fixture = new FilesFixture(reveal: signal, drag: (_, _, source) =>
+            {
+                results.Add((source.QueryContinueDrag(0, 1) == 0).ToString());
+                const int Pending = 2;
+                count++;
+                switch (count)
+                {
+                    case 1:
+                    {
+                        _ = signal.Set();
+                        _ = SendMessage(bar, Desktop.RevealMessage, 0, 0);
+                        results.Add((!signal.WaitOne(0)).ToString());
+                        break;
+                    }
+
+                    case Pending:
+                    {
+                        _ = signal.Set();
+                        break;
+                    }
+
+                    default:
+                    {
+                        _ = SendMessage(bar, SessionChange, SessionLock, 0);
+                        break;
+                    }
+                }
+
+                results.Add((source.QueryContinueDrag(0, 0) == Cancelled).ToString());
+                return "Drag cancelled";
+            });
+            bar = fixture.Host.Bar;
+            using var browser = fixture.Host.OpenExplorer(fixture.Data);
+            WaitBrowser(fixture, browser, InitialFileCount);
+            var list = GetDlgItem(browser.Window, Desktop.FolderList);
+            const int Attempts = 3;
+            for (var i = 0; i < Attempts; i++)
+            {
+                _ = browser.Key(new() { Window = list, Message = 0x201, Word = 1, Data = 1 });
+                _ = SendMessage(browser.Window, 0x200, 1, Far);
+            }
+
+            return results;
+        });
+        await Assert.That(trace).IsEqualTo("True|True|True|True|True|True|True");
+    }
+
     /// <summary>Closing the source inside the modal loop must not repaint a destroyed frame.</summary>
     /// <returns>Asynchronous assertions.</returns>
     [Test]
@@ -39,10 +101,14 @@ public sealed partial class DesktopTests
             const uint Move = 0x200;
             Desktop.ExplorerWindow? target = null;
             string[] sent = [];
-            using var fixture = new FilesFixture(drag: (paths, _) =>
+            var cancelled = false;
+            var nested = false;
+            using var fixture = new FilesFixture(drag: (paths, _, source) =>
             {
                 sent = paths;
-                target!.Dispose();
+                nested = target!.Key(new() { Window = GetDlgItem(target.Window, Desktop.FolderList), Message = Down, Word = 1, Data = 1 });
+                target.Dispose();
+                cancelled = source.QueryContinueDrag(0, 0) == 0x40101;
                 return "Closed";
             });
             using var browser = fixture.Host.OpenExplorer(fixture.Data);
@@ -52,9 +118,15 @@ public sealed partial class DesktopTests
             _ = SendMessage(list, Mark, 0, -1);
             _ = browser.Key(new() { Window = list, Message = Down, Word = 1, Data = 1 });
             _ = SendMessage(browser.Window, Move, 1, -1);
-            return [(sent is [var folder] && folder == fixture.Child).ToString(), fixture.FileWrites.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)];
+            return
+            [
+                cancelled.ToString(),
+                nested.ToString(),
+                (sent is [var folder] && folder == fixture.Child).ToString(),
+                fixture.FileWrites.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            ];
         });
-        await Assert.That(trace).IsEqualTo("True|0");
+        await Assert.That(trace).IsEqualTo("True|False|True|0");
     }
 
     /// <summary>Captures copy and shortcut gestures using a private Explorer.</summary>
@@ -72,7 +144,7 @@ public sealed partial class DesktopTests
         const int High = 32;
         const int Far = 4096;
         var offers = new List<(int Count, bool Link)>();
-        using var fixture = new FilesFixture(drag: (paths, link) =>
+        using var fixture = new FilesFixture(drag: (paths, link, _) =>
         {
             offers.Add((paths.Length, link));
             return "Accepted";
@@ -120,7 +192,7 @@ public sealed partial class DesktopTests
         const int Bits = 16;
         const int High = 32;
         var calls = 0;
-        using var fixture = new FilesFixture(drag: (paths, link) =>
+        using var fixture = new FilesFixture(drag: (paths, link, _) =>
         {
             calls += paths.Length == InitialFileCount && !link ? 1 : -1;
             return "Accepted";

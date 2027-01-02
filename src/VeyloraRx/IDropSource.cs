@@ -5,10 +5,10 @@
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 
-namespace VeyloraRx.Tests;
+namespace VeyloraRx;
 
-/// <summary>Windows drag source ABI used to force cancellation in a shell integration test.</summary>
-[GeneratedComInterface]
+/// <summary>Windows drag source ABI for a left-button file drag.</summary>
+[GeneratedComInterface(Options = ComInterfaceOptions.ManagedObjectWrapper)]
 [Guid("00000121-0000-0000-C000-000000000046")]
 internal partial interface IDropSource
 {

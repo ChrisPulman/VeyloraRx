@@ -18,6 +18,41 @@ public sealed partial class FileDragTests
     /// <summary>Feedback when no permitted drop is confirmed.</summary>
     private const string Cancelled = "Drag cancelled";
 
+    /// <summary>Validates failure containment on both unmanaged callback slots.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task CallbackFailuresStayInsideComBoundary()
+    {
+        var (query, feedback) = FailedCallbacks();
+        var failure = new OperationCanceledException().HResult;
+        await Assert.That(query).IsEqualTo(failure);
+        await Assert.That(feedback).IsEqualTo(failure);
+    }
+
+    /// <summary>Checks button state and sticky cancellation without using the live cursor.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task SourceDisposition()
+    {
+        const int Cancel = 0x40101;
+        const uint ModifiedLeft = 0xD;
+        var source = new FileDragSource(null);
+        await Assert.That(source.QueryContinueDrag(0, ModifiedLeft)).IsEqualTo(0);
+        const int Repetitions = 4096;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var disposition = 0;
+        for (var i = 0; i < Repetitions; i++)
+        {
+            disposition |= source.QueryContinueDrag(0, ModifiedLeft);
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        await Assert.That(allocated).IsEqualTo(0L);
+        await Assert.That(disposition).IsEqualTo(0);
+        await Assert.That(source.QueryContinueDrag(1, ModifiedLeft)).IsEqualTo(Cancel);
+        await Assert.That(source.QueryContinueDrag(0, 0)).IsEqualTo(Cancel);
+    }
+
     /// <summary>Checks the Windows payload and result on an isolated apartment.</summary>
     /// <param name="sta">Whether OLE may initialize.</param>
     /// <returns>Asynchronous assertions.</returns>
@@ -36,17 +71,17 @@ public sealed partial class FileDragTests
                 string[] paths = [@"C:\Test\one.txt", @"C:\Test\folder α"];
                 completion.SetResult(
                 [
-                    FileDrag.Start(paths, false, Read),
-                    FileDrag.Start([paths[0]], false, Read),
-                    FileDrag.Start([], false),
-                    FileDrag.Start(paths, false, Cancel),
-                    FileDrag.Start(paths, false, static (nint _, nint _, nint _, uint _, out uint effect) =>
+                    FileDrag.Start(paths, false, new(null), Read),
+                    FileDrag.Start([paths[0]], false, new(null), Read),
+                    FileDrag.Start([], false, new(null)),
+                    FileDrag.Start(paths, false, new(null), Cancel),
+                    FileDrag.Start(paths, false, new(null), static (nint _, nint _, nint _, uint _, out uint effect) =>
                     {
                         effect = 0;
                         return 0x40100;
                     }),
-                    FileDrag.Start(paths, true, Read),
-                    FileDrag.Start(["relative.txt"], false, Read),
+                    FileDrag.Start(paths, true, new(null), Read),
+                    FileDrag.Start(["relative.txt"], false, new(null), Read),
                 ]);
             }
             catch (Exception error)
@@ -89,7 +124,7 @@ public sealed partial class FileDragTests
             try
             {
                 using var apartment = new Windows.ShellApartment();
-                var result = FileDrag.Start([@"C:\Test\one.txt"], link, (nint _, nint _, nint _, uint allowed, out uint effect) =>
+                var result = FileDrag.Start([@"C:\Test\one.txt"], link, new(null), (nint _, nint _, nint _, uint allowed, out uint effect) =>
                 {
                     effect = accepted;
                     return allowed == (link ? Link : 1U) ? 0x40100 : -1;
@@ -106,6 +141,26 @@ public sealed partial class FileDragTests
         worker.Start();
         const int DeadlineSeconds = 10;
         await Assert.That(await completion.Task.WaitAsync(TimeSpan.FromSeconds(DeadlineSeconds))).IsEqualTo(Cancelled);
+    }
+
+    /// <summary>Simulates a failing managed source with a native caller.</summary>
+    /// <returns>HRESULT values received by Windows.</returns>
+    private static unsafe (int Query, int Feedback) FailedCallbacks()
+    {
+        const int Query = 3;
+        const int Feedback = 4;
+        var source = ComInterfaceMarshaller<IDropSource>.ConvertToUnmanaged(new CancelSource { Fail = true });
+        try
+        {
+            var table = *(nint**)source;
+            var query = (delegate* unmanaged[Stdcall]<void*, int, uint, int>)table[Query];
+            var feedback = (delegate* unmanaged[Stdcall]<void*, uint, int>)table[Feedback];
+            return (query(source, 0, 1), feedback(source, 1));
+        }
+        finally
+        {
+            ComInterfaceMarshaller<IDropSource>.Free(source);
+        }
     }
 
     /// <summary>Runs the shell loop with a source that never permits a drop.</summary>
@@ -147,7 +202,13 @@ public sealed partial class FileDragTests
         var format = new FORMATETC { cfFormat = Files, dwAspect = DVASPECT.DVASPECT_CONTENT, lindex = -1, tymed = TYMED.TYMED_HGLOBAL };
         var get = (delegate* unmanaged[Stdcall]<nint, FORMATETC*, nint*, int>)(*(nint**)data)[GetData];
         nint* medium = stackalloc nint[3];
-        if (allowed is not (1 or Link) || get(data, &format, medium) != 0)
+        const int Query = 3;
+        const int Feedback = 4;
+        var table = *(nint**)source;
+        var query = (delegate* unmanaged[Stdcall]<nint, int, uint, int>)table[Query];
+        var feedback = (delegate* unmanaged[Stdcall]<nint, uint, int>)table[Feedback];
+        if (query(source, 0, 1) != 0 || feedback(source, allowed) != 0x40102 || query(source, 0, 0) != 0x40100
+            || allowed is not (1 or Link) || get(data, &format, medium) != 0)
         {
             return -1;
         }

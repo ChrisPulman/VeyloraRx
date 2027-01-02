@@ -168,7 +168,7 @@ internal sealed partial class Desktop
             }
 
             _view.Badges?.Retire();
-            CancelDrag();
+            InterruptDrag();
             _locationsSubscription?.Dispose();
             _drivesSubscription?.Dispose();
             _iconsSubscription?.Dispose();
