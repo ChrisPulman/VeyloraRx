@@ -27,7 +27,7 @@ public sealed partial class DesktopTests
         await Assert.That(Desktop.FileIconKey(first, Large, true)).IsEqualTo(first.Target);
         await Assert.That(Desktop.FileIconKey(app, Small, false)).IsEqualTo(app.Target);
         await Assert.That(Desktop.FileIconKey(folder, Small, false)).IsEqualTo(folder.Target);
-        await Assert.That(Desktop.FileIconKey(first with { Remote = true }, Small, false)).IsNull();
+        await Assert.That(Desktop.FileIconKey(first with { Remote = true }, Small, false)).IsSameReferenceAs(key);
         var before = GC.GetAllocatedBytesForCurrentThread();
         var shared = true;
         for (var i = 0; i < Iterations; i++)
@@ -54,7 +54,34 @@ public sealed partial class DesktopTests
 
         var code = new Tile("Code", "file", @"C:\Source\Program.CS");
         await Assert.That(Desktop.FileIconKey(code, Preview, true)).IsEqualTo(".cs");
-        await Assert.That(Desktop.FileIconKey(code with { Remote = true }, Preview, true)).IsNull();
+        await Assert.That(Desktop.FileIconKey(code with { Remote = true }, Preview, true)).IsEqualTo(".cs");
+    }
+
+    /// <summary>Only approved suffixes can reach the icon worker for unavailable or redirected items.</summary>
+    /// <returns>Assertions on shared association keys and rejected original paths.</returns>
+    [Test]
+    public async Task CloudArtworkUsesOnlyRegisteredTypes()
+    {
+        const int Preview = 96;
+        const int TooLarge = 257;
+        var album = new Tile("Album", "file", @"C:\Music\Track.FLAC");
+        var key = Desktop.FileIconKey(album, Preview, false);
+        await Assert.That(key).IsEqualTo(".flac");
+        await Assert.That(Desktop.FileIconKey(album, Preview, true)).IsSameReferenceAs(album.Target);
+        await Assert.That(Desktop.FileIconKey(album, TooLarge, true)).IsSameReferenceAs(key);
+        foreach (var row in new[]
+        {
+            album with { Remote = true },
+            album with { Redirected = true },
+            album with { Target = @"\\host\share\track.flac" },
+            album with { Target = "//host/share/track.flac" },
+        })
+        {
+            await Assert.That(Desktop.FileIconKey(row, Preview, true)).IsSameReferenceAs(key);
+            await Assert.That(Desktop.FileIconKey(row with { Target = $"{row.Target}.exe" }, Preview, true)).IsNull();
+        }
+
+        await Assert.That(Desktop.IconPath(album with { Redirected = true })).IsNull();
     }
 
     /// <summary>Changing the list preference must leave other windows and folder generations intact.</summary>

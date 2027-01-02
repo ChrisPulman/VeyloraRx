@@ -76,6 +76,11 @@ public sealed partial class ThumbnailBitmapTests
         await Assert.That(icon.IsInvalid).IsFalse();
         using var text = new ApplicationIcon(api.FileIcon(".TXT", Pixels), api.Release);
         await Assert.That(text.IsInvalid).IsFalse();
+        const int Oversized = 256;
+        using var generic = new ApplicationIcon(ApplicationIconApi.TypeIcon(new string('x', Oversized), Pixels), api.Release);
+        await Assert.That(generic.IsInvalid).IsFalse();
+        using var audio = new ApplicationIcon(api.FileIcon(".MP3", Pixels), api.Release);
+        await Assert.That(audio.IsInvalid).IsFalse();
         using var folder = new ApplicationIcon(api.FileIcon(ApplicationIconApi.FolderKey, Pixels), api.Release);
         await Assert.That(folder.IsInvalid).IsFalse();
         await Assert.That(api.FileIcon(".unknown", Pixels)).IsEqualTo((nint)0);
@@ -120,19 +125,20 @@ public sealed partial class ThumbnailBitmapTests
             }
         }
 
-        await Assert.That(CachedThumbnail.Eligible(".mp3", FileAttributes.Normal, Preview)).IsFalse();
+        await Assert.That(CachedThumbnail.Eligible(".mp3.exe", FileAttributes.Normal, Preview)).IsFalse();
     }
 
-    /// <summary>Applies preview size and locality restrictions to documents and camera formats.</summary>
+    /// <summary>Applies preview size and locality restrictions to audio, documents and camera formats.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
-    public async Task DocumentAndCameraThumbnailRequestPolicy()
+    public async Task AudioDocumentAndCameraThumbnailRequestPolicy()
     {
         const int Preview = 48;
         const int Maximum = 256;
         const FileAttributes RecallOnOpen = (FileAttributes)0x00040000;
         const FileAttributes RecallOnDataAccess = (FileAttributes)0x00400000;
         string[] extensions = [
+            ".mp3", ".m4a", ".flac", ".wav", ".wma", ".aac", ".ogg", ".opus", ".aif", ".aiff",
             ".pdf", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp",
             ".dng", ".cr2", ".cr3", ".nef", ".arw", ".orf", ".rw2", ".raf", ".heif", ".jxl"];
         foreach (var extension in extensions)
@@ -156,11 +162,12 @@ public sealed partial class ThumbnailBitmapTests
     /// <summary>Keeps warmed thumbnail eligibility checks allocation-free for new formats.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
-    public async Task DocumentAndCameraThumbnailEligibilityDoesNotAllocate()
+    public async Task AudioDocumentAndCameraThumbnailEligibilityDoesNotAllocate()
     {
         const int Preview = 48;
         const int Iterations = 1024;
         string[] extensions = [
+            ".mp3", ".m4a", ".flac", ".wav", ".wma", ".aac", ".ogg", ".opus", ".aif", ".aiff",
             ".pdf", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp",
             ".dng", ".cr2", ".cr3", ".nef", ".arw", ".orf", ".rw2", ".raf", ".heif", ".jxl"];
         var eligible = 0;

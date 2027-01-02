@@ -35,7 +35,7 @@ internal sealed partial class Desktop
     /// <summary>Only allow known system executables and rows representing file targets.</summary>
     /// <param name="row">The selected command.</param>
     /// <returns>The local icon source, if applicable.</returns>
-    internal static string? IconPath(in Tile row) => row.Remote ? null : row.Verb switch
+    internal static string? IconPath(in Tile row) => row.Remote || row.Redirected ? null : row.Verb switch
     {
         LaunchVerb or ShelfVerb or "file" or "browse" => row.Target,
         "explorer" => ExplorerPath,
@@ -58,9 +58,18 @@ internal sealed partial class Desktop
     internal static string? FileIconKey(in Tile row, int pixels, bool thumbnails)
     {
         var path = IconPath(row);
-        return row.Verb == "file"
-            ? CachedThumbnail.Association(Path.GetExtension(path.AsSpan()), !thumbnails || pixels < CachedThumbnail.Minimum) ?? path
-            : path;
+        if (row.Verb != "file")
+        {
+            return path;
+        }
+
+        if (row.Target.StartsWith(@"\\", StringComparison.Ordinal) || row.Target.StartsWith("//", StringComparison.Ordinal))
+        {
+            path = null;
+        }
+
+        var typeOnly = path is null || !thumbnails || pixels is < CachedThumbnail.Minimum or > CachedThumbnail.Maximum;
+        return CachedThumbnail.Association(Path.GetExtension(row.Target.AsSpan()), typeOnly) ?? path;
     }
 
     /// <summary>Allows another worker completion to retry delivery after window loss or queue saturation.</summary>

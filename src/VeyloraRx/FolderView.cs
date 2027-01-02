@@ -149,7 +149,11 @@ internal sealed class FolderView
         {
             var item = _snapshot[sourceIndex];
             var target = Path.Join(Directory, item.Name);
-            slot = (key, new(item.Name, item.IsDirectory ? Desktop.BrowseItem : "file", target));
+            slot = (key, new(item.Name, item.IsDirectory ? Desktop.BrowseItem : "file", target)
+            {
+                Remote = (item.Attributes & SyncState.Remote) != 0,
+                Redirected = (item.Attributes & FileAttributes.ReparsePoint) != 0,
+            });
         }
 
         // Context menus request compact rows even while the list paints tiles.
@@ -170,7 +174,7 @@ internal sealed class FolderView
         }
 
         var attributes = _snapshot[sourceIndex].Attributes;
-        return row with { Sync = Badges.Get(index, row.Target, attributes), Remote = (attributes & SyncState.Remote) != 0 };
+        return row with { Sync = Badges.Get(index, row.Target, attributes) };
     }
 
     /// <summary>Identifies ordinary child folders without probing drives or provider paths.</summary>

@@ -141,6 +141,10 @@ public sealed partial class FolderFeedTests
         File.SetAttributes(path, FileAttributes.Offline);
         var snapshot = FolderSnapshot.Read(folder.Path, FolderOrder.Name, CancellationToken.None);
         var view = new FolderView(snapshot, "local", CancellationToken.None);
+        const int Preview = 96;
+        var unbound = view.Row(0, true);
+        await Assert.That(unbound.Remote).IsTrue();
+        await Assert.That(Desktop.FileIconKey(unbound, Preview, true)).IsEqualTo(".txt");
         view.BindStatus([], static () => { });
         var row = view.Row(0);
         await Assert.That(row.Sync).IsEqualTo(SyncMark.Online);

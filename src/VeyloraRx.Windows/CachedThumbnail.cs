@@ -14,7 +14,10 @@ internal static unsafe partial class CachedThumbnail
     internal const int Minimum = 48;
 
     /// <summary>Maximum side of a preview accepted by the icon cache.</summary>
-    private const int Maximum = 256;
+    internal const int Maximum = 256;
+
+    /// <summary>Do not resolve paths through links or entries that can require cloud recall.</summary>
+    internal const FileAttributes SkipPath = FileAttributes.ReparsePoint | FileAttributes.Offline | (FileAttributes)0x00440000;
 
     /// <summary>IShellItemImageFactory interface identifier.</summary>
     private static readonly Guid FactoryId = new("bcc18b79-ba16-442f-80c4-8a59c30c463b");
@@ -22,6 +25,7 @@ internal static unsafe partial class CachedThumbnail
     /// <summary>File types eligible for a cache lookup.</summary>
     private static readonly FrozenSet<string> Formats = FrozenSet.ToFrozenSet(
         [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic", ".avif",
+         ".mp3", ".m4a", ".flac", ".wav", ".wma", ".aac", ".ogg", ".opus", ".aif", ".aiff",
          ".mp4", ".m4v", ".mov", ".avi", ".wmv", ".mkv", ".webm", ".mpeg", ".mpg",
          ".pdf", ".docx", ".xlsx", ".pptx", ".odt", ".ods", ".odp",
          ".dng", ".cr2", ".cr3", ".nef", ".arw", ".orf", ".rw2", ".raf", ".heif", ".jxl"],
@@ -57,8 +61,7 @@ internal static unsafe partial class CachedThumbnail
     /// <returns>Whether to consult the thumbnail cache.</returns>
     internal static bool Eligible(ReadOnlySpan<char> extension, FileAttributes attributes, int pixels)
     {
-        const FileAttributes Recall = (FileAttributes)0x00440000;
-        const FileAttributes Skip = FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Offline | Recall;
+        const FileAttributes Skip = FileAttributes.Directory | SkipPath;
         return pixels is >= Minimum and <= Maximum && (attributes & Skip) == 0
             && Formats.GetAlternateLookup<ReadOnlySpan<char>>().Contains(extension);
     }

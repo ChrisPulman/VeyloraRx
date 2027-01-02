@@ -188,8 +188,17 @@ internal sealed unsafe class ApplicationIconApi : IApplicationIconApi
         var info = stackalloc byte[MaximumFileInfoBytes];
         new Span<byte>(info, MaximumFileInfoBytes).Clear();
         var flags = 0x110U | (pixels <= SmallPixels ? 1U : 0U);
-        var fileName = $"file{extension}";
-        fixed (char* name = &System.Runtime.InteropServices.MemoryMarshal.GetReference(fileName.AsSpan()))
+        const int Capacity = 260;
+        const string Prefix = "file";
+        Span<char> fileName = stackalloc char[Capacity];
+        if (!extension.TryCopyTo(fileName[Prefix.Length..^1]))
+        {
+            return FileOrFallback(0, pixels);
+        }
+
+        Prefix.CopyTo(fileName);
+        fileName[Prefix.Length + extension.Length] = '\0';
+        fixed (char* name = fileName)
         {
             _ = NativeMethods.SHGetFileInfoW(name, 0x80U, info, (uint)(sizeof(nint) + FileInfoBytes), flags);
         }
@@ -396,7 +405,7 @@ internal sealed unsafe class ApplicationIconApi : IApplicationIconApi
             var parent = NativeMethods.GetFileAttributesW(path);
 
             // INVALID_FILE_ATTRIBUTES sets every bit, including ReparsePoint.
-            if ((parent & FileAttributes.ReparsePoint) != 0)
+            if ((parent & CachedThumbnail.SkipPath) != 0)
             {
                 return false;
             }
@@ -405,6 +414,6 @@ internal sealed unsafe class ApplicationIconApi : IApplicationIconApi
         }
 
         attributes = NativeMethods.GetFileAttributesW(path);
-        return (attributes & FileAttributes.ReparsePoint) == 0;
+        return (attributes & CachedThumbnail.SkipPath) == 0;
     }
 }

@@ -17,18 +17,24 @@ public sealed class IconScanTests
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
     /// <summary>Shares one Windows association per pixel size across two folders and mixed suffix casing.</summary>
+    /// <param name="extension">Canonical file type.</param>
+    /// <param name="remote">Whether each file requires recall.</param>
     /// <returns>Demand, ownership and allocation assertions.</returns>
     [Test]
-    public async Task OrdinaryFileScanSharesTypeIcons()
+    [Arguments(".txt", false)]
+    [Arguments(".mp3", true)]
+    [Arguments(".docx", true)]
+    public async Task OrdinaryFileScanSharesTypeIcons(string extension, bool remote)
     {
         const int Count = 1024;
         const int Small = 24;
         const int Sizes = 2;
+        var upper = extension.ToUpperInvariant();
         var rows = new Tile[Count];
         for (var index = 0; index < rows.Length; index++)
         {
-            var path = index % Sizes == 0 ? $@"C:\Notes\{index}.txt" : $@"D:\Archive\{index}.TXT";
-            rows[index] = new(path, "file", path);
+            var path = index % Sizes == 0 ? $@"C:\Notes\{index}{extension}" : $@"D:\Archive\{index}{upper}";
+            rows[index] = new(path, "file", path) { Remote = remote };
         }
 
         var loads = 0;
@@ -49,7 +55,7 @@ public sealed class IconScanTests
         foreach (var pixels in new[] { Small, Pixels })
         {
             var key = Desktop.FileIconKey(rows[0], pixels, true)!;
-            await Assert.That(key).IsEqualTo(".txt");
+            await Assert.That(key).IsEqualTo(extension);
             _ = icons.Get(null, key, pixels, 0);
             await Assert.That(await ready.WaitAsync(Deadline)).IsTrue();
             var expected = icons.Peek(null, key, pixels);
