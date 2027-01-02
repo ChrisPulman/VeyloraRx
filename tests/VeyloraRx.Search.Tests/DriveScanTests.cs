@@ -216,6 +216,51 @@ public sealed class DriveScanTests
         await Assert.That(enumerator.Disposed).IsTrue();
     }
 
+    /// <summary>Stops an obsolete directory-only subtree without skipping a similarly named sibling.</summary>
+    /// <param name="afterOpen">Whether the invalidation occurs after opening the directory.</param>
+    /// <returns>Traversal and handle lifetime assertions.</returns>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task PrunesChangedBranches(bool afterOpen)
+    {
+        using var fixture = new DriveScanFixture();
+        var stale = Path.Combine(fixture.Root, "old");
+        var sibling = Path.Combine(fixture.Root, "older");
+        var expected = Path.Combine(sibling, NestedFile);
+        using var outer = new DriveScanEnumerator([new(stale, true), new(sibling, true)]);
+        using var obsolete = new DriveScanEnumerator([new(Path.Combine(stale, "empty"), true)]);
+        using var healthy = new DriveScanEnumerator([new(expected, false)]);
+        var opened = false;
+        IEnumerator<DriveScanEntry> Open(string path)
+        {
+            if (path == stale)
+            {
+                opened = true;
+                return obsolete;
+            }
+
+            if (path == fixture.Root)
+            {
+                return outer;
+            }
+
+            return path == sibling ? healthy : throw new InvalidOperationException(path);
+        }
+
+        var files = DriveScan.Files(
+            fixture.Root,
+            Open,
+            static _ => FileAttributes.Directory,
+            CancellationToken.None,
+            path => path == stale && (!afterOpen || opened));
+        await Assert.That(files.Matches([expected])).IsTrue();
+        await Assert.That(opened).IsEqualTo(afterOpen);
+        await Assert.That(obsolete.Disposed).IsEqualTo(afterOpen);
+        await Assert.That(outer.Disposed).IsTrue();
+        await Assert.That(healthy.Disposed).IsTrue();
+    }
+
     /// <summary>Stops before root access if already cancelled and releases every active depth on later cancellation.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]

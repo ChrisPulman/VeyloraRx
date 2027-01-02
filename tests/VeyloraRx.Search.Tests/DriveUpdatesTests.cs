@@ -223,6 +223,78 @@ public sealed class DriveUpdatesTests
         await Assert.That(updates.Contains(directory.FullName)).IsTrue();
     }
 
+    /// <summary>A new ancestor event suppresses an entire stale scan before the overlay reaches its limit.</summary>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    public async Task AncestorChangeDuringScan()
+    {
+        const int Capacity = 3;
+        using var fixture = new DriveUpdatesFixture();
+        var parent = Path.Combine(fixture.Root.FullName, "projects");
+        var nested = Directory.CreateDirectory(Path.Combine(parent, NestedName));
+        var first = Path.Combine(nested.FullName, NeedleFile);
+        await File.WriteAllTextAsync(first, string.Empty);
+        await File.WriteAllTextAsync(Path.Combine(nested.FullName, "second.txt"), string.Empty);
+        var reads = 0;
+        var removed = false;
+        fixture.Attributes = path =>
+        {
+            var attributes = File.GetAttributes(path);
+            if ((attributes & FileAttributes.Directory) == 0)
+            {
+                reads++;
+                removed = true;
+                fixture.Watch.Changed(parent);
+            }
+
+            return removed && path == parent ? FileAttributes.Hidden : attributes;
+        };
+        var updates = await fixture.StartAsync(entries: Capacity);
+        fixture.Watch.Changed(nested.FullName);
+        await fixture.ChangedAsync();
+        await fixture.ChangedAsync();
+        List<string> matches = [];
+        updates.Find(".txt", matches, Capacity);
+        await Assert.That(reads).IsEqualTo(1);
+        await Assert.That(matches.Count).IsZero();
+        await Assert.That(updates.Contains(first)).IsTrue();
+        await Assert.That(fixture.Overflows).IsZero();
+        await Assert.That(updates.Partial).IsFalse();
+    }
+
+    /// <summary>Unrelated updates keep a similarly named directory and its nested children searchable.</summary>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    public async Task SiblingChangeDuringTraversal()
+    {
+        using var fixture = new DriveUpdatesFixture();
+        var stale = Path.Combine(fixture.Root.FullName, "logs");
+        var sibling = Path.Combine(fixture.Root.FullName, "logs-current");
+        var child = Directory.CreateDirectory(Path.Combine(sibling, NestedName));
+        var file = Path.Combine(child.FullName, NeedleFile);
+        await File.WriteAllTextAsync(file, string.Empty);
+        var changed = false;
+        fixture.Attributes = path =>
+        {
+            if (path == fixture.Root.FullName && !changed)
+            {
+                changed = true;
+                fixture.Watch.Changed(stale);
+            }
+
+            return File.GetAttributes(path);
+        };
+        var updates = await fixture.StartAsync();
+        fixture.Watch.Changed(sibling);
+        await fixture.ChangedAsync();
+        await fixture.ChangedAsync();
+        List<string> matches = [];
+        updates.Find(Needle, matches, 1);
+        await Assert.That(matches.Count).IsEqualTo(1);
+        await Assert.That(matches[0]).IsEqualTo(file);
+        await Assert.That(updates.Contains(stale)).IsTrue();
+    }
+
     /// <summary>Excludes cache descendants and preserves newer individual file events during traversal.</summary>
     /// <returns>Assertion completion.</returns>
     [Test]
