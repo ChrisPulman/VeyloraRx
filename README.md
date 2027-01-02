@@ -50,6 +50,8 @@ VeyloraRx.exe --safe
 
 ## Everyday use
 
+Right-click a running app on the VeyloraRx dock to close its window. For a group, pick a window by title or choose **Close all windows**. Apps can still prompt you to save.
+
 Press **Ctrl+Alt+Space** or click **VeyloraRx Search**. Use the arrow keys to choose a result, then press **Enter** or double-click. **Esc** clears the search, then closes the panel.
 
 | What you want to do | Type in the launcher |

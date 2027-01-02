@@ -287,6 +287,10 @@ internal sealed partial class Desktop
         return true;
     }
 
+    /// <summary>Checks that another menu or a pending Windows reveal does not own input.</summary>
+    /// <returns>Whether a new popup can be shown.</returns>
+    private bool CanTrackContext() => !_trackingFileMenu && !CheckFileReveal();
+
     /// <summary>Uses a private return value so the popup never posts a delayed toolbar command.</summary>
     /// <param name="owner">Parent frame.</param>
     /// <param name="list">File list.</param>
@@ -296,9 +300,7 @@ internal sealed partial class Desktop
     /// <returns>Chosen command or zero.</returns>
     private int FilePopup(nint owner, nint list, nint data, FolderView view, ExplorerWindow? browser = null)
     {
-        const uint ReturnCommand = 0x182;
-        const uint Unavailable = 0x3;
-        if (_trackingFileMenu || CheckFileReveal())
+        if (!CanTrackContext())
         {
             return 0;
         }
@@ -316,10 +318,8 @@ internal sealed partial class Desktop
             Span<int> before = stackalloc int[Math.Clamp(selected, 0, MaximumItems)];
             var captured = ReadIndexes(list, before);
             BuildFileMenu(menu, view, selected, captured, browser);
-            _fileMenuCancelled = false;
-            _trackingFileMenu = true;
-            var command = TrackFileMenu(menu, ReturnCommand, x, y, owner, 0);
-            if (CheckFileReveal() || _fileMenuCancelled || (GetMenuState(menu, (uint)command, 0) & Unavailable) != 0)
+            var command = TrackContext(menu, x, y, owner);
+            if (command == 0)
             {
                 return 0;
             }
@@ -329,8 +329,30 @@ internal sealed partial class Desktop
         }
         finally
         {
-            _trackingFileMenu = false;
             _ = DestroyMenu(menu);
+        }
+    }
+
+    /// <summary>Tracks one native popup and discards commands after emergency reveal or cancellation.</summary>
+    /// <param name="menu">Popup handle.</param>
+    /// <param name="x">Screen column.</param>
+    /// <param name="y">Screen row.</param>
+    /// <param name="owner">Owning surface.</param>
+    /// <returns>Enabled command or zero.</returns>
+    private int TrackContext(nint menu, int x, int y, nint owner)
+    {
+        const uint ReturnCommand = 0x182;
+        const uint Unavailable = 0x3;
+        _fileMenuCancelled = false;
+        _trackingFileMenu = true;
+        try
+        {
+            var command = TrackFileMenu(menu, ReturnCommand, x, y, owner, 0);
+            return CheckFileReveal() || _fileMenuCancelled || (GetMenuState(menu, (uint)command, 0) & Unavailable) != 0 ? 0 : command;
+        }
+        finally
+        {
+            _trackingFileMenu = false;
         }
     }
 
