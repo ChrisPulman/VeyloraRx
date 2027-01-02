@@ -37,6 +37,9 @@ namespace VeyloraRx.Tools
     [DebuggerDisplay("{Count} original taskbars")]
     internal sealed partial class RecoveryProbe
     {
+        /// <summary>Window class shared by desktop panels and bars.</summary>
+        private const string SurfaceClass = "Static";
+
         /// <summary>Taskbars that were visible before the packaged host started.</summary>
         private readonly List<RecoveryWindowIdentity> _original = [];
 
@@ -249,6 +252,19 @@ namespace VeyloraRx.Tools
             throw new TimeoutException($"Expected reserved={reserved}. Baseline {string.Join(" | ", _displays)}. Observed {string.Join(" | ", current)}.");
         }
 
+        /// <summary>Finds an exact native list entry with a bounded cross-process message.</summary>
+        /// <param name="list">Verified result control.</param>
+        /// <param name="message">List lookup message.</param>
+        /// <param name="after">Search origin.</param>
+        /// <param name="text">Exact fixture title.</param>
+        /// <param name="flags">Timeout behavior.</param>
+        /// <param name="timeout">Milliseconds.</param>
+        /// <param name="result">Matching index or a negative error.</param>
+        /// <returns>Nonzero on delivery.</returns>
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("user32.dll", EntryPoint = "SendMessageTimeoutW", StringMarshalling = StringMarshalling.Utf16)]
+        private static partial nint FindResult(nint list, uint message, nuint after, string text, uint flags, uint timeout, out nint result);
+
         /// <summary>Looks up one taskbar by class in desktop order.</summary>
         /// <param name="parent">Desktop parent.</param>
         /// <param name="after">Previous window.</param>
@@ -362,6 +378,9 @@ namespace VeyloraRx.Tools
         /// <summary>Runs the hosted checks against separate lifetimes of the same package.</summary>
         internal static class Scenarios
         {
+            /// <summary>Desktop running with Explorer available.</summary>
+            private const string Alongside = "alongside";
+
             /// <summary>Safe launch argument.</summary>
             private const string Safe = "--safe";
 
@@ -400,7 +419,8 @@ namespace VeyloraRx.Tools
             internal static void Verify(TextWriter output)
             {
                 VerifyTakeover(output);
-                VerifyColdRepair(output);
+                VerifyColdRepair(output, Repair);
+                VerifyColdRepair(output, Safe);
                 VerifyEmergency(output);
             }
 
@@ -410,11 +430,14 @@ namespace VeyloraRx.Tools
             private static void VerifyTakeover(TextWriter output)
             {
                 var baseline = Capture();
+                var launch = Stopwatch.GetTimestamp();
                 using var host = Process.Start(new ProcessStartInfo(Preview(Host)) { UseShellExecute = false })!;
                 try
                 {
                     WaitForHost(host, Takeover);
                     baseline.CheckHidden(host);
+                    output.WriteLine($"Guarded launch reached verified takeover in {Stopwatch.GetElapsedTime(launch).TotalMilliseconds:F1} ms.");
+                    VerifyDuplicate(host, baseline, output);
                     foreach (var command in new[] { Safe, Repair })
                     {
                         RunPeer(command);
@@ -493,10 +516,140 @@ namespace VeyloraRx.Tools
                 }
             }
 
+            /// <summary>Requires a duplicate default launch to reuse the existing guarded owner and its journal.</summary>
+            /// <param name="host">Original packaged desktop.</param>
+            /// <param name="baseline">Original taskbar identities.</param>
+            /// <param name="log">Timing output.</param>
+            /// <exception cref="InvalidOperationException">The duplicate displaced the original takeover.</exception>
+            private static void VerifyDuplicate(Process host, RecoveryProbe baseline, TextWriter log)
+            {
+                var journal = File.ReadAllBytes(WindowsRecoveryJournalPlatform.JournalPath);
+                using var guard = GuardChild.Open(host, Preview(Host));
+                var start = Stopwatch.GetTimestamp();
+                RunPeer(string.Empty);
+                WaitForPanel(host, "Settings");
+                var elapsed = Stopwatch.GetElapsedTime(start);
+                Expect(0, Success, Takeover, Status);
+                baseline.CheckHidden(host);
+                if (guard.HasExited || !journal.AsSpan().SequenceEqual(File.ReadAllBytes(WindowsRecoveryJournalPlatform.JournalPath)))
+                {
+                    throw new InvalidOperationException("A duplicate desktop launch replaced the guard or takeover journal.");
+                }
+
+                log.WriteLine($"Duplicate launch reached the owner's Settings panel in {elapsed.TotalMilliseconds:F1} ms with the same guard and journal.");
+            }
+
+            /// <summary>Restarts without takeover after abrupt loss of both recovery peers.</summary>
+            /// <param name="baseline">Original taskbar identities.</param>
+            /// <param name="log">Timing output.</param>
+            private static void VerifySafeRestart(RecoveryProbe baseline, TextWriter log)
+            {
+                var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+                var first = CreateSearchFixture(documents);
+                var second = CreateSearchFixture(documents);
+                var start = Stopwatch.GetTimestamp();
+                using var host = Process.Start(new ProcessStartInfo(Preview(Host), Safe) { UseShellExecute = false })!;
+                try
+                {
+                    baseline.WaitForRecovery();
+                    var restored = Stopwatch.GetElapsedTime(start);
+                    WaitForHost(host, Alongside);
+                    WaitForPanel(host, "Search");
+                    log.WriteLine($"Safe restart restored Explorer in {restored.TotalMilliseconds:F1} ms. Search and status observed at {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1} ms.");
+                    VerifySearch(host, first, "first", log);
+                    VerifySearch(host, second, "repeat", log);
+                    VerifySearch(host, first, "return", log);
+                    Expect(0, Success, Alongside, Status);
+                    baseline.WaitForRecovery();
+                    Expect(0, "handed_off", "quit", "quit");
+                    CheckPeer(host, Safe);
+                    baseline.WaitForRecovery();
+                    baseline.RequireWorkArea(false);
+                }
+                finally
+                {
+                    if (!host.HasExited)
+                    {
+                        host.Kill();
+                        _ = host.WaitForExit(WaitMilliseconds);
+                    }
+                }
+            }
+
+            /// <summary>Creates a unique empty file in the disposable runner's personal file index.</summary>
+            /// <param name="documents">Runner documents directory.</param>
+            /// <returns>Unique result title.</returns>
+            /// <exception cref="DirectoryNotFoundException">The personal file root is unavailable.</exception>
+            private static string CreateSearchFixture(string documents)
+            {
+                if (!Directory.Exists(documents))
+                {
+                    throw new DirectoryNotFoundException("A local Documents folder is required for the hosted search probe.");
+                }
+
+                var name = $"VeyloraProbe{Guid.NewGuid():N}.txt";
+                using var file = new FileStream(Path.Join(documents, name), FileMode.CreateNew, FileAccess.Write);
+                return name;
+            }
+
+            /// <summary>Measures client launch through publication of the exact file name in the visible native list.</summary>
+            /// <param name="host">Packaged safe owner.</param>
+            /// <param name="name">Expected filename.</param>
+            /// <param name="phase">Measurement label.</param>
+            /// <param name="log">Timing output.</param>
+            private static void VerifySearch(Process host, string name, string phase, TextWriter log)
+            {
+                const string Search = "search";
+                var start = Stopwatch.GetTimestamp();
+                Expect(0, Success, Search, Search, Path.GetFileNameWithoutExtension(name));
+                var reply = Stopwatch.GetElapsedTime(start);
+                WaitForPanel(host, "Search", name);
+                log.WriteLine($"Indexed search {phase} command_ms={reply.TotalMilliseconds:F1} visible_result_ms={Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1}");
+            }
+
+            /// <summary>Waits for the owning process to display the requested panel and optional result.</summary>
+            /// <param name="host">Original desktop process.</param>
+            /// <param name="page">Panel name.</param>
+            /// <param name="result">Optional exact result title.</param>
+            /// <exception cref="TimeoutException">The requested content was never observed.</exception>
+            private static void WaitForPanel(Process host, string page, string? result = null)
+            {
+                const int PollMilliseconds = 5;
+                const int TimeoutMilliseconds = 250;
+                const uint FindExact = 0x01A2;
+                const uint AbortHung = 0x23;
+                var operations = new GuardOperations();
+                var title = $"VeyloraRx  /  {page}";
+                var start = Stopwatch.GetTimestamp();
+                while (!host.HasExited && Stopwatch.GetElapsedTime(start).TotalMilliseconds < WaitMilliseconds)
+                {
+                    var panel = FindWindow(0, 0, SurfaceClass, title);
+                    if (operations.ValidateOwner(host.Id, panel) && Visible(panel))
+                    {
+                        if (result is null)
+                        {
+                            return;
+                        }
+
+                        var list = FindWindow(panel, 0, "ListBox", null);
+                        if (operations.ValidateOwner(host.Id, list) && Visible(list)
+                            && FindResult(list, FindExact, nuint.MaxValue, result, AbortHung, TimeoutMilliseconds, out var row) != 0 && row >= 0)
+                        {
+                            return;
+                        }
+                    }
+
+                    Thread.Sleep(PollMilliseconds);
+                }
+
+                throw new TimeoutException($"The packaged desktop did not display the requested {page} content.");
+            }
+
             /// <summary>Interrupts startup and then verifies cold repair of an orphaned transaction.</summary>
             /// <param name="log">Probe output.</param>
+            /// <param name="command">Independent repair or a second safe launch.</param>
             /// <exception cref="InvalidOperationException">The packaged process returned an unexpected result.</exception>
-            private static void VerifyColdRepair(TextWriter log)
+            private static void VerifyColdRepair(TextWriter log, string command)
             {
                 var baseline = Capture();
                 var path = Path.GetFullPath(WindowsRecoveryJournalPlatform.JournalPath);
@@ -510,11 +663,11 @@ namespace VeyloraRx.Tools
                 using var host = Process.Start(new ProcessStartInfo(Preview(Host)) { UseShellExecute = false })!;
                 try
                 {
-                    using var peer = InterruptStartup(host, barrier, new(Preview(Host), Repair) { UseShellExecute = false });
-                    CheckPeer(peer, Repair);
+                    using var peer = InterruptStartup(host, barrier, new(Preview(Host), command) { UseShellExecute = false });
+                    CheckPeer(peer, command);
                     WaitForHost(host, Revealed);
                     baseline.WaitForRecovery();
-                    log.WriteLine("Verified independent Reveal during packaged startup.");
+                    log.WriteLine($"Verified independent Reveal via {command} during packaged startup.");
 
                     Expect(0, Success, Resume, Resume);
                     Expect(0, Success, Takeover, Status);
@@ -525,6 +678,12 @@ namespace VeyloraRx.Tools
                     if (!baseline.OriginalVisibility(false) || !journal.AsSpan().SequenceEqual(File.ReadAllBytes(path)))
                     {
                         throw new InvalidOperationException("Expected both peers gone with an intact orphaned transaction.");
+                    }
+
+                    if (command == Safe)
+                    {
+                        VerifySafeRestart(baseline, log);
+                        return;
                     }
 
                     var start = Stopwatch.GetTimestamp();
@@ -561,7 +720,7 @@ namespace VeyloraRx.Tools
                     try
                     {
                         started = host.Start();
-                        WaitForHost(host, "alongside");
+                        WaitForHost(host, Alongside);
                         baseline.WaitForRecovery();
                     }
                     finally
@@ -626,7 +785,7 @@ namespace VeyloraRx.Tools
                 Expect(0, Success, Takeover, Status);
                 baseline.CheckHidden(host);
                 using var guard = GuardChild.Open(host, Preview(Host));
-                var bar = FindWindow(0, 0, "Static", "VeyloraRx Desktop");
+                var bar = FindWindow(0, 0, SurfaceClass, "VeyloraRx Desktop");
                 baseline.RequireWorkArea(true);
                 var result = StalledDesktop.Observe(host, bar, guard, baseline, operations, kind);
                 log.WriteLine($"Verified changed work area during takeover and original work areas on {baseline._displays.Length} monitors before UI resumption.");
@@ -1109,7 +1268,7 @@ namespace VeyloraRx.Tools
             internal static void CheckControls(Process host, GuardOperations operations)
             {
                 const string Button = "Button";
-                var surface = FindWindow(0, 0, "Static", "Windows controls");
+                var surface = FindWindow(0, 0, SurfaceClass, "Windows controls");
                 var resume = FindWindow(surface, 0, Button, "Resume VeyloraRx");
                 var quit = FindWindow(surface, 0, Button, "Quit");
                 if (host.HasExited || !operations.ValidateOwner(host.Id, surface) || !Visible(surface)

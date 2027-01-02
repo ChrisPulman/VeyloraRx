@@ -22,6 +22,14 @@ A final Resume establishes fresh guarded ownership. The probe requests `quit` du
 
 This checks the runner's actual shell session. Windows 11 hardware, physical emergency shortcuts and Explorer restart require separate evidence. Never run the takeover probe on a working desktop.
 
+### Packaged startup and indexed search
+
+The hosted job times a default launch through a successful takeover status and validation of the taskbars and journal. A second normal invocation must exit, open Settings in the original process and leave the original guard and both journal records intact.
+
+The interrupted startup scenario runs twice, once with an independent repair and once with a duplicate safe launch. Both must signal Reveal while startup is blocked. After Resume the probe stops its own desktop and guard together. In the second case a fresh `--safe` process must restore Explorer from the abandoned journal, open Search and remain alongside Windows. Clean shutdown must leave the original work areas and taskbars available.
+
+The probe creates two unique empty text files in the disposable runner's Documents folder before safe restart. It queries the first, then the second, then the first again. Each sample begins before launching the packaged command client. The job logs the command reply and the first observation of the exact result title in the visible list owned by that desktop. The first query can include index startup. Timings include process launch and polling overhead. Status checks poll at 200 ms, recovery at 50 ms and panel content at 5 ms. These are observed readiness times. They do not measure compositor presentation or physical input.
+
 ## Automated coverage
 
 The guard walks at most 128 taskbar candidates across both classes, including hidden and unverified windows. A repeated handle or an additional candidate invalidates the entire walk before identity checks. Discovery uses a fixed stack buffer and copies only accepted handles to the result. An empty result keeps takeover disarmed.
