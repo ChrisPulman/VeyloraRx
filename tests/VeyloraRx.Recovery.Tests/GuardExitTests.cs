@@ -7,6 +7,32 @@ namespace VeyloraRx.Recovery.Tests;
 /// <summary>Exercises guard loss while the desktop cannot dispatch a single health tick.</summary>
 public sealed class GuardExitTests
 {
+    /// <summary>Rechecks a captured primary after replay even when its original handle matched.</summary>
+    /// <param name="secondaryOnly">Whether the original snapshot lacked a primary taskbar.</param>
+    /// <returns>The test task.</returns>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ExitVerifiesOriginalPrimary(bool secondaryOnly)
+    {
+        using var scenario = new RecoveryScenario { SecondaryOnly = secondaryOnly };
+        using var session = new RecoverySession(scenario.Platform);
+        await Assert.That(session.Begin(1, 0x8001)).IsTrue();
+        var polls = 0;
+        scenario.PrimaryVisible = false;
+        scenario.OnDelay = () =>
+        {
+            polls++;
+            scenario.PrimaryVisible = true;
+        };
+
+        scenario.Platform.GuardExited(scenario.Guard, EventArgs.Empty);
+        await Assert.That(polls).IsEqualTo(secondaryOnly ? 0 : 1);
+        await Assert.That(scenario.JournalPlatform.Calls).IsEqualTo("HR");
+        await Assert.That(scenario.Withdrawals).IsEqualTo(1);
+        await Assert.That(session.HasGuardLease).IsFalse();
+    }
+
     /// <summary>Checks that layout operations stop on release without re-reading every Explorer image on every edge.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]

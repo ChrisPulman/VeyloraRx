@@ -26,7 +26,7 @@ internal sealed class RecoveryScenario : IDisposable
             PrimaryVisible = () => PrimaryVisible,
             Delay = _ => OnDelay?.Invoke(),
             Owner = static () => new(1, 1, 0),
-            Capture = static handle => new(handle.ToInt64(), new(ExplorerProcess, 1, 0), false),
+            Capture = handle => new(handle.ToInt64(), new(ExplorerProcess, 1, 0), SecondaryOnly),
             StartProcess = Start,
             ProcessAlive = _ => Alive,
             WaitForExit = (_, _) => PreviousExited,
@@ -65,6 +65,9 @@ internal sealed class RecoveryScenario : IDisposable
 
     /// <summary>Gets or sets a value indicating whether the verified Windows primary is visible.</summary>
     public bool PrimaryVisible { get; set; } = true;
+
+    /// <summary>Gets a value indicating whether the original snapshot contained only secondary taskbars.</summary>
+    public bool SecondaryOnly { get; init; }
 
     /// <summary>Gets or sets a deterministic simulated Explorer polling step.</summary>
     public Action? OnDelay { get; set; }

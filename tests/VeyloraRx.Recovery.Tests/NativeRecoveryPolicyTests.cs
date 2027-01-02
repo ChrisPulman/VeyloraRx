@@ -9,6 +9,9 @@ namespace VeyloraRx.Recovery.Tests;
 /// <summary>Verifies native taskbar policies through bounded adapters without modifying any real taskbar.</summary>
 public class NativeRecoveryPolicyTests
 {
+    /// <summary>First distinct secondary handle in synthetic window lists.</summary>
+    private const int Secondary = 2;
+
     /// <summary>Discovery includes only identities whose original visibility satisfies the requested snapshot.</summary>
     /// <param name="visibleOnly">Whether only visible surfaces are captured.</param>
     /// <param name="verified">Whether the identity is trusted.</param>
@@ -22,8 +25,79 @@ public class NativeRecoveryPolicyTests
     [Arguments(false, false, true, 0)]
     public async Task DiscoveryPolicy(bool visibleOnly, bool verified, bool visible, int expected)
     {
-        var windows = NativeMethods.FindTaskbars(visibleOnly, static (_, after, _, _) => after == 0 ? 1 : 0, _ => verified, _ => visible);
+        var windows = NativeMethods.FindTaskbars(visibleOnly, static (_, after, name, _) => after == 0 ? name.Length : 0, _ => verified, _ => visible);
         await Assert.That(windows.Length).IsEqualTo(expected);
+    }
+
+    /// <summary>Checks a shared discovery budget across both taskbar classes before any identity checks.</summary>
+    /// <param name="extra">Whether the secondary list exceeds the remaining capacity.</param>
+    /// <returns>The test task.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task TaskbarCapacity(bool extra)
+    {
+        const int ClassCount = 2;
+        const int Limit = RecoveryConstants.MaximumTaskbars;
+        var calls = 0;
+        var checks = 0;
+        Func<nint, nint, string, string?, nint> find = (_, after, name, _) =>
+        {
+            calls++;
+            if (name == "Shell_TrayWnd")
+            {
+                return after == 0 ? 1 : 0;
+            }
+
+            var next = after == 0 ? Secondary : after + 1;
+            return next <= (extra ? Limit + 1 : Limit) ? next : 0;
+        };
+
+        var windows = NativeMethods.FindTaskbars(
+            true,
+            find,
+            _ =>
+            {
+                checks++;
+                return true;
+            },
+            static _ => true);
+        await Assert.That(calls).IsEqualTo(Limit + ClassCount);
+        await Assert.That(checks).IsEqualTo(extra ? 0 : Limit);
+        await Assert.That(windows.Length).IsEqualTo(checks);
+        if (extra)
+        {
+            return;
+        }
+
+        await Assert.That(windows[0]).IsEqualTo((nint)1);
+        await Assert.That(windows[^1]).IsEqualTo((nint)Limit);
+    }
+
+    /// <summary>Rejects cycles before a hidden candidate can be filtered out.</summary>
+    /// <param name="secondary">Whether a primary handle reappears in the secondary list.</param>
+    /// <returns>The test task.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task RepeatedTaskbar(bool secondary)
+    {
+        const int ExpectedCalls = 3;
+        var calls = 0;
+        Func<nint, nint, string, string?, nint> find = (_, _, _, _) =>
+        {
+            calls++;
+            return calls switch
+            {
+                1 or ExpectedCalls => 1,
+                Secondary => secondary ? 0 : Secondary,
+                _ => throw new InvalidOperationException("Enumeration continued after a repeated handle."),
+            };
+        };
+
+        var windows = NativeMethods.FindTaskbars(true, find, static _ => true, static window => window != 1);
+        await Assert.That(calls).IsEqualTo(ExpectedCalls);
+        await Assert.That(windows).IsEmpty();
     }
 
     /// <summary>Restoration applies only to surviving exact identities and preserves failed postconditions.</summary>

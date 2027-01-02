@@ -9,6 +9,46 @@ namespace VeyloraRx.Recovery.Tests;
 /// <summary>Exercises missing shell and transient taskbar failures without launching Explorer.</summary>
 public sealed class ShellRetryTests
 {
+    /// <summary>Waits for a handleless startup and rechecks the shell before retrying.</summary>
+    /// <param name="handoff">Whether Windows completes startup at the retry boundary.</param>
+    /// <returns>The test task.</returns>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task UnconfirmedLaunch(bool handoff)
+    {
+        const int Grace = 10;
+        var polls = 0;
+        var boundaryChecks = 0;
+        var attempts = new List<int>();
+        var shell = false;
+        var operations = new RecoveryNativeOperations
+        {
+            ShellWindow = () =>
+            {
+                if (polls == Grace)
+                {
+                    boundaryChecks++;
+                    shell |= handoff && boundaryChecks > 1;
+                }
+
+                return shell ? 1 : 0;
+            },
+            PrimaryVisible = () => shell,
+            StartProcess = _ =>
+            {
+                attempts.Add(polls);
+                shell = polls == Grace;
+                return null;
+            },
+            Delay = _ => polls++,
+        };
+
+        await Assert.That(WindowsRecoveryPlatform.EnsureExplorerAvailable(operations, true)).IsTrue();
+        await Assert.That(string.Join(',', attempts)).IsEqualTo(handoff ? "0" : "0,10");
+        await Assert.That(polls).IsEqualTo(Grace);
+    }
+
     /// <summary>Retries only transient launch errors, checking for an independent handoff before starting again.</summary>
     /// <param name="error">Win32 launch failure.</param>
     /// <param name="mode">State after the first failed start.</param>
