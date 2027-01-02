@@ -618,10 +618,13 @@ internal sealed partial class Desktop
     /// <param name="view">Current desktop projection.</param>
     private void BindStorage(FolderView view)
     {
-        if (view.FirstDrive.HasValue)
+        if (!view.FirstDrive.HasValue)
         {
-            view.Storage = _storage ??= CreateStorage();
+            return;
         }
+
+        view.DeviceGeneration = _deviceGeneration;
+        view.Storage = _storage ??= CreateStorage();
     }
 
     /// <summary>Registers once on first demand without delaying shell startup.</summary>

@@ -223,9 +223,9 @@ internal sealed class FolderFeed
         }
     }
 
-    /// <summary>Rejects reads queued before an operation completed while keeping the current filter and order.</summary>
+    /// <summary>Rejects reads queued before a device change or completed operation while keeping the current filter and order.</summary>
     /// <returns>The first revision allowed to publish after the transfer.</returns>
-    internal long RefreshAfterTransfer()
+    internal long SupersedeAndReload()
     {
         lock (_gate)
         {
@@ -349,25 +349,33 @@ internal sealed class FolderFeed
     private FolderView DriveList(string filter, Tile[] places)
     {
         var drives = Roots();
-        var rows = new List<Tile>(drives.Length + places.Length);
+        var rows = new Tile[drives.Length + places.Length];
+        var count = 0;
         foreach (var location in places)
         {
-            if (location.Title.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            if (!location.Title.Contains(filter, StringComparison.OrdinalIgnoreCase))
             {
-                rows.Add(location);
+                continue;
             }
+
+            rows[count] = location;
+            count++;
         }
 
-        var firstDrive = rows.Count;
+        var firstDrive = count;
         foreach (var drive in drives)
         {
-            if (drive.Contains(filter, StringComparison.OrdinalIgnoreCase))
+            if (!drive.Contains(filter, StringComparison.OrdinalIgnoreCase))
             {
-                rows.Add(new(drive, "browse", drive));
+                continue;
             }
+
+            rows[count] = new(drive, "browse", drive);
+            count++;
         }
 
-        return new("Connected drives   ·   Enter a folder path", [.. rows]) { Places = places, FirstDrive = firstDrive };
+        Array.Resize(ref rows, count);
+        return new("Connected drives   ·   Enter a folder path", rows) { Places = places, FirstDrive = firstDrive };
     }
 
     /// <summary>Filters a warm snapshot or reads the requested directory.</summary>

@@ -180,6 +180,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F17. Open Network and Recycle Bin from either file view and route registered `shell:` addresses to Windows while preserving the active tab.
 - [x] F17. Route [incoming drops](Files.md#drag-files-between-apps) to folder tabs, sidebar folders and detected sync roots. Reject virtual destinations, check single-file sources before staging and share the registered Downloads location with default search.
 - [x] F17. Add a per-window **View → Preview pane** (**Alt+P**) with enlarged cached Windows thumbnails, application icon fallback and mutually exclusive Details mode.
+- [x] F17. [Reconcile connected locations across account changes](Files.md#selection-during-folder-updates) by path and row type. Reject stale compact reads and clear location selections on device changes. Build unfiltered location rows in one array.
 - [ ] F17. Qualify provider-only state changes, relocated Work Folders, disconnected accounts and mixed online and pinned trees on live sync clients. See the [Windows 11 menu inventory](Explorer-options.md).
 - [x] F17. Add native extended selection to standalone windows, batch file copies and same-volume moves with compact paste, conflict reporting and partial move recovery.
 - [x] F17. Copy ordinary folder trees through the compact menu and standalone windows, including mixed selections. Reject merges, recursive destinations and redirected entries. Keep partial copies on cancellation.

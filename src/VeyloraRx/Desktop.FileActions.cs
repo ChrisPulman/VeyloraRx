@@ -862,7 +862,7 @@ internal sealed partial class Desktop
         _menuOrigin.View?.FollowRename(rename.Source, rename.Name);
         if (_feed is not null)
         {
-            _folderRevision = _feed.RefreshAfterTransfer();
+            _folderRevision = _feed.SupersedeAndReload();
         }
 
         _transferCompletion.OnNext((message, rename.Source, rename.Name));

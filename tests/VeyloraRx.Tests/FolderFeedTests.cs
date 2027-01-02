@@ -303,14 +303,14 @@ public sealed partial class FolderFeedTests
         _ = feed.Request(folder.Path, FolderOrder.Name, false, transfer ? "new" : "old", false);
         if (transfer)
         {
-            _ = feed.RefreshAfterTransfer();
+            _ = feed.SupersedeAndReload();
         }
 
         var worker = Task.Run(() => feed.RunAsync(CancellationToken.None));
         try
         {
             await started.Task.WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds));
-            var revision = transfer ? feed.RefreshAfterTransfer() : feed.Request(folder.Path, FolderOrder.Name, false, "new", true);
+            var revision = transfer ? feed.SupersedeAndReload() : feed.Request(folder.Path, FolderOrder.Name, false, "new", true);
             var result = await Next(results);
             await Assert.That(result.Revision).IsEqualTo(revision);
             await Assert.That(result.View.Row(0).Title).IsEqualTo("new.txt");

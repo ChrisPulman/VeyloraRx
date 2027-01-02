@@ -12,6 +12,9 @@ internal sealed partial class Desktop
     /// <summary>Whether an inventory notification is already posted.</summary>
     private int _drivePosted;
 
+    /// <summary>Invalidates location identities when a drive letter might be reassigned.</summary>
+    private long _deviceGeneration;
+
     /// <summary>Gets the optional drive index.</summary>
     internal DriveCatalog? Drives { get; init; }
 
@@ -34,6 +37,7 @@ internal sealed partial class Desktop
             ResetDriveSearch(Drives!);
         }
 
+        _deviceGeneration++;
         RefreshLocations();
         _driveChanges.OnNext(true);
     }
@@ -125,7 +129,11 @@ internal sealed partial class Desktop
     /// <param name="deviceChanged">Whether the set of connected drives changed.</param>
     private void RefreshCompactIndex(bool deviceChanged)
     {
-        if (deviceChanged || _driveFilter)
+        if (deviceChanged)
+        {
+            _folderRevision = _feed!.SupersedeAndReload();
+        }
+        else if (_driveFilter)
         {
             _feed!.Invalidate();
         }
