@@ -2,20 +2,25 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Numerics;
+
 namespace VeyloraRx.Shelf;
 
 /// <summary>Immutable mapping from filtered rows to logical snapshot indexes.</summary>
 [System.Diagnostics.DebuggerDisplay("Count = {Count}")]
 public readonly record struct FolderMatches
 {
-    /// <summary>First logical row in a contiguous or narrow range.</summary>
+    /// <summary>Number of logical positions represented by one sorted offset range.</summary>
+    private const int Band = ushort.MaxValue + 1;
+
+    /// <summary>First logical row in the projection.</summary>
     private readonly int _start;
 
-    /// <summary>Owned relative offsets when the entire range fits in sixteen bits.</summary>
+    /// <summary>Low words of relative offsets in up to two sorted ranges.</summary>
     private readonly ushort[]? _offsets;
 
-    /// <summary>Owned logical indexes for widely separated matches.</summary>
-    private readonly int[]? _indexes;
+    /// <summary>First visible row at least one band beyond the start, or Count.</summary>
+    private readonly int _split;
 
     /// <summary>Initializes a new instance of the <see cref="FolderMatches"/> struct.</summary>
     /// <param name="count">Snapshot size.</param>
@@ -38,17 +43,17 @@ public readonly record struct FolderMatches
             return;
         }
 
-        if (distance > ushort.MaxValue)
+        // A 100,000-row snapshot spans at most two bands. Never silently wrap a larger input.
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(distance, Band + Band);
+        _split = Count;
+        if (distance >= Band)
         {
-            _indexes = rows.ToArray();
-            return;
+            var boundary = rows.BinarySearch(_start + Band);
+            _split = boundary < 0 ? ~boundary : boundary;
         }
 
         _offsets = new ushort[Count];
-        for (var index = 0; index < rows.Length; index++)
-        {
-            _offsets[index] = (ushort)(rows[index] - _start);
-        }
+        Pack(rows, _offsets, _start);
     }
 
     /// <summary>Gets the number of matching entries.</summary>
@@ -62,12 +67,14 @@ public readonly record struct FolderMatches
         get
         {
             ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)Count);
-            if (_indexes is not null)
+            if (_offsets is null)
             {
-                return _indexes[index];
+                return _start + index;
             }
 
-            return _start + (_offsets is null ? index : _offsets[index]);
+            // A negative difference selects the lower band, with no per-row branch.
+            const int SignBit = 31;
+            return _start + (~((index - _split) >> SignBit) & Band) + _offsets[index];
         }
     }
 
@@ -81,24 +88,41 @@ public readonly record struct FolderMatches
             return -1;
         }
 
-        if (_indexes is not null)
-        {
-            var index = Array.BinarySearch(_indexes, logicalIndex);
-            return index >= 0 ? index : -1;
-        }
-
         var offset = (long)logicalIndex - _start;
         if (_offsets is null)
         {
             return (ulong)offset < (uint)Count ? (int)offset : -1;
         }
 
-        if ((ulong)offset > ushort.MaxValue)
+        if ((ulong)offset >= Band + Band)
         {
             return -1;
         }
 
-        var result = Array.BinarySearch(_offsets, (ushort)offset);
+        var result = offset < Band
+            ? Array.BinarySearch(_offsets, 0, _split, (ushort)offset)
+            : Array.BinarySearch(_offsets, _split, Count - _split, (ushort)(offset - Band));
         return result >= 0 ? result : -1;
+    }
+
+    /// <summary>Stores low words in native vector batches followed by a scalar tail.</summary>
+    /// <param name="rows">Strictly increasing logical rows.</param>
+    /// <param name="offsets">Owned offset buffer.</param>
+    /// <param name="start">First logical row.</param>
+    private static void Pack(ReadOnlySpan<int> rows, Span<ushort> offsets, int start)
+    {
+        var index = 0;
+        var origin = new Vector<int>(start);
+        for (; index <= rows.Length - Vector<ushort>.Count; index += Vector<ushort>.Count)
+        {
+            var first = new Vector<int>(rows[index..]) - origin;
+            var second = new Vector<int>(rows[(index + Vector<int>.Count)..]) - origin;
+            Vector.AsVectorUInt16(Vector.Narrow(first, second)).CopyTo(offsets[index..]);
+        }
+
+        for (; index < rows.Length; index++)
+        {
+            offsets[index] = unchecked((ushort)(rows[index] - start));
+        }
     }
 }

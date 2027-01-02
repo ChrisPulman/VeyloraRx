@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <PublishAot>true</PublishAot>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/VeyloraRx.Shelf/FolderMatches.cs" Link="FolderMatches.cs" />
+  </ItemGroup>
+</Project>

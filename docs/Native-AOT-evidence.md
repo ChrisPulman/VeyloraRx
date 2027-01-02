@@ -306,7 +306,20 @@ Run the published Windows x64 `ProfileFiles.exe --folder-order` to compare the a
 | `kernel32.dll` | 1 | — | 0 | 0.151 / 0.209 | 0.267 / 0.284 |
 | Empty query | 4,950 | — | 0 | <0.001 | <0.001 |
 
-The broad filter saved 7,280 managed bytes per query in both runs. Array medians ranged from 0.300 to 0.343 ms. Timing variation prevents a reliable speed claim. The allocation counter covers the calling thread with a warm scratch pool. Enumeration, sorting, UI delivery, rendering and drive search are outside this measurement. Scattered results spanning more than 65,535 positions use full-width indexes.
+The broad filter saved 7,280 managed bytes per query in both runs. Array medians ranged from 0.300 to 0.343 ms. Timing variation prevents a reliable speed claim. The allocation counter covers the calling thread with a warm scratch pool. Enumeration, sorting, UI delivery, rendering and drive search are outside this measurement. That implementation used full-width indexes for scattered results spanning more than 65,535 positions.
+
+### Wide folder filters
+
+The [projection probe](../tools/ProfileFolderMatches/Program.cs) links the production mapping source and uses synthetic sorted logical indexes. Publish with `dotnet publish tools/ProfileFolderMatches -c Release -r win-x64 -o artifacts/filter-probe`, then run `artifacts\filter-probe\ProfileFolderMatches.exe`. To measure the baseline, build the same probe against the mapping from `6d07291` in a separate checkout.
+
+In two Windows x64 Native AOT comparisons with reversed run order, 33,333 matches at stride three across a 100,000-row input gave these results. Each process used 20 warmups and 201 timed passes.
+
+| Mapping | Managed bytes per build | Median build µs | Median sequential scan µs |
+| --- | ---: | ---: | ---: |
+| Original 32-bit indexes | 133,360 | 39.2 / 38.2 | 35.4 / 35.8 |
+| Split 16-bit offsets | 66,696 | 26.4 / 24.6 | 31.2 / 31.1 |
+
+The narrow 10,000-match case stayed at 20,024 bytes and the contiguous 100,000-match case at zero. The probe checks the sum of all projected indexes and samples reverse lookups outside the timed scan. These measurements isolate the mapping. Folder enumeration, pooled scratch space, filename matching, painting and drive search have separate costs. The [wide projection tests](../tests/VeyloraRx.Shelf.Tests/WideFolderMatchTests.cs) check each forward and reverse mapping with a nonzero start and exercise gaps at the split.
 
 ## Folder sort direction
 
