@@ -174,14 +174,11 @@ internal sealed partial class Desktop
             {
                 foreach (ref readonly var item in ExplorerTabBindings.Commands)
                 {
-                    var disabled = item.Command switch
-                    {
-                        ExplorerTabBindings.New or ExplorerTabBindings.Duplicate => FreeTabs == 0,
-                        ExplorerTabBindings.Reopen => !_tabs.CanReopen,
-                        _ => _tabs.Count == 1,
-                    };
-                    Choice(tabs, item.Command, item.Menu, false, disabled);
+                    Choice(tabs, item.Command, item.Menu, false, !_tabs.CanRun(item.Command));
                 }
+
+                Choice(tabs, ExplorerTabBindings.CloseRight, "Close tabs to the r&ight", false, !_tabs.CanRun(ExplorerTabBindings.CloseRight));
+                Choice(tabs, ExplorerTabBindings.CloseOthers, "Close &other tabs", false, !_tabs.CanRun(ExplorerTabBindings.CloseOthers));
             }
 
             var view = AttachSubmenu(parent, _host.CreateFileMenu(), "&View");

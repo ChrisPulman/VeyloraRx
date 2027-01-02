@@ -8,22 +8,34 @@ namespace VeyloraRx;
 internal static class ExplorerTabBindings
 {
     /// <summary>Open Home.</summary>
-    internal const int New = 40;
+    internal const int New = 60;
 
     /// <summary>Copy the current history.</summary>
-    internal const int Duplicate = 41;
+    internal const int Duplicate = 61;
 
     /// <summary>Restore the most recent closed history.</summary>
-    internal const int Reopen = 42;
+    internal const int Reopen = 62;
 
     /// <summary>Cycle right.</summary>
-    internal const int Next = 43;
+    internal const int Next = 63;
 
     /// <summary>Cycle left.</summary>
-    internal const int Previous = 44;
+    internal const int Previous = 64;
 
     /// <summary>Close the active tab.</summary>
-    internal const int Close = 45;
+    internal const int Close = 65;
+
+    /// <summary>Move the active tab toward the first position.</summary>
+    internal const int MoveLeft = 66;
+
+    /// <summary>Move the active tab toward the last position.</summary>
+    internal const int MoveRight = 67;
+
+    /// <summary>Keep the active tab and every preceding tab.</summary>
+    internal const int CloseRight = 68;
+
+    /// <summary>Keep only the active tab.</summary>
+    internal const int CloseOthers = 69;
 
     /// <summary>One immutable set of menu hints and virtual keys per process.</summary>
     private static readonly (int Command, string Menu, int Key, bool Shift)[] Items =
@@ -33,6 +45,8 @@ internal static class ExplorerTabBindings
         Bind(Reopen, "&Reopen closed tab", "T", true),
         Bind(Next, "Ne&xt tab", "Tab", false),
         Bind(Previous, "&Previous tab", "Tab", true),
+        Bind(MoveLeft, "Move tab &left", "Page Up", true),
+        Bind(MoveRight, "Move tab ri&ght", "Page Down", true),
         Bind(Close, "&Close tab", "W", false),
     ];
 
@@ -59,12 +73,21 @@ internal static class ExplorerTabBindings
     /// <summary>Builds the keyboard hint once when the catalogue loads.</summary>
     /// <param name="command">Menu identifier.</param>
     /// <param name="label">Localized action name.</param>
-    /// <param name="key">Letter or Tab.</param>
+    /// <param name="key">Letter or named navigation key.</param>
     /// <param name="shift">Whether Shift is required.</param>
     /// <returns>Command definition.</returns>
     private static (int Command, string Menu, int Key, bool Shift) Bind(int command, string label, string key, bool shift)
     {
         const int Tab = 0x09;
-        return (command, string.Concat(label, shift ? "\tCtrl+Shift+" : "\tCtrl+", key), key == "Tab" ? Tab : key[0], shift);
+        const int PageUp = 0x21;
+        const int PageDown = 0x22;
+        var code = key switch
+        {
+            "Tab" => Tab,
+            "Page Up" => PageUp,
+            "Page Down" => PageDown,
+            _ => key[0],
+        };
+        return (command, string.Concat(label, shift ? "\tCtrl+Shift+" : "\tCtrl+", key), code, shift);
     }
 }

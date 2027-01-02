@@ -315,6 +315,12 @@ internal sealed partial class Desktop
         /// <param name="command">Tab command or positional digit.</param>
         private void RunTabCommand(int command)
         {
+            if (command >= ExplorerTabBindings.MoveLeft)
+            {
+                OrganizeTabs(command);
+                return;
+            }
+
             if (command == ExplorerTabBindings.Close && _tabs.Count == 1)
             {
                 Dispose();
@@ -336,6 +342,24 @@ internal sealed partial class Desktop
             {
                 Navigate();
             }
+        }
+
+        /// <summary>Refreshes tab controls without replacing the active view or restarting its feed.</summary>
+        /// <param name="command">A tab move or batch close.</param>
+        private void OrganizeTabs(int command)
+        {
+            if (command >= ExplorerTabBindings.CloseRight)
+            {
+                _tabs.CloseNeighbours(command == ExplorerTabBindings.CloseOthers);
+            }
+            else if (!_tabs.MoveActive(command == ExplorerTabBindings.MoveRight))
+            {
+                return;
+            }
+
+            _layout.UpdateTabs(_tabs);
+            ArrangeButtons(FilePart.NewTab, FilePart.Network);
+            _ = EnableWindow(GetDlgItem(Window, (int)FilePart.CloseTab), _tabs.Count > 1 ? 1 : 0);
         }
 
         /// <summary>Handles selection and transfer shortcuts.</summary>
