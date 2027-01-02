@@ -105,6 +105,16 @@ public sealed partial class DesktopTests
             };
             void Inspect() => _ = SendMessage(browser.Window, Desktop.FileContextMessage, (nuint)list, -1);
 
+            const int DownArrow = 0x28;
+            const int Escape = 0x1B;
+            ReadOnlySpan<int> unassigned = [Escape, DownArrow, 'A', 'O', 'Q'];
+            var consumed = false;
+            foreach (var code in unassigned)
+            {
+                consumed |= browser.Key(key with { Word = (nuint)code });
+            }
+
+            states.Add(consumed.ToString());
             Inspect();
             _ = browser.Key(key);
             _ = browser.Key(key with { Data = Repeat });
@@ -117,7 +127,7 @@ public sealed partial class DesktopTests
             Inspect();
             return states;
         });
-        await Assert.That(trace).IsEqualTo("True/False|False/True|False/False|False/True|True/False");
+        await Assert.That(trace).IsEqualTo("False|True/False|False/True|False/False|False/True|True/False");
     }
 
     /// <summary>Routes modified digits to two independent Explorer windows.</summary>
