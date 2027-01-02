@@ -303,7 +303,10 @@ internal sealed partial class Desktop : IDisposable
             _model.AddAlert("Windows controls remain visible. VeyloraRx could not start its recovery timer.");
         }
 
-        _ = RegisterHotKey(Bar, 1, 0x4003, 0x20);
+        const uint ExplorerKey = 0x45;
+        const uint ControlAltNoRepeat = 0x4003;
+        _ = RegisterHotKey(Bar, 1, ControlAltNoRepeat, 0x20);
+        _ = RegisterHotKey(Bar, FileWindowButton, ControlAltNoRepeat, ExplorerKey);
         _ = AddClipboardFormatListener(Bar);
         DragAcceptFiles(Panel, 1);
         StartWorkers();
@@ -490,6 +493,7 @@ internal sealed partial class Desktop : IDisposable
         if (Bar != 0)
         {
             _ = KillTimer(Bar, 1);
+            _ = UnregisterHotKey(Bar, FileWindowButton);
             _ = UnregisterHotKey(Bar, 1);
             _ = RemoveClipboardFormatListener(Bar);
         }
@@ -787,6 +791,20 @@ internal sealed partial class Desktop : IDisposable
         return 0;
     }
 
+    /// <summary>Opens the requested shell surface on the pointer monitor.</summary>
+    /// <param name="id">Registered shortcut identifier.</param>
+    private void HandleHotKey(nuint id)
+    {
+        ActivateScreen(MonitorTopology.ForPointer());
+        if (id == FileWindowButton)
+        {
+            ExpandFiles();
+            return;
+        }
+
+        Open(ShellPage.Search);
+    }
+
     /// <summary>Routes timer, input and display notifications.</summary>
     /// <param name="window">Source window.</param>
     /// <param name="message">Notification code.</param>
@@ -805,8 +823,7 @@ internal sealed partial class Desktop : IDisposable
 
             case 0x0312:
             {
-                ActivateScreen(MonitorTopology.ForPointer());
-                Open(ShellPage.Search);
+                HandleHotKey(word);
                 break;
             }
 

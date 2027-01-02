@@ -220,6 +220,7 @@ internal sealed partial class Desktop
         _ = Child(ResumeWindow, QuitButton, "Quit");
         _ = Child(Panel, CloseButton, "Close");
         _ = Child(Panel, ActionButton, "Open");
+        _ = Child(Panel, FileWindowButton, "File Explorer");
         _ = Child(Panel, DesktopsButton, "Task View");
         _ = Child(Panel, DisplayButton, "Layout");
         _ = Child(Panel, PreviousPageButton, "Previous results");
@@ -334,6 +335,7 @@ internal sealed partial class Desktop
         MoveControl(ListWindow, _grid.Results);
         MoveControl(GetDlgItem(Panel, DesktopsButton), _grid.Desktops);
         MoveControl(GetDlgItem(Panel, DisplayButton), _grid.Layout);
+        MoveControl(GetDlgItem(Panel, FileWindowButton), _grid.Explorer);
         MoveControl(GetDlgItem(Panel, CloseButton), _grid.Close);
         MoveControl(GetDlgItem(Panel, ActionButton), _grid.Action);
         _ = SendMessage(Edit, SetFont, (nuint)_palette.SearchFont, 1);

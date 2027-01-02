@@ -34,7 +34,7 @@ internal sealed partial class Desktop
     private readonly Channel<bool> _indexChanges = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { SingleReader = true, FullMode = BoundedChannelFullMode.DropOldest });
 
     /// <summary>Retains only the latest unprocessed query while a scan is in progress.</summary>
-    private readonly Channel<(string Query, bool Files, long Generation)> _queries = Channel.CreateBounded<(string Query, bool Files, long Generation)>(
+    private readonly Channel<(string Query, bool Files, int Maximum, long Generation)> _queries = Channel.CreateBounded<(string Query, bool Files, int Maximum, long Generation)>(
         new BoundedChannelOptions(1) { SingleReader = true, SingleWriter = true, FullMode = BoundedChannelFullMode.DropOldest });
 
     /// <summary>Invalidates pending Resume commands when the desktop yields to a newer recovery request.</summary>
@@ -42,6 +42,9 @@ internal sealed partial class Desktop
 
     /// <summary>Current UI request and the last completed top results.</summary>
     private (string Query, bool Files) _requested = (string.Empty, false);
+
+    /// <summary>Requested file rows. The current projection keeps its old limit until publication.</summary>
+    private int _fileBudget = ShellModel.FileBatch;
 
     /// <summary>Monotonic request identity prevents late same-text generations from being accepted.</summary>
     private long _queryGeneration;
@@ -210,10 +213,11 @@ internal sealed partial class Desktop
                 StartDrives();
             }
 
+            _fileBudget = ShellModel.FileBatch;
             _requested = (query, files);
             _matches = [];
             var generation = Interlocked.Increment(ref _queryGeneration);
-            _ = _queries.Writer.TryWrite((query, files, generation));
+            _ = _queries.Writer.TryWrite((query, files, _fileBudget + 1, generation));
         }
 
         return _matches;
@@ -240,7 +244,7 @@ internal sealed partial class Desktop
                 var results = current?.Search(request.Query, FileLimit, request.Files, _superseded, token) ?? [];
                 if (request.Files && Drives is not null)
                 {
-                    results = Drives.Search(request.Query, results, _superseded, token);
+                    results = Drives.Search(request.Query, results, _superseded, token, request.Maximum);
                 }
 
                 var generation = request.Generation;
@@ -248,6 +252,7 @@ internal sealed partial class Desktop
                 {
                     if (Volatile.Read(ref _queryGeneration) == generation)
                     {
+                        _model.VisibleFiles = request.Maximum - 1;
                         _matches = results;
                         if (State.Page == ShellPage.Search)
                         {
@@ -424,7 +429,7 @@ internal sealed partial class Desktop
         _model.Index = index;
         _matches = [];
         var generation = Interlocked.Increment(ref _queryGeneration);
-        _ = _queries.Writer.TryWrite((_requested.Query, _requested.Files, generation));
+        _ = _queries.Writer.TryWrite((_requested.Query, _requested.Files, _fileBudget + 1, generation));
         if (RankingWorker.IsCompleted)
         {
             RankingWorker = Task.Run(() => RankAsync(token), token);

@@ -139,6 +139,14 @@ internal sealed partial class Desktop
         }
     }
 
+    /// <summary>Requests another batch without clearing the current selection or blocking the window thread.</summary>
+    private void MoreFileResults()
+    {
+        _fileBudget = _model.VisibleFiles + ShellModel.FileBatch;
+        var generation = Interlocked.Increment(ref _queryGeneration);
+        _ = _queries.Writer.TryWrite((_requested.Query, true, _fileBudget + 1, generation));
+    }
+
     /// <summary>Reissues only the current file query. No worker reads window state.</summary>
     private void PublishDrives()
     {
@@ -166,6 +174,6 @@ internal sealed partial class Desktop
         }
 
         var generation = Interlocked.Increment(ref _queryGeneration);
-        _ = _queries.Writer.TryWrite((_requested.Query, true, generation));
+        _ = _queries.Writer.TryWrite((_requested.Query, true, _fileBudget + 1, generation));
     }
 }

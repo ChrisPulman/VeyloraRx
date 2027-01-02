@@ -28,6 +28,9 @@ internal sealed partial class Desktop
     /// <summary>Inverts the selection in the current compact projection.</summary>
     internal const int InvertButton = 116;
 
+    /// <summary>Direct file window command shared by the launcher header and global shortcut.</summary>
+    internal const int FileWindowButton = 117;
+
     /// <summary>Virtual list identifier.</summary>
     internal const int FolderList = 202;
 

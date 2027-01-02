@@ -14,13 +14,13 @@ internal sealed partial class DriveCatalog
     private sealed class Ranking
     {
         /// <summary>Per-ranking-worker scratch names.</summary>
-        private readonly List<string> _matches = [with(capacity: Limit)];
+        private readonly List<string> _matches = [with(capacity: Limit + 1)];
 
         /// <summary>Collects live names without allocating a callback per keystroke.</summary>
         private readonly Func<string, bool> _collectLive;
 
         /// <summary>Reused result builder.</summary>
-        private readonly List<SearchResult> _ranked = [with(capacity: Limit)];
+        private readonly List<SearchResult> _ranked = [with(capacity: Limit + 1)];
 
         /// <summary>Deduplicates cached and personal files.</summary>
         private readonly HashSet<string> _seen = [with(StringComparer.OrdinalIgnoreCase)];
@@ -29,8 +29,11 @@ internal sealed partial class DriveCatalog
         internal Ranking() => _collectLive = path =>
         {
             _matches.Add(path);
-            return _matches.Count < Limit;
+            return _matches.Count < Maximum;
         };
+
+        /// <summary>Gets or sets the current caller's result budget.</summary>
+        internal int Maximum { get; set; }
 
         /// <summary>Copies the bounded result before this worker returns its buffers.</summary>
         /// <returns>Results owned by the caller.</returns>
@@ -71,12 +74,17 @@ internal sealed partial class DriveCatalog
             foreach (var page in pages)
             {
                 token.ThrowIfCancellationRequested();
-                if (results.Count == Limit || obsolete())
+                if (results.Count == Maximum || obsolete())
                 {
                     break;
                 }
 
-                Append(page, term, live, matches, seen, results, token);
+                matches.Clear();
+                page.Search(term, matches, Maximum - results.Count, seen, live, token);
+                foreach (var path in matches)
+                {
+                    results.Add(new(Path.GetFileName(path), path, SearchResultKind.File));
+                }
             }
         }
 
@@ -105,7 +113,7 @@ internal sealed partial class DriveCatalog
             foreach (var page in pages)
             {
                 token.ThrowIfCancellationRequested();
-                if (results.Count == Limit || obsolete())
+                if (results.Count == Maximum || obsolete())
                 {
                     break;
                 }
@@ -133,7 +141,7 @@ internal sealed partial class DriveCatalog
                     results.Add(new(Path.GetFileName(path), path, SearchResultKind.File));
                 }
 
-                return results.Count < Limit;
+                return results.Count < Maximum;
             }
         }
 
@@ -142,7 +150,7 @@ internal sealed partial class DriveCatalog
         /// <param name="live">Pending changes.</param>
         private void AddLocal(IReadOnlyList<SearchResult> local, DriveUpdates? live)
         {
-            for (var i = 0; i < local.Count && _ranked.Count < Limit; i++)
+            for (var i = 0; i < local.Count && _ranked.Count < Maximum; i++)
             {
                 var item = local[i];
                 if (live?.Contains(item.Target) != true && _seen.Add(item.Target))

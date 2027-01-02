@@ -84,8 +84,15 @@ internal sealed partial class Desktop
     /// <summary>Closes the compact view after handing its location to an independent browser.</summary>
     private void ExpandFiles()
     {
-        _ = OpenExplorer(_directory);
-        State.Close();
+        var error = OpenFolderWindow([_directory]);
+        if (error.Length == 0)
+        {
+            State.Close();
+            return;
+        }
+
+        _model.AddAlert(error);
+        Open(Core.ShellPage.Notifications);
     }
 
     /// <summary>Ends subscriptions before destroying the shell host.</summary>

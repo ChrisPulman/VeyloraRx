@@ -455,7 +455,7 @@ internal sealed partial class Palette : IDisposable
         (uint)ShellPage.Windows => "\uE8A9",
         (uint)ShellPage.Controls => "\uE9E9",
         (uint)ShellPage.Settings => "\uE713",
-        (uint)ShellPage.Shelf => "\uE8B7",
+        (uint)ShellPage.Shelf or Desktop.FileWindowButton => "\uE8B7",
         (uint)ShellPage.Plans => "\uE9D5",
         (uint)ShellPage.Notifications => "\uE91C",
         (uint)ShellPage.Pins => "\uE718",
