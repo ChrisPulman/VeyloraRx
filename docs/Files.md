@@ -184,7 +184,9 @@ If a selected entry disappears, the row that takes its place stays unselected. A
 
 When a transfer finishes, both file views request a fresh folder scan and discard any results queued before completion. This prevents an old filename from replacing the confirmed rename while the new scan is in flight.
 
-The match uses the exact filename and file or folder kind in the same directory. This is a path-based selection. Replacing a file with another file of the same name and kind can retain selection. Renaming through VeyloraRx follows the new name after Windows confirms success. A rename by another application can clear the old selection. These rules apply to folder snapshots. Drive search results, menu rows and explicit navigation have separate selection behaviour.
+The match uses the exact filename and file or folder kind in the same directory. This is a path-based selection. Replacing a file with another file of the same name and kind can retain selection. Renaming through VeyloraRx follows the new name after Windows confirms success. A rename by another application can clear the old selection. These rules apply to folder snapshots.
+
+In a connected-drive search, both file views follow the exact full path while the index updates the same query. If two folders contain `Report.txt`, changing their order keeps the right copy selected. If it drops out of the results, the other copy stays unselected. Changing the query starts a fresh selection.
 
 ## OneDrive and Work Folders
 

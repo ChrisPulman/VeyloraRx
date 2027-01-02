@@ -63,7 +63,7 @@ public sealed partial class DesktopTests
         trace.Add((copyEnabled && writes.Count == 2 && writes[1].Paths.SequenceEqual(writes[0].Paths)).ToString());
         trace.Add((cutUnavailable && pasteUnavailable).ToString());
 
-        _ = SendMessage(list, SetBrowserSelection, 1, -1);
+        RefreshSelectedBatch(fixture, browser, list);
         var key = new NativeMessage { Window = list, Message = 0x100, Word = 'C' };
         trace.Add(browser.Key(key).ToString());
         trace.Add((writes.Count == ExpectedCopies && writes[^1].Owner == browser.Window && ContainsBothHits(writes[^1].Paths, first, second)).ToString());
@@ -83,5 +83,16 @@ public sealed partial class DesktopTests
         trace.Add((File.Exists(first) && File.Exists(second)).ToString());
         fixture.StopIndex();
         return trace;
+    }
+
+    /// <summary>Refreshes the complete selection through the same route as an index notification.</summary>
+    /// <param name="fixture">Isolated shell session.</param>
+    /// <param name="browser">Standalone file window.</param>
+    /// <param name="list">Result list.</param>
+    private static void RefreshSelectedBatch(FilesFixture fixture, Desktop.ExplorerWindow browser, nint list)
+    {
+        _ = SendMessage(list, SetBrowserSelection, 1, -1);
+        browser.RefreshIndex();
+        WaitBrowser(fixture, browser, InitialFileCount);
     }
 }
