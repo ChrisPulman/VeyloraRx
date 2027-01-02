@@ -16,6 +16,10 @@ For a fresh launch, the probe holds the session journal mutex until it observes 
 
 The probe then holds the same mutex while stopping the verified guard and its host. Both must exit with the original taskbars hidden and the committed journal byte-for-byte unchanged. A new `--restore` process must restore those exact windows and retire the journal. A second repair checks idempotence. Timing includes the first repair process launch, exit and baseline checks.
 
+The probe [reserves Ctrl+Shift+F11](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey) on its own thread before another normal launch. While the chord is unavailable, the host must report `alongside` with the original taskbars visible and no remaining journal. After releasing the chord, the probe requests Reveal and Resume. Once guarded takeover is verified, it checks for held modifiers and [injects the six keyboard events](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput) in one batch. The elapsed sample ends when the original taskbars are visible and the journal is retired. The probe also checks the guard exit code and the visible Resume and Quit controls in the original host process.
+
+A final Resume establishes fresh guarded ownership. The probe requests `quit` during takeover, checks successful exits of both verified processes and requires the original Explorer taskbars and an available emergency shortcut. No independent repair runs on this success path.
+
 This checks the runner's actual shell session. Windows 11 hardware, physical emergency shortcuts and Explorer restart require separate evidence. Never run the takeover probe on a working desktop.
 
 ## Automated coverage
