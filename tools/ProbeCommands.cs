@@ -236,6 +236,9 @@ namespace VeyloraRx.Verification
         /// <summary>CLI input error code.</summary>
         internal const string InvalidUsage = "invalid_usage";
 
+        /// <summary>Maximum request argument count.</summary>
+        private const int ArgumentLimit = 128;
+
         /// <summary>Persisted plan title.</summary>
         private const string Title = "Title";
 
@@ -309,7 +312,6 @@ namespace VeyloraRx.Verification
         internal static void Offline(Action<int, string, string, string[]> expect)
         {
             const int Maximum = 1024;
-            const int ArgumentLimit = 128;
             const string Error = "error";
             var limit = new string('a', Maximum);
             var excess = $"{limit}a";
@@ -353,6 +355,8 @@ namespace VeyloraRx.Verification
             var name = Endpoint.ForCurrentSession;
             await VerifyEnvelopeAsync(token);
             await VerifySchemasAsync(name, token);
+            await VerifyBoundariesAsync(token);
+            await VerifyTruncationAsync(name, token);
             await CheckDisconnectAsync(name, IpcProtocol.MaximumFrameLength + 1, token);
             await CheckDisconnectAsync(name, 0, token);
             await CheckDisconnectAsync(name, -1, token);
@@ -370,6 +374,7 @@ namespace VeyloraRx.Verification
             }
 
             await Console.Out.WriteLineAsync("Verified packaged command limits, malformed schemas, invalid frame lengths and eight incomplete exchanges.").ConfigureAwait(false);
+            await Console.Out.WriteLineAsync("Verified exact envelope boundaries and recovery after truncated headers and payloads.").ConfigureAwait(false);
         }
 
         /// <summary>Distinguishes local validation from rejection by the host catalogue.</summary>
@@ -442,6 +447,53 @@ namespace VeyloraRx.Verification
             await RejectAsync(new(1, "revision", "todo", ["Conditional"], 1), "unsupported_revision", token);
             await RejectAsync(new(1, "unknown", "unknown-topic", []), Unsupported, token);
             await RejectAsync(new(1, "unexpected", StatusTopic, [Extra]), Unsupported, token);
+        }
+
+        /// <summary>Distinguishes accepted envelope limits from stricter command validation.</summary>
+        /// <param name="token">Shared probe deadline.</param>
+        /// <returns>Completion after all boundary replies have been checked.</returns>
+        /// <exception cref="InvalidDataException">A maximum length identifier failed correlation or dispatch.</exception>
+        private static async Task VerifyBoundariesAsync(CancellationToken token)
+        {
+            const int IdentifierLimit = 128;
+            const int CommandLimit = 64;
+            const int TextLimit = 8_192;
+            const string Invalid = "invalid_request";
+            const string Unsupported = "unsupported";
+            var status = new IpcRequest(1, new('r', IdentifierLimit), StatusTopic, []);
+            var reply = await IpcClient.SendAsync(status, token);
+            if (reply.Status != "ok")
+            {
+                throw new InvalidDataException("Maximum length request ID was rejected.");
+            }
+
+            await RejectAsync(status with { RequestId = new('r', IdentifierLimit + 1) }, Invalid, token);
+            await RejectAsync(status with { RequestId = " " }, Invalid, token);
+            await RejectAsync(status with { Command = " " }, Invalid, token);
+            await RejectAsync(status with { Command = new('x', CommandLimit) }, Unsupported, token);
+            await RejectAsync(status with { Arguments = [new('x', TextLimit)] }, Unsupported, token);
+            await RejectAsync(status with { Arguments = [.. Enumerable.Repeat(Extra, ArgumentLimit)] }, Unsupported, token);
+        }
+
+        /// <summary>Abandons a partial header and a partial payload without completing either command.</summary>
+        /// <param name="name">Current session endpoint.</param>
+        /// <param name="token">Shared probe deadline.</param>
+        /// <returns>Completion after both clients disconnect.</returns>
+        private static async Task VerifyTruncationAsync(string name, CancellationToken token)
+        {
+            const byte DeclaredLength = 2;
+            byte[][] fragments = [[1], [DeclaredLength, 0, 0, 0, (byte)'{']];
+            foreach (var fragment in fragments)
+            {
+                await using var pipe = new NamedPipeClientStream(
+                    ".",
+                    name,
+                    PipeDirection.InOut,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
+                    System.Security.Principal.TokenImpersonationLevel.Identification);
+                await pipe.ConnectAsync(token);
+                await pipe.WriteAsync(fragment, token);
+            }
         }
 
         /// <summary>Requires a correlated error without a successful result.</summary>

@@ -199,10 +199,15 @@ public sealed class ProtocolTests
         var responseOffset = exchange.Position;
         exchange.Position = 0;
         var server = new IpcServer(static (request, _) => ValueTask.FromResult(new IpcResponse(request.RequestId, "ok")));
-        await server.ProcessRequestAsync(exchange, CancellationToken.None);
+        var header = new byte[sizeof(int)];
+        Array.Fill(header, byte.MaxValue);
+        await using var truncated = new MemoryStream([1]);
+        await Assert.That(() => server.ProcessRequestAsync(header, truncated, CancellationToken.None)).Throws<EndOfStreamException>();
+        await server.ProcessRequestAsync(header, exchange, CancellationToken.None);
         exchange.Position = responseOffset;
         var response = await IpcProtocol.ReadFrameAsync(exchange, new byte[sizeof(int)], IpcJson.ParseResponse, CancellationToken.None);
         await Assert.That(response!.Status).IsEqualTo("ok");
+        await Assert.That(response.RequestId).IsEqualTo("memory");
     }
 
     /// <summary>Checks exclusive ownership of an isolated endpoint.</summary>

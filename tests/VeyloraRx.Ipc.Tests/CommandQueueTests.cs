@@ -9,6 +9,33 @@ namespace VeyloraRx.Ipc.Tests;
 /// <summary>Checks command retention independently of the desktop message pump.</summary>
 public sealed class CommandQueueTests
 {
+    /// <summary>Failed commands complete their own reply and leave the owner available for the next action.</summary>
+    /// <returns>The two correlated replies.</returns>
+    [Test]
+    public async Task Submit_OwnerThrows_ContinuesWithoutReplay()
+    {
+        var inbox = new Queue<Action>();
+        const int ExpectedCalls = 2;
+        var calls = 0;
+        var queue = new CommandQueue(inbox.Enqueue, (request, _) =>
+        {
+            calls++;
+            return calls == 1 ? throw new InvalidOperationException("private path") : new(request.RequestId, "ok");
+        });
+        var request = new IpcRequest(1, "first", "status", []);
+        var failed = queue.Submit(request, 0, CancellationToken.None);
+        var next = queue.Submit(request with { RequestId = "second" }, 0, CancellationToken.None);
+        inbox.Dequeue()();
+        await Assert.That(failed.IsCompletedSuccessfully).IsTrue();
+        var reply = await failed;
+        await Assert.That(reply.RequestId).IsEqualTo(request.RequestId);
+        await Assert.That(reply.Error?.Code).IsEqualTo("handler_failed");
+        await Assert.That(reply.Error!.Message).DoesNotContain("private path");
+        inbox.Dequeue()();
+        await Assert.That((await next).RequestId).IsEqualTo("second");
+        await Assert.That(calls).IsEqualTo(ExpectedCalls);
+    }
+
     /// <summary>Expiry after execution starts cancels the caller without replaying the operation.</summary>
     /// <returns>The observed cancellation and subsequent dispatch.</returns>
     [Test]

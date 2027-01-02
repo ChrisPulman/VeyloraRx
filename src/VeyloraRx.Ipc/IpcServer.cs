@@ -145,13 +145,23 @@ public sealed partial class IpcServer
         return name;
     }
 
+    /// <summary>Reports an uncertain outcome without disclosing exception details or retrying the action.</summary>
+    /// <param name="request">Command that started execution.</param>
+    /// <param name="exception">Failure from the command callback.</param>
+    /// <returns>A correlated failure.</returns>
+    internal static IpcResponse HandlerFailure(IpcRequest request, Exception exception)
+    {
+        Trace.TraceWarning("Command handler failed ({0}).", exception.HResult);
+        return new(request.RequestId, ErrorStatus, Error: new("handler_failed", "The command outcome could not be confirmed. Check its state before retrying."));
+    }
+
     /// <summary>Processes one bounded request.</summary>
+    /// <param name="header">Length scratch space owned exclusively by the serving lane.</param>
     /// <param name="pipe">The pipe.</param>
     /// <param name="cancellationToken">The cancellationToken.</param>
     /// <returns>The operation result.</returns>
-    internal async Task ProcessRequestAsync(Stream pipe, CancellationToken cancellationToken)
+    internal async Task ProcessRequestAsync(byte[] header, Stream pipe, CancellationToken cancellationToken)
     {
-        var header = new byte[sizeof(int)];
         IpcRequest? request;
         try
         {
@@ -262,6 +272,7 @@ public sealed partial class IpcServer
     /// <returns>The operation result.</returns>
     private async Task ServeAsync(NamedPipeServerStream pipe, CancellationToken cancellationToken)
     {
+        var header = new byte[sizeof(int)];
         while (!cancellationToken.IsCancellationRequested)
         {
             var accepted = false;
@@ -276,7 +287,7 @@ public sealed partial class IpcServer
                     continue;
                 }
 
-                await ProcessRequestAsync(pipe, deadline.Token).ConfigureAwait(false);
+                await ProcessRequestAsync(header, pipe, deadline.Token).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is IOException or JsonException or OperationCanceledException)
             {
@@ -310,8 +321,7 @@ public sealed partial class IpcServer
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            Trace.TraceWarning("Command handler failed ({0}).", exception.HResult);
-            return new(request.RequestId, ErrorStatus, Error: new("handler_failed", "The command outcome could not be confirmed. Check its state before retrying."));
+            return HandlerFailure(request, exception);
         }
         finally
         {

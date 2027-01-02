@@ -10,8 +10,23 @@ namespace VeyloraRx.Ipc.Tests;
 /// <summary>Checks the entire closed JSON schema and AOT-safe wire representation.</summary>
 public sealed class JsonTests
 {
+    /// <summary>Read-only command topic.</summary>
+    private const string StatusCommand = "status";
+
     /// <summary>Failure status on the wire.</summary>
     private const string ErrorStatus = "error";
+
+    /// <summary>Argument-free commands reuse the empty array without treating absent arguments as valid.</summary>
+    /// <returns>The verification task.</returns>
+    [Test]
+    public async Task EmptyArgumentsReuseStorage()
+    {
+        var request = new IpcRequest(1, "query", StatusCommand, []);
+        var parsed = IpcJson.ParseRequest(IpcJson.SerializeRequest(request));
+        await Assert.That(ReferenceEquals(parsed!.Arguments, Array.Empty<string>())).IsTrue();
+        var missing = IpcJson.ParseRequest(IpcJson.SerializeRequest(request with { Arguments = null! }));
+        await Assert.That(missing!.Arguments).IsNull();
+    }
 
     /// <summary>Checks the exact wire limit and that impossible replies need no JSON buffer.</summary>
     /// <returns>The verification task.</returns>
@@ -61,10 +76,10 @@ public sealed class JsonTests
     public async Task ReplacesFailureWithFreshExchange()
     {
         var prior = new IpcRequest(0, "old", "search", ["previous"], 1);
-        var request = prior with { Version = 1, RequestId = "new", Command = "status", Arguments = [], ExpectedRevision = null };
+        var request = prior with { Version = 1, RequestId = "new", Command = StatusCommand, Arguments = [], ExpectedRevision = null };
         var sent = IpcJson.ParseRequest(IpcJson.SerializeRequest(request))!;
         await Assert.That(sent.Version).IsEqualTo(1);
-        await Assert.That(sent.Command).IsEqualTo("status");
+        await Assert.That(sent.Command).IsEqualTo(StatusCommand);
         await Assert.That(sent.Arguments.Length).IsEqualTo(0);
         await Assert.That(sent.ExpectedRevision).IsNull();
         var failure = new IpcResponse(prior.RequestId, ErrorStatus, 1, "old", new("failed", "Failure"));
