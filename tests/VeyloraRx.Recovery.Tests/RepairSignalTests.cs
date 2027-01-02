@@ -76,15 +76,20 @@ public sealed class RepairSignalTests
     }
 
     /// <summary>Checks the request is still signalled when acknowledgement access fails.</summary>
+    /// <param name="success">Block access to the success or incomplete signal.</param>
     /// <returns>Guard signal assertions.</returns>
     [Test]
-    public async Task BlockedCompletionStillSignalsGuard()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task BlockedCompletionStillSignalsGuard(bool success)
     {
         using var scenario = new GuardScenario();
         using var request = new EventWaitHandle(false, EventResetMode.ManualReset, scenario.Journal.RequestName);
+        using var completed = new EventWaitHandle(false, EventResetMode.ManualReset, scenario.Journal.CompletionName);
+        var blocked = success ? scenario.Journal.CompletionName : scenario.Journal.IncompleteName;
         var operations = new RecoveryNativeOperations
         {
-            OpenEvent = name => name == scenario.Journal.CompletionName
+            OpenEvent = name => name == blocked
                 ? throw new UnauthorizedAccessException()
                 : EventWaitHandle.OpenExisting(name),
             ShellWindow = static () => 1,
