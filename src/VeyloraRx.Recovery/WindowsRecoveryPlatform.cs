@@ -45,6 +45,9 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
     /// <summary>Holds the handshake view and a private copy of the accepted identities.</summary>
     private GuardSnapshot? _snapshot;
 
+    /// <summary>Prevents reuse of strip handles until the exit worker returns from Explorer.</summary>
+    private volatile bool _releasingReservations;
+
     /// <summary>Tracks whether this instance owns a durable visibility transaction.</summary>
     private volatile bool _transactionPrepared;
 
@@ -128,8 +131,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
             _transactionPrepared = false;
         }
 
-        CloseGuard();
-        if (_journal.RecoverShell(_journalPlatform, _operations) != ReplayResult.Complete)
+        if (!PrepareHandshake())
         {
             return false;
         }
@@ -335,6 +337,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
             }
         }
 
+        bool pending;
         lock (_guardLifetime)
         {
             if (!ReferenceEquals(sender, _guard))
@@ -347,13 +350,15 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
                 _ = _journal.CompleteGuardReplay(_journalPlatform, _operations, _owner, retired, _snapshot);
             }
 
-            if (!_snapshot!.Pending)
-            {
-                return;
-            }
+            pending = _snapshot!.Pending;
         }
 
-        RetryGuardExit(sender);
+        if (pending)
+        {
+            RetryGuardExit(sender);
+        }
+
+        RestoreWorkArea(sender);
     }
 
     /// <summary>Checks shell availability until the original handshake is retired or the budget expires.</summary>
@@ -459,6 +464,42 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
             Trace.TraceWarning("Guard notification failed ({0})", error.HResult);
             return false;
         }
+    }
+
+    /// <summary>Restores access even if the UI cannot dispatch its queued hide requests.</summary>
+    /// <param name="sender">Exited process for this handshake.</param>
+    private void RestoreWorkArea(object? sender)
+    {
+        nint host;
+        lock (_guardLifetime)
+        {
+            if (!ReferenceEquals(sender, _guard) || !_journal.PeerRetired(_snapshot) || _operations.HostWithdrawn(_hostWindow, _owner.ProcessId))
+            {
+                return;
+            }
+
+            host = _hostWindow;
+            RecoveryGuard.PrioritizeTaskbars(_snapshot, _journal, _journalPlatform, _operations.RaiseTaskbar);
+            _releasingReservations = true;
+        }
+
+        try
+        {
+            // Explorer may broadcast to our UI. Never hold the handshake lock across that call.
+            _operations.RemoveReservations(host, _owner.ProcessId);
+        }
+        finally
+        {
+            _releasingReservations = false;
+        }
+    }
+
+    /// <summary>Detaches the previous sender before checking for an outstanding native call.</summary>
+    /// <returns>Whether the next takeover can safely reuse the desktop windows.</returns>
+    private bool PrepareHandshake()
+    {
+        CloseGuard();
+        return !_releasingReservations && _journal.RecoverShell(_journalPlatform, _operations) == ReplayResult.Complete;
     }
 
     /// <summary>Retries only while the original handshake still owns unresolved visibility intent.</summary>

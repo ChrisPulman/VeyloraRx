@@ -55,6 +55,15 @@ public sealed class RecoveryNativeOperations
         init => _confirmReady = value;
     }
 
+    /// <summary>Gets the nonblocking check for remaining desktop surfaces.</summary>
+    internal Func<nint, int, bool> HostWithdrawn { get; init; } = NativeMethods.HostWithdrawn;
+
+    /// <summary>Gets the asynchronous placement request for a restored taskbar.</summary>
+    internal Action<nint> RaiseTaskbar { get; init; } = NativeMethods.RaiseVisible;
+
+    /// <summary>Gets synchronous reservation cleanup for the surviving host worker.</summary>
+    internal Action<nint, int> RemoveReservations { get; init; } = NativeMethods.RemoveReservations;
+
     /// <summary>Gets the host signal that asks the independent guard to release ownership.</summary>
     internal Action<EventWaitHandle> ReleaseGuard { get; init; } = static release => _ = release.Set();
 

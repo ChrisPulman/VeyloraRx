@@ -36,6 +36,9 @@ internal sealed class RecoveryScenario : IDisposable
                 BeforeRelease?.Invoke();
                 RecoveryNativeOperations.Default.ReleaseGuard(release);
             },
+            HostWithdrawn = (_, _) => OnRemoval is null,
+            RaiseTaskbar = Raised.Add,
+            RemoveReservations = (host, process) => OnRemoval!(host, process),
             HideHost = _ => Withdrawals++,
             RestoreTaskbars = _ =>
             {
@@ -46,6 +49,12 @@ internal sealed class RecoveryScenario : IDisposable
         };
         Platform = new(Journal, JournalPlatform, Operations);
     }
+
+    /// <summary>Gets the Explorer windows brought forward by the exit worker.</summary>
+    public List<nint> Raised { get; } = [];
+
+    /// <summary>Gets or sets the synchronous fallback for an unresponsive desktop.</summary>
+    public Action<nint, int>? OnRemoval { get; set; }
 
     /// <summary>Gets the explicitly owned test journal path.</summary>
     public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), $"VeyloraRx.Scenario.{Guid.NewGuid():N}.journal");

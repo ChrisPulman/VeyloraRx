@@ -170,19 +170,27 @@ public static class RecoveryGuard
     /// <summary>Raises only the visible originals of a completed, still-current takeover.</summary>
     /// <param name="snapshot">Guard-owned pre-mutation identities.</param>
     /// <param name="operations">Session and placement operations.</param>
-    internal static void PrioritizeTaskbars(GuardSnapshot? snapshot, GuardOperations operations)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static void PrioritizeTaskbars(GuardSnapshot? snapshot, GuardOperations operations) =>
+        PrioritizeTaskbars(snapshot, operations.Journal, operations.JournalPlatform, operations.RaiseTaskbar);
+
+    /// <summary>Shares placement checks between the guard and the surviving host.</summary>
+    /// <param name="snapshot">Original taskbar identities.</param>
+    /// <param name="journal">Generation authority.</param>
+    /// <param name="platform">Explorer identity reader.</param>
+    /// <param name="raise">Nonactivating placement request.</param>
+    internal static void PrioritizeTaskbars(GuardSnapshot? snapshot, RecoveryJournal journal, IRecoveryJournalPlatform platform, Action<nint> raise)
     {
         if (snapshot is not { Generation: not 0 })
         {
             return;
         }
 
-        var platform = operations.JournalPlatform;
         foreach (var window in snapshot.Windows)
         {
-            if (window.Explorer.SessionId == platform.SessionId && platform.Matches(window) && operations.Journal.PeerRetired(snapshot))
+            if (window.Explorer.SessionId == platform.SessionId && platform.Matches(window) && journal.PeerRetired(snapshot))
             {
-                operations.RaiseTaskbar((nint)window.Handle);
+                raise((nint)window.Handle);
             }
         }
     }
