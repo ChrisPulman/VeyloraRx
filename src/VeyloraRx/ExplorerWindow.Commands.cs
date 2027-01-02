@@ -258,15 +258,18 @@ internal sealed partial class Desktop
         /// <returns>Whether consumed.</returns>
         private bool Control(int key, in NativeMessage message)
         {
-            const int Tab = 0x09;
             const int Shift = 0x10;
-            if (key is >= '1' and <= '9' && _host.KeyState(Shift) < 0 && ExplorerRows.FromKey(key) is { } rows)
+            var shift = _host.KeyState(Shift) < 0;
+            if (key is >= '1' and <= '9')
             {
-                return ViewShortcut(rows, message.Data);
+                return shift
+                    ? ExplorerRows.FromKey(key) is { } rows && ViewShortcut(rows, message.Data)
+                    : TabShortcut(key, message.Data);
             }
 
-            return key is Tab or 'T' or 'W' or (>= '1' and <= '9')
-                ? TabShortcut(key, message.Data)
+            var command = ExplorerTabBindings.FromKey(key, shift);
+            return command != 0
+                ? TabShortcut(command, message.Data)
                 : BrowserShortcut(key, message);
         }
 
@@ -329,45 +332,49 @@ internal sealed partial class Desktop
         }
 
         /// <summary>Handles tab commands once per press while leaving system chords available.</summary>
-        /// <param name="key">Virtual key with Control pressed.</param>
+        /// <param name="command">Tab command or positional digit.</param>
         /// <param name="data">Key state and repeat bits.</param>
         /// <returns>Whether the shortcut was consumed.</returns>
-        private bool TabShortcut(int key, nint data)
+        private bool TabShortcut(int command, nint data)
         {
-            const int Tab = 0x09;
-            const int Shift = 0x10;
-            const int Repeat = 1 << 30;
-            if (_host.ProtectedChord(key, key is Tab or 'T'))
+            if (_host.ProtectedChord(0, true))
             {
                 return false;
             }
 
-            if ((data & Repeat) != 0)
+            if ((data & FileRepeat) == 0)
             {
-                return true;
+                RunTabCommand(command);
             }
 
-            if (key == 'W' && _tabs.Count == 1)
+            return true;
+        }
+
+        /// <summary>Executes a tab menu choice or the matching keyboard command.</summary>
+        /// <param name="command">Tab command or positional digit.</param>
+        private void RunTabCommand(int command)
+        {
+            if (command == ExplorerTabBindings.Close && _tabs.Count == 1)
             {
                 Dispose();
-                return true;
+                return;
             }
 
-            var reverse = _host.KeyState(Shift) < 0;
-            var changed = key switch
+            var changed = command switch
             {
-                'W' => _tabs.Close(),
-                'T' => reverse ? _tabs.Reopen() : _tabs.Add(),
-                Tab => _tabs.Select((_tabs.Selected + (reverse ? _tabs.Count - 1 : 1)) % _tabs.Count),
+                ExplorerTabBindings.Close => _tabs.Close(),
+                ExplorerTabBindings.New => _tabs.Add(),
+                ExplorerTabBindings.Duplicate => _tabs.Duplicate(),
+                ExplorerTabBindings.Reopen => _tabs.Reopen(),
+                ExplorerTabBindings.Next => _tabs.Select((_tabs.Selected + 1) % _tabs.Count),
+                ExplorerTabBindings.Previous => _tabs.Select((_tabs.Selected + _tabs.Count - 1) % _tabs.Count),
                 '9' => _tabs.Select(_tabs.Count - 1),
-                _ => _tabs.Select(key - '1'),
+                _ => _tabs.Select(command - '1'),
             };
             if (changed)
             {
                 Navigate();
             }
-
-            return true;
         }
 
         /// <summary>Handles selection and transfer shortcuts.</summary>

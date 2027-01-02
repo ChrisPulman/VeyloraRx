@@ -15,6 +15,8 @@ Each window has its own tabs, address history, search, selection, sort order, ro
 | Browse | Choose **Home** for the user profile, a place on the left, or **This PC** for connected drives. Press **Ctrl+L** or **Alt+D** to enter an absolute folder path. |
 | Navigate | Use **Alt+Left**, **Alt+Right**, **Alt+Up** and **F5** for back, forward, parent and refresh. When moving to a parent folder, VeyloraRx selects the folder you just left if it is still available. **Ctrl+R** also refreshes the current location. Each tab keeps up to 32 locations. |
 | Use tabs and windows | **Ctrl+T** opens a tab, up to eight per window. **Ctrl+W** closes the current tab or the last tab’s window. **Duplicate** or **Ctrl+N** opens another window at the current location. |
+| Manage tabs | Right-click the file list and open **Tabs** to create, duplicate, reopen, switch or close tabs. **Close tab** is disabled when only one tab remains. |
+| Duplicate a tab | **Ctrl+Shift+K** opens an adjacent copy with its own back and forward history. The two tabs can navigate independently. |
 | Switch tabs | **Ctrl+Tab** moves right and **Ctrl+Shift+Tab** moves left. Both wrap around. **Ctrl+1** through **Ctrl+8** select an open tab by position. **Ctrl+9** selects the last tab. |
 | Reopen a tab | **Ctrl+Shift+T** restores the most recently closed tab in its original position with its back and forward history. Each window remembers up to seven closed tabs until you close the window. Switching tabs clears the search and any unfinished command entry. |
 | Open folders separately | Select folders or drives in the list. **Tabs** or **Ctrl+Enter** adds them to the current window. **Window** or **Shift+Enter** puts them in one new window. Each folder gets a tab in display order. |
