@@ -196,7 +196,7 @@ internal sealed partial class Desktop
         {
             const uint InputStyle = 0x50010080;
             const uint Limit = 0xC5;
-            _feed = _host.OpenFeed((generation, view) => _host.Enqueue(() => Publish(generation, view)));
+            _feed = _host.OpenFeed(Publish);
             _locationsSubscription = _host._locationChanges.Subscribe(_feed.SetLocations);
             _drivesSubscription = _host._driveChanges.Subscribe(RefreshIndex);
             _iconsSubscription = _host._iconChanges.Subscribe(RepaintIcons);

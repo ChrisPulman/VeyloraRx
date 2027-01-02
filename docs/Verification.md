@@ -56,6 +56,14 @@ Release run `0d629c9ea7004fb7962f870fb966f894` on the changes based on `25363b2`
 
 Four [recovery cases](Recovery-qualification.md#automated-coverage) use isolated windows and simulated taskbar ownership. During shutdown each of four throwing removal callbacks sends a layout message. The checks require four original registrations, four reported errors and no remaining claims. Real desktop crash qualification remains open.
 
+## Explorer window retention
+
+The compact browser and each independent window keep only the newest unpublished folder projection. The worker produces complete views in order. The UI still validates the revision before displaying one. Closing the browser detaches the callback and releases pending data even when the UI queue has yet to drain. A burst test requires one queued callback and zero managed allocations for 8,192 replacements after warmup.
+
+After the full desktop coverage run, the verifier reruns `ExplorerWindowRetention` alone in a fresh TUnit process. Search the job log for `Explorer isolated`. Six cycles share one desktop and its icon cache. Each cycle opens two lists, sends 320 scroll inputs, adds a file per folder, waits for both lists to update and closes both windows. The test checks the window registry and native list handles after disposal. It drains callbacks before and after a 100 ms settling interval.
+
+Compare the successive closed samples for private bytes, process handles and GDI and USER objects. These observations include the runtime and test framework. The interval does not guarantee completion of all background work. The test neither forces collection nor infers long-term retention from a short run.
+
 ## Explorer scroll measurements
 
 Search the Windows verification job log for `Explorer scroll`. Four cases compare shared text icons and distinct file keys, each with stable folders and with files added to both folders. Each case sends 1,920 alternating line scrolls across two private desktop lists over six round trips. The tests check every position and require observed paints. The verifier reads a separate report for each case from the current run.

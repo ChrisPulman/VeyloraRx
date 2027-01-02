@@ -81,6 +81,26 @@ try
                 resultDir);
             if (Path.GetFileNameWithoutExtension(project) == "VeyloraRx.Tests")
             {
+                var isolated = Directory.CreateDirectory(Path.Join(resultDir, "isolated")).FullName;
+                RunWithReport(
+                    root,
+                    isolated,
+                    "run",
+                    "--no-build",
+                    "-c",
+                    release,
+                    "--project",
+                    project,
+                    "--",
+                    "--treenode-filter",
+                    "/*/*/*/ExplorerWindowRetention",
+                    "--results-directory",
+                    isolated);
+                foreach (var sample in File.ReadAllText(Path.Join(isolated, "retention.txt")).TrimEnd().Split('|'))
+                {
+                    VeyloraRx.Tools.Verify.Log($"Explorer isolated {sample}");
+                }
+
                 foreach (var suffix in new[] { ".txt", ".veytest" })
                 {
                     foreach (var churn in new[] { false, true })
