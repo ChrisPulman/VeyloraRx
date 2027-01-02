@@ -13,7 +13,7 @@ Each window has its own tabs, address history, search, selection, sort order, ro
 | In a window | How to do it |
 | --- | --- |
 | Browse | Choose **Home** for the user profile, a place on the left, or **This PC** for connected drives. Press **Ctrl+L** or **Alt+D** to enter an absolute folder path. |
-| Navigate | Use **Alt+Left**, **Alt+Right**, **Alt+Up** and **F5** for back, forward, parent and refresh. When moving to a parent folder, VeyloraRx selects the folder you just left if it is still available. **Ctrl+R** also refreshes the current location. Each tab keeps up to 32 locations. |
+| Navigate | Use **Alt+Left**, **Alt+Right**, **Alt+Up** and **F5** for back, forward, parent and refresh. When moving to a parent folder, VeyloraRx selects the folder you just left if it is still available. **Ctrl+R** also refreshes the current location. Each tab keeps up to 32 locations. In compact Files, focus the list and press **Alt+Up** to go to the parent folder. |
 | Use tabs and windows | **Ctrl+T** opens a tab, up to eight per window. **Ctrl+W** closes the current tab or the last tab’s window. **Duplicate** or **Ctrl+N** opens another window at the current location. |
 | Manage tabs | Right-click the file list and open **Tabs** to create, duplicate, reopen, switch or close tabs. **Close tab** is disabled when only one tab remains. |
 | Duplicate a tab | **Ctrl+Shift+K** opens an adjacent copy with its own back and forward history. The two tabs can navigate independently. |
@@ -34,7 +34,7 @@ Each window has its own tabs, address history, search, selection, sort order, ro
 | Copy paths as text | Select files, folders or drives. Choose **Copy as path**, use **Actions → Copy as path** in compact Files, or press **Ctrl+Shift+C** with the list focused. |
 | Choose an app | Select one file and choose **Open with…** on the toolbar or **Actions → Open with…** in compact Files. Cancel to keep browsing. |
 | Create a ZIP | Select files or folders and choose **ZIP**. Enter a name and press **Enter**. Clear the selection first to create an empty archive. |
-| Inspect an item | Select a drive, one item or multiple items in a folder and choose **Properties**. Press **Alt+Enter** with focus on the list. In the compact panel, choose **Actions → Properties**. |
+| Inspect an item | Select a drive, one item or multiple items in a folder and choose **Properties**. Press **Alt+Enter** with focus on the list. In compact Files, **Alt+Enter** also works for a single item or a selection of up to 1,024 items. You can also choose **Actions → Properties**. |
 | Open Network or Recycle Bin | Choose either destination from the sidebar or compact **Actions** menu. Windows opens a separate window and handles restore and network operations. |
 | Open Windows options | Right-click either file list and select **File Explorer Options** or **Indexing Options**. These open Windows settings. VeyloraRx keeps its own view preferences and search index. |
 | Open another Windows folder | In a standalone window press **Ctrl+L**, enter a registered name such as `shell:Libraries`, `shell:Recent` or `shell:AppsFolder`, then press **Enter**. The current tab and history stay in place. |

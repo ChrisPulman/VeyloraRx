@@ -208,6 +208,11 @@ internal sealed partial class Desktop
     private static bool IsFileAction(int command) =>
         command > OpenItem && command is not (MarkSize or MarkAttributes or (int)FilePart.Invert);
 
+    /// <summary>Bounds native selection capture for the menu and Alt+Enter.</summary>
+    /// <param name="selected">Live list selection count.</param>
+    /// <returns>Whether the selection fits a single handoff.</returns>
+    private static bool CanInspectSelection(int selected) => selected is >= 1 and <= MaximumItems;
+
     /// <summary>Marks a contiguous group using the sorted folder boundary.</summary>
     /// <param name="list">File list.</param>
     /// <param name="command">Folder or file selection.</param>
@@ -320,7 +325,7 @@ internal sealed partial class Desktop
     {
         const uint Separator = 0x800;
         var single = rows.Length == 1 ? view.Row(rows[0], true) : default;
-        var disabled = selected is < 1 or > MaximumItems ? 1U : 0U;
+        var disabled = CanInspectSelection(selected) ? 0U : 1U;
         AppendOpenCommands(menu, single);
 
         AppendFolderNavigation(menu, view, rows, browser?.FreeTabs ?? 0);
