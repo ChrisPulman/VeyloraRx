@@ -18,6 +18,24 @@ public sealed partial class DesktopTests
         await Assert.That(trace).IsEqualTo("True|True|True");
     }
 
+    /// <summary>Limits shared folder images to actual directory entries in the current snapshot.</summary>
+    /// <returns>Filtered and virtual row assertions.</returns>
+    [Test]
+    public async Task StockImagesFollowVisibleFolders()
+    {
+        using var root = new SessionRoot();
+        _ = Directory.CreateDirectory(Path.Join(root.Path, "folder.txt"));
+        await File.WriteAllTextAsync(Path.Join(root.Path, "notes.txt"), "notes", CancellationToken.None);
+        var snapshot = FolderSnapshot.Read(root.Path, FolderOrder.Name, CancellationToken.None);
+        var view = new FolderView(snapshot, string.Empty, CancellationToken.None);
+        await Assert.That(view.IsOrdinaryFolder(0)).IsTrue();
+        await Assert.That(view.IsOrdinaryFolder(1)).IsFalse();
+        await Assert.That(view.IsOrdinaryFolder(-1)).IsFalse();
+        var filtered = new FolderView(snapshot, "notes", CancellationToken.None);
+        await Assert.That(filtered.IsOrdinaryFolder(0)).IsFalse();
+        await Assert.That(new FolderView("Drives").IsOrdinaryFolder(0)).IsFalse();
+    }
+
     /// <summary>Uses the displayed file metadata across a filter, a reorder and a same-path edit.</summary>
     /// <param name="imageName">Name of the snapshot entry to track.</param>
     /// <returns>Asynchronous assertions.</returns>

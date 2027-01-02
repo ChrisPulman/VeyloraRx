@@ -10,6 +10,9 @@ namespace VeyloraRx.Windows;
 [System.Diagnostics.DebuggerDisplay("Windows icon calls")]
 internal sealed unsafe class ApplicationIconApi : IApplicationIconApi
 {
+    /// <summary>Shared stock image for directory rows identified by the folder snapshot.</summary>
+    internal const string FolderKey = "stock:folder";
+
     /// <summary>Fixed local drive type.</summary>
     private const int FixedDrive = 3;
 
@@ -79,6 +82,11 @@ internal sealed unsafe class ApplicationIconApi : IApplicationIconApi
     /// <inheritdoc />
     public nint FileIcon(string path, int pixels)
     {
+        if (path == FolderKey)
+        {
+            return FolderIcon(pixels);
+        }
+
         if (path.StartsWith('.') && CachedThumbnail.Association(path) is not null)
         {
             return TypeIcon(path, pixels);

@@ -162,6 +162,15 @@ internal sealed class FolderView
         return row with { Sync = Badges.Get(index, row.Target, attributes), Remote = (attributes & SyncState.Remote) != 0 };
     }
 
+    /// <summary>Identifies ordinary child folders without probing drives or provider paths.</summary>
+    /// <param name="index">Visible row in the sorted or filtered snapshot.</param>
+    /// <returns>Whether this row can share the Windows stock folder image.</returns>
+    internal bool IsOrdinaryFolder(int index)
+    {
+        const FileAttributes Mask = FileAttributes.Directory | FileAttributes.ReparsePoint | SyncState.Remote;
+        return _snapshot is not null && (uint)index < (uint)Count && (_snapshot[_matches[index]].Attributes & Mask) == FileAttributes.Directory;
+    }
+
     /// <summary>Versions a visible image without probing storage or formatting row text.</summary>
     /// <param name="index">Visible row in the filtered projection.</param>
     /// <param name="pixels">Physical icon dimension.</param>

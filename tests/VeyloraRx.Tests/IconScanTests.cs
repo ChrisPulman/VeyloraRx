@@ -16,6 +16,64 @@ public sealed class IconScanTests
     /// <summary>Bounds asynchronous worker checks.</summary>
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
+    /// <summary>Shares one Windows association per pixel size across two folders and mixed suffix casing.</summary>
+    /// <returns>Demand, ownership and allocation assertions.</returns>
+    [Test]
+    public async Task OrdinaryFileScanSharesTypeIcons()
+    {
+        const int Count = 1024;
+        const int Small = 24;
+        const int Sizes = 2;
+        var rows = new Tile[Count];
+        for (var index = 0; index < rows.Length; index++)
+        {
+            var path = index % Sizes == 0 ? $@"C:\Notes\{index}.txt" : $@"D:\Archive\{index}.TXT";
+            rows[index] = new(path, "file", path);
+        }
+
+        var loads = 0;
+        var releases = 0;
+        using var ready = new SemaphoreSlim(0);
+        using var icons = new ApplicationIcons(
+            (_, _, pixels) =>
+            {
+                _ = Interlocked.Increment(ref loads);
+                return new(pixels, _ =>
+                {
+                    _ = Interlocked.Increment(ref releases);
+                    return true;
+                });
+            },
+            () => _ = ready.Release());
+
+        foreach (var pixels in new[] { Small, Pixels })
+        {
+            var key = Desktop.FileIconKey(rows[0], pixels, true)!;
+            await Assert.That(key).IsEqualTo(".txt");
+            _ = icons.Get(null, key, pixels, 0);
+            await Assert.That(await ready.WaitAsync(Deadline)).IsTrue();
+            var expected = icons.Peek(null, key, pixels);
+            await Assert.That(expected).IsNotNull();
+            var same = true;
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            foreach (ref readonly var row in rows.AsSpan())
+            {
+                var target = Desktop.FileIconKey(row, pixels, true)!;
+                same &= ReferenceEquals(icons.Get(null, target, pixels, 0), expected);
+                same &= ReferenceEquals(icons.Peek(null, target, pixels), expected);
+            }
+
+            var bytes = GC.GetAllocatedBytesForCurrentThread() - before;
+            await Assert.That(bytes).IsEqualTo(0L);
+            await Assert.That(same).IsTrue();
+        }
+
+        await Assert.That(loads).IsEqualTo(Sizes);
+        await Assert.That(icons.AtCapacity).IsFalse();
+        icons.Clear();
+        await Assert.That(releases).IsEqualTo(Sizes);
+    }
+
     /// <summary>Repeated demand scans retain most icons while bounding and releasing handles.</summary>
     /// <param name="count">Number of distinct targets in one scan.</param>
     /// <returns>The asynchronous assertions.</returns>
