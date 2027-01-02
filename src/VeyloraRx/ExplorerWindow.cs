@@ -80,8 +80,8 @@ internal sealed partial class Desktop
         /// <summary>Virtual file list.</summary>
         private nint _list;
 
-        /// <summary>Current filter.</summary>
-        private string _filter = string.Empty;
+        /// <summary>Suppresses the synchronous edit notification while restoring tab text.</summary>
+        private bool _restoringFilter;
 
         /// <summary>Active entry action.</summary>
         private string _mode = string.Empty;
@@ -233,7 +233,7 @@ internal sealed partial class Desktop
         /// <param name="deviceChanged">Refresh drive names on hardware changes.</param>
         internal void RefreshIndex(bool deviceChanged = false)
         {
-            if (Directory.Length == 0 && (deviceChanged || _filter.Length != 0))
+            if (Directory.Length == 0 && (deviceChanged || _tabs.Filter.Length != 0))
             {
                 Request(false);
             }
@@ -542,7 +542,7 @@ internal sealed partial class Desktop
         private void Request(bool reload, bool preserve = false, FolderFocus? focus = null)
         {
             DriveCatalog? catalog = null;
-            if (Directory.Length == 0 && _filter.Length != 0)
+            if (Directory.Length == 0 && _tabs.Filter.Length != 0)
             {
                 _host.StartDrives();
                 catalog = _host.Drives;
@@ -552,7 +552,7 @@ internal sealed partial class Desktop
             _resetSelection |= !preserve;
             _pending = true;
             UpdateDropTarget();
-            _generation = _feed!.Request(Directory, _order, _hidden, _filter, reload, _reverse, catalog);
+            _generation = _feed!.Request(Directory, _order, _hidden, _tabs.Filter, reload, _reverse, catalog);
         }
     }
 }

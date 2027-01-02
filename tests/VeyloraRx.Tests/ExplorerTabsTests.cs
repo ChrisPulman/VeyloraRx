@@ -13,6 +13,35 @@ public sealed class ExplorerTabsTests
     /// <summary>Second location for relative state tests.</summary>
     private const string SecondPath = "second";
 
+    /// <summary>Queries belong to a tab and reset only on navigation to a location.</summary>
+    /// <returns>History and filter assertions.</returns>
+    [Test]
+    public async Task RestoresIndependentSearchText()
+    {
+        const string Query = "ext:txt report";
+        const string Other = "folder";
+        var tabs = new ExplorerTabs { Filter = Query };
+        await Assert.That(tabs.Duplicate()).IsTrue();
+        await Assert.That(tabs.Filter).IsEqualTo(Query);
+        tabs.Filter = Other;
+        await Assert.That(tabs.Close()).IsTrue();
+        await Assert.That(tabs.Filter).IsEqualTo(Query);
+        await Assert.That(tabs.Reopen()).IsTrue();
+        await Assert.That(tabs.Filter).IsEqualTo(Other);
+        tabs.Visit(FirstPath);
+        await Assert.That(tabs.Filter).IsEmpty();
+        tabs.Filter = Other;
+        await Assert.That(tabs.Back()).IsTrue();
+        await Assert.That(tabs.Filter).IsEmpty();
+        tabs.Filter = Other;
+        await Assert.That(tabs.Forward()).IsTrue();
+        await Assert.That(tabs.Filter).IsEmpty();
+        await Assert.That(tabs.Select(0)).IsTrue();
+        await Assert.That(tabs.Filter).IsEqualTo(Query);
+        await Assert.That(tabs.Add()).IsTrue();
+        await Assert.That(tabs.Filter).IsEmpty();
+    }
+
     /// <summary>Verifies an adjacent copy preserves the cursor without sharing mutations.</summary>
     /// <returns>History assertions.</returns>
     [Test]

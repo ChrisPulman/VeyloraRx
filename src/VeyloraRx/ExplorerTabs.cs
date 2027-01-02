@@ -22,6 +22,13 @@ internal sealed class ExplorerTabs
     /// <summary>Gets the current location.</summary>
     internal string Path => _tabs[Selected].Path;
 
+    /// <summary>Gets or sets the current tab's search text without retaining a result snapshot.</summary>
+    internal string Filter
+    {
+        get => _tabs[Selected].Filter;
+        set => _tabs[Selected].Filter = value;
+    }
+
     /// <summary>Gets a value indicating whether the selected history can go back.</summary>
     internal bool CanBack => _tabs[Selected].Position > 0;
 
@@ -47,6 +54,7 @@ internal sealed class ExplorerTabs
     internal void Visit(string path)
     {
         var history = _tabs[Selected];
+        history.Filter = string.Empty;
         if (string.Equals(history.Path, path, StringComparison.OrdinalIgnoreCase))
         {
             return;
@@ -71,6 +79,7 @@ internal sealed class ExplorerTabs
             return false;
         }
 
+        Filter = string.Empty;
         _tabs[Selected].Position--;
         return true;
     }
@@ -84,6 +93,7 @@ internal sealed class ExplorerTabs
             return false;
         }
 
+        Filter = string.Empty;
         _tabs[Selected].Position++;
         return true;
     }
@@ -112,7 +122,7 @@ internal sealed class ExplorerTabs
         }
 
         var source = _tabs[Selected];
-        var copy = new History([.. source.Paths]) { Position = source.Position };
+        var copy = new History([.. source.Paths]) { Position = source.Position, Filter = source.Filter };
         _tabs.Insert(Selected + 1, copy);
         Selected++;
         return true;
@@ -201,6 +211,9 @@ internal sealed class ExplorerTabs
     {
         /// <summary>Gets the locations in navigation order.</summary>
         internal List<string> Paths { get; } = paths ?? [string.Empty];
+
+        /// <summary>Gets or sets the latest query in this tab.</summary>
+        internal string Filter { get; set; } = string.Empty;
 
         /// <summary>Gets or sets the current position.</summary>
         internal int Position { get; set; }

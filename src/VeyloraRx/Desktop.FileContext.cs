@@ -55,6 +55,9 @@ internal sealed partial class Desktop
     /// <summary>Creates links in the current folder from staged or clipboard paths.</summary>
     internal const int PasteShortcut = 38;
 
+    /// <summary>Open the containing folder in a separate tab of this Explorer window.</summary>
+    internal const int LocationTab = 50;
+
     /// <summary>Whether compact Files requests cached previews.</summary>
     private bool _compactThumbnails = true;
 
@@ -73,10 +76,21 @@ internal sealed partial class Desktop
     /// <summary>Gets a value indicating whether a stable folder projection owns the launcher list.</summary>
     private bool CompactMenuReady => State.Page == ShellPage.Files && !_folderPending && _fileMode.Length == 0;
 
+    /// <summary>Captures the exact child name and kind for the destination folder worker.</summary>
+    /// <param name="row">Item with a verified parent.</param>
+    /// <param name="hidden">Original hidden item visibility.</param>
+    /// <returns>The destination directory and requested selection.</returns>
+    private static (string Parent, FolderFocus Focus) LocationOf(in Tile row, bool hidden)
+    {
+        var path = Path.TrimEndingDirectorySeparator(row.Target);
+        return (Path.GetDirectoryName(path)!, new(Path.GetFileName(path), row.Verb == BrowseItem, hidden));
+    }
+
     /// <summary>Offers open commands only for a single valid target.</summary>
     /// <param name="menu">Owned menu.</param>
     /// <param name="single">Single selected row or default.</param>
-    private static void AppendOpenCommands(nint menu, in Tile single)
+    /// <param name="freeTabs">Available tab slots in the originating window.</param>
+    private static void AppendOpenCommands(nint menu, in Tile single, int freeTabs)
     {
         if (!CanShowProperties(single))
         {
@@ -87,6 +101,10 @@ internal sealed partial class Desktop
         if (!Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(single.Target.AsSpan())).IsEmpty)
         {
             _ = AppendMenu(menu, 0, OpenLocation, "Open file &location");
+            if (freeTabs > 0)
+            {
+                _ = AppendMenu(menu, 0, LocationTab, "Open file location in new tab");
+            }
         }
 
         if (single.Verb == FileItem)
@@ -327,9 +345,9 @@ internal sealed partial class Desktop
         const uint Separator = 0x800;
         var single = rows.Length == 1 ? view.Row(rows[0], true) : default;
         var disabled = CanInspectSelection(selected) ? 0U : 1U;
-        AppendOpenCommands(menu, single);
-
-        AppendFolderNavigation(menu, view, rows, browser?.FreeTabs ?? 0);
+        var freeTabs = browser?.FreeTabs ?? 0;
+        AppendOpenCommands(menu, single, freeTabs);
+        AppendFolderNavigation(menu, view, rows, freeTabs);
         AppendEditCommands(menu, view, disabled, rows.Length);
         _ = AppendMenu(menu, disabled, (nuint)FilePart.CopyPath, $"Copy as pat&h\tCtrl+Shift+{FileGestureBindings.Copy}");
         _ = AppendMenu(menu, Separator, 0, string.Empty);
@@ -421,8 +439,8 @@ internal sealed partial class Desktop
     /// <returns>Empty on success, otherwise a window creation error.</returns>
     private string ShowLocation(in Tile row, bool hidden)
     {
-        var path = Path.TrimEndingDirectorySeparator(row.Target);
-        return OpenFolderWindow([Path.GetDirectoryName(path)!], new(Path.GetFileName(path), row.Verb == BrowseItem, hidden));
+        var (parent, focus) = LocationOf(row, hidden);
+        return OpenFolderWindow([parent], focus);
     }
 
     /// <summary>Uses registered Windows destinations after validating the captured menu.</summary>
@@ -659,6 +677,12 @@ internal sealed partial class Desktop
             else if (command == OpenItem)
             {
                 OpenSelected();
+            }
+            else if (command == LocationTab)
+            {
+                var (parent, focus) = LocationOf(Selected, _hidden);
+                _ = _tabs.AddFolders([parent]);
+                Navigate(focus);
             }
             else if (command == OpenLocation)
             {
