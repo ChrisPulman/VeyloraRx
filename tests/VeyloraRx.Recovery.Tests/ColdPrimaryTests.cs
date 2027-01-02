@@ -46,6 +46,41 @@ public sealed class ColdPrimaryTests
         await Assert.That(scenario.Platform.Calls).IsEmpty();
     }
 
+    /// <summary>Preserves orphaned intent until a later repair confirms a real primary.</summary>
+    /// <returns>Journal and process assertions.</returns>
+    [Test]
+    public async Task UnreadableLaunchPreservesIntent()
+    {
+        using var scenario = new GuardScenario();
+        scenario.Platform.ReplacedHandle = Window.Handle;
+        await Assert.That(scenario.Journal.Prepare(Owner, [Window])).IsTrue();
+        var launches = 0;
+        var polls = 0;
+        var ready = false;
+        var native = new RecoveryNativeOperations
+        {
+            ShellWindow = () => ready ? 1 : 0,
+            PrimaryVisible = () => ready,
+            StartProcess = _ =>
+            {
+                launches++;
+                return System.Diagnostics.Process.GetCurrentProcess();
+            },
+            WaitForExit = static (_, _) => throw new UnauthorizedAccessException(),
+            Delay = _ => polls++,
+        };
+
+        var outcome = scenario.Journal.RecoverShell(scenario.Platform, native);
+        await Assert.That(outcome).IsEqualTo(ReplayResult.AwaitingPrimary);
+        await Assert.That(File.Exists(scenario.Path)).IsTrue();
+        ready = true;
+        await Assert.That(scenario.Journal.RecoverShell(scenario.Platform, native)).IsEqualTo(ReplayResult.Complete);
+        await Assert.That(File.Exists(scenario.Path)).IsFalse();
+        await Assert.That(polls).IsEqualTo(RecoveryConstants.ExplorerPollCount);
+        await Assert.That(launches).IsEqualTo(1);
+        await Assert.That(scenario.Platform.Calls).IsEmpty();
+    }
+
     /// <summary>The final poll can still repair a missing shell without adding any more waits.</summary>
     /// <param name="denied">Whether Windows refuses to launch Explorer.</param>
     /// <returns>Recovery and journal assertions.</returns>

@@ -600,8 +600,8 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         /// <summary>Number of successful launch requests.</summary>
         private int _launches;
 
-        /// <summary>Remaining budget when the last launch succeeded.</summary>
-        private int _launchedAt;
+        /// <summary>Whether a previous launch must hand off or exit before another can start.</summary>
+        private bool _awaitingExit;
 
         /// <summary>Remaining budget at which to retry.</summary>
         private int _retryAt = RecoveryConstants.ExplorerPollCount;
@@ -622,24 +622,25 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         /// <returns>Whether this observation satisfies the request.</returns>
         internal bool Poll(RecoveryNativeOperations operations, bool requirePrimary, int remaining, ref Process? explorer)
         {
+            const int HandoffPolls = 10;
             var shell = operations.ShellWindow();
-            if (_launches < MaximumLaunches && shell == 0 && (remaining <= _retryAt
-                || (_retryAt < 0 && UnconfirmedAfterHandoff(operations, explorer, _launchedAt - remaining, ref shell))))
+            if (_launches < MaximumLaunches && shell == 0 && remaining <= _retryAt
+                && (!_awaitingExit || UnconfirmedAfterHandoff(operations, explorer, remaining, ref shell)))
             {
                 explorer?.Dispose();
                 var attempt = StartExplorer(operations);
                 explorer = attempt.Explorer;
+                _awaitingExit = !attempt.Retry;
                 if (attempt.Retry)
                 {
                     // No process was created. Space retries within the original discovery deadline.
-                    _retryAt = remaining - _retryPolls;
-                    _retryPolls = Math.Min(MaximumRetryPolls, _retryPolls << 1);
+                    BackOff(remaining);
                 }
                 else
                 {
                     _launches++;
-                    _launchedAt = remaining;
-                    _retryAt = -1;
+                    _retryAt = remaining - HandoffPolls;
+                    _retryPolls = 1;
                 }
 
                 shell = operations.ShellWindow();
@@ -648,6 +649,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
             if (shell != 0)
             {
                 // A shell may disappear again before its primary taskbar becomes visible.
+                _awaitingExit = false;
                 _retryAt = remaining;
                 _retryPolls = 1;
             }
@@ -677,19 +679,37 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         /// <summary>Allows a normal shell handoff before retrying an early exit or a launch without a process handle.</summary>
         /// <param name="operations">Native process and shell checks.</param>
         /// <param name="explorer">First process started by this recovery attempt.</param>
-        /// <param name="polls">Completed waits since launch.</param>
+        /// <param name="remaining">Polls left before the original deadline.</param>
         /// <param name="shell">Shell window rechecked at the handoff deadline.</param>
         /// <returns>Whether a second launch is warranted.</returns>
-        private static bool UnconfirmedAfterHandoff(RecoveryNativeOperations operations, Process? explorer, int polls, ref nint shell)
+        private bool UnconfirmedAfterHandoff(RecoveryNativeOperations operations, Process? explorer, int remaining, ref nint shell)
         {
-            const int HandoffPolls = 10;
-            if (polls < HandoffPolls || (explorer is not null && !operations.WaitForExit(explorer, 0)))
+            try
             {
+                if (explorer is not null && !operations.WaitForExit(explorer, 0))
+                {
+                    return false;
+                }
+            }
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException or UnauthorizedAccessException or IOException)
+            {
+                // An unreadable process handle is not evidence of exit. Keep polling the shell.
+                Trace.TraceWarning("Explorer exit check failed ({0})", error.HResult);
+                BackOff(remaining);
+                shell = operations.ShellWindow();
                 return false;
             }
 
             shell = operations.ShellWindow();
             return shell == 0;
+        }
+
+        /// <summary>Spaces failed native calls without delaying independent shell discovery.</summary>
+        /// <param name="remaining">Polls left before the original deadline.</param>
+        private void BackOff(int remaining)
+        {
+            _retryAt = remaining - _retryPolls;
+            _retryPolls = Math.Min(MaximumRetryPolls, _retryPolls << 1);
         }
     }
 }

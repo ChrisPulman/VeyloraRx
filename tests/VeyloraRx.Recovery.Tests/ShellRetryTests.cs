@@ -217,6 +217,62 @@ public sealed class ShellRetryTests
         });
     }
 
+    /// <summary>Requires evidence of exit before another launch and keeps checking for a shell during backoff.</summary>
+    /// <param name="mode">How the simulated process and desktop respond.</param>
+    /// <param name="expectedChecks">Poll numbers for process queries.</param>
+    /// <param name="expectedPolls">Delays consumed from the shared budget.</param>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    [Arguments("during", "10", 10)]
+    [Arguments("later", "10,11", 12)]
+    [Arguments("exited", "10,11", 11)]
+    [Arguments("denied", "10,11,13,17,25,41", RecoveryConstants.ExplorerPollCount)]
+    public async Task UnreadableLauncher(string mode, string expectedChecks, int expectedPolls)
+    {
+        const int Denied = 5;
+        const int Relaunched = 2;
+        var checks = new List<int>();
+        var launches = 0;
+        var polls = 0;
+        var shell = false;
+        var nonBlocking = true;
+        var operations = new RecoveryNativeOperations
+        {
+            ShellWindow = () => shell ? 1 : 0,
+            PrimaryVisible = () => shell,
+            StartProcess = _ =>
+            {
+                launches++;
+                shell = launches > 1;
+                return Process.GetCurrentProcess();
+            },
+            WaitForExit = (process, timeout) =>
+            {
+                checks.Add(polls);
+                nonBlocking &= timeout == 0 && process.Id == Environment.ProcessId;
+                if (mode == "exited" && checks.Count > 1)
+                {
+                    return true;
+                }
+
+                shell = mode == "during";
+                throw new System.ComponentModel.Win32Exception(Denied);
+            },
+            Delay = _ =>
+            {
+                polls++;
+                shell = mode == "later" && polls == expectedPolls;
+            },
+        };
+
+        var ready = WindowsRecoveryPlatform.EnsureExplorerAvailable(operations, true);
+        await Assert.That(ready).IsEqualTo(mode != "denied");
+        await Assert.That(nonBlocking).IsTrue();
+        await Assert.That(launches).IsEqualTo(mode == "exited" ? Relaunched : 1);
+        await Assert.That(string.Join(',', checks)).IsEqualTo(expectedChecks);
+        await Assert.That(polls).IsEqualTo(expectedPolls);
+    }
+
     /// <summary>Verifies cold replay checks the owner again before retrying a failed show.</summary>
     /// <param name="mode">Change injected between recovery passes.</param>
     /// <returns>Journal and visibility assertions.</returns>
