@@ -14,7 +14,7 @@ jobs:
   verify:
     name: TUnit coverage and Native AOT
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         shell: cmd
@@ -45,6 +45,14 @@ jobs:
           path: artifacts/coverage/**/*.cobertura.xml
           if-no-files-found: error
           retention-days: 7
+
+      - name: Publish the Native AOT recovery probe
+        timeout-minutes: 5
+        run: dotnet publish tools/ProbeRecovery.cs -c Release -r win-x64 -o artifacts/recovery-probe
+
+      - name: Verify crash recovery with simulated Windows surfaces
+        timeout-minutes: 5
+        run: artifacts\recovery-probe\ProbeRecovery.exe --retain-fixtures
 
       - name: Check the packaged Native AOT client without a running shell
         timeout-minutes: 1
