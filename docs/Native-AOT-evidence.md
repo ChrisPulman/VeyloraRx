@@ -256,6 +256,31 @@ Windows x64, build 26300, 31 December 2026. The first row follows 32 warmup cycl
 
 All 4,096 calls to `Show` succeeded. The measured loops allocated no managed bytes on the calling thread. Private commit varied and the handle count rose by one after warmup. These figures include calls to Windows on a development machine. They do not measure visible frame latency, GPU memory or allocations in the compositor.
 
+## Folder read staging
+
+The Windows x64 Native AOT [folder read probe](../tools/ProfileFolderRead.cs) enumerates one directory without opening files or printing names. It sorts by name, includes hidden entries and checks the row count and truncation state on each pass. Run from the repository root.
+
+```cmd
+dotnet publish tools/ProfileFolderRead.cs -c Release -r win-x64 -o artifacts/folder-read
+artifacts\folder-read\ProfileFolderRead.exe
+```
+
+Pass an existing directory as the sole argument to change the workload. The default is the Windows system directory. The 100,000-entry limit in this sample returned 4,957 entries without truncation. Each process runs the limits in increasing order. Each limit has one initial read, three warmups and 31 timed reads. Initial allocation includes any first use of pools and static data at that point. These are filesystem-cache-warm scans, not first-paint or cold-storage measurements.
+
+The baseline used the growing list at `ebdff73`. A five-run buffer comparison produced full-directory medians of 2,089, 1,974 and 2,329 µs with 16, 32 and 64 KiB buffers respectively. A separate comparison alternated launch order over ten processes per build using the selected 32 KiB setting. Limits through 32 entries keep the runtime default buffer. Times are medians of the per-process median and 95th percentile. Bytes are managed allocations on the reading thread per warm pass.
+
+| Entries | Baseline bytes | Paged bytes | Median µs before → after | P95 µs before → after |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 2,344 | 1,776 | 28.65 → 28.35 | 40.95 → 34.95 |
+| 256 | 32,400 | 24,152 | 125.00 → 90.45 | 165.75 → 132.85 |
+| 1,024 | 148,184 | 90,736 | 546.80 → 423.35 | 714.80 → 554.35 |
+| 4,096 | 613,736 | 359,632 | 2,363.05 → 1,767.35 | 3,804.90 → 2,167.85 |
+| 4,957 | 959,392 | 443,120 | 2,806.10 → 2,163.80 | 3,752.30 → 3,619.65 |
+
+The median process peak working set through the final read changed from 25,219,072 to 23,783,424 bytes. Private bytes varied with GC timing. At 4,096 entries they rose from 16,521,216 to 17,391,616 and at 4,957 they fell from 17,238,016 to 13,985,792. These counters cover the whole process, including prior limits. The shared pool can retain cleared pages. Sustained concurrent reads and retention at the full entry limit still need measurement.
+
+Staging starts with up to 256 requested rows and then requests pages of at most 1,024 rows. A row measured 32 bytes on x64. Only the exact result array belongs to the snapshot. The reader returns cleared scratch pages before sorting, including on failure or cancellation during enumeration. [TUnit cases](../tests/VeyloraRx.Shelf.Tests/FolderBufferTests.cs) cover empty and exact boundaries, omission, truncation, independent results, interrupted enumeration and a retry after cancellation on a third page boundary.
+
 ## Filtered folder rows
 
 Run the published Windows x64 `ProfileFiles.exe --folder-order` to compare the array and compact APIs on a read-only snapshot. Each measurement used 10 warmups and 100 timed queries against 4,950 entries. The probe checked every projected index against the array result outside the timed section. Both runs overlapped other build or test work.
