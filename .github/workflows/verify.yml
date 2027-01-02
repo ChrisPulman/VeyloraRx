@@ -60,7 +60,7 @@ jobs:
           PREVIEW_ZIP: ${{ steps.verify.outputs.archive }}
         run: |
           mkdir "%RUNNER_TEMP%\preview" || exit /b 1
-          tar.exe -xf "%PREVIEW_ZIP%" -C "%RUNNER_TEMP%\preview" VeyloraRxCtl.exe || exit /b 1
+          tar.exe -xf "%PREVIEW_ZIP%" -C "%RUNNER_TEMP%\preview" VeyloraRxCtl.exe VeyloraRx.exe || exit /b 1
           "%RUNNER_TEMP%\preview\VeyloraRxCtl.exe" version --json || exit /b 1
           "%RUNNER_TEMP%\preview\VeyloraRxCtl.exe" help || exit /b 1
           "%RUNNER_TEMP%\preview\VeyloraRxCtl.exe" panel --help --json > "%RUNNER_TEMP%\preview\invalid.json"
@@ -68,6 +68,12 @@ jobs:
           findstr /l /c:"invalid_usage" "%RUNNER_TEMP%\preview\invalid.json" || exit /b 1
           "%RUNNER_TEMP%\preview\VeyloraRxCtl.exe" destinations panel folder --json > "%RUNNER_TEMP%\preview\routes.json" || exit /b 1
           findstr /l /c:"panel folder-options" "%RUNNER_TEMP%\preview\routes.json" || exit /b 1
+
+      - name: Verify packaged commands across safe-mode restarts
+        timeout-minutes: 4
+        env:
+          VEYLORARX_RUNNER: ${{ runner.environment }}
+        run: dotnet run tools/ProbeCommands.cs
 
       - name: Retain the unsigned Windows x64 preview
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

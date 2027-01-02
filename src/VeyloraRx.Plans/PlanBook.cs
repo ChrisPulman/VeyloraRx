@@ -116,7 +116,14 @@ public sealed class PlanBook
     /// </summary>
     /// <param name="command">The command text.</param>
     /// <returns>Whether a valid item was created.</returns>
-    public bool Execute(string command)
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    public bool Execute(string command) => Execute(command, null);
+
+    /// <summary>Accepts a parsed plan only when it matches the requested command type.</summary>
+    /// <param name="command">Plan command in the same format as the interactive editor.</param>
+    /// <param name="expectedKind">Required item type, or null for automatic detection.</param>
+    /// <returns>Whether the requested item was saved.</returns>
+    public bool Execute(string command, PlanKind? expectedKind)
     {
         ArgumentNullException.ThrowIfNull(command);
         var text = command.Trim();
@@ -136,6 +143,12 @@ public sealed class PlanBook
         }
         else
         {
+            return false;
+        }
+
+        if (expectedKind.HasValue && _entries[^1].Kind != expectedKind.Value)
+        {
+            _entries.RemoveAt(_entries.Count - 1);
             return false;
         }
 
@@ -431,7 +444,8 @@ public sealed class PlanBook
             return localDate;
         }
 
-        if (title.Length <= DateSuffixLength + 1 || !DateTime.TryParseExact(title[^DateSuffixLength..], "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+        if (title.Length <= DateSuffixLength + 1 || title[^(DateSuffixLength + 1)] != ' '
+            || !DateTime.TryParseExact(title[^DateSuffixLength..], "yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
         {
             return null;
         }
