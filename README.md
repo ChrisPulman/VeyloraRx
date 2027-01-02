@@ -188,6 +188,8 @@ If a command reports `handler_failed`, its outcome is uncertain. Check the curre
 
 Run `VeyloraRxCtl destinations` to [find Windows commands offline](docs/Windows-access.md#find-a-windows-command). Try `VeyloraRxCtl destinations display` or `VeyloraRxCtl destinations panel folder --json`. Listing commands leaves the desktop unchanged.
 
+Run `VeyloraRxCtl shortcuts Ctrl+Shift+Esc` to find a Windows shortcut offline. Use `VeyloraRxCtl access id:task-manager` to [preview one action](docs/Windows-access.md#find-and-preview-a-keyboard-action) and choose whether to activate it.
+
 Use `VeyloraRxCtl access shell:` to browse 20 [Explorer destinations](docs/Windows-access.md#explorer-destinations) or `VeyloraRxCtl folder downloads` to open Downloads directly. `folder` accepts a registered ID only. A `handed_off` response means Windows accepted the request or VeyloraRx queued shutdown.
 
 ## Project guides

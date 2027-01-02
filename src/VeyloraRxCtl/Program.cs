@@ -54,9 +54,9 @@ internal static class Program
 
         var exitCode = 0;
 
-        if (command == "destinations")
+        if (command is "destinations" or "shortcuts")
         {
-            return Discover(requestId, arguments.AsSpan(1));
+            return Discover(requestId, arguments.AsSpan(1), command == "shortcuts");
         }
 
         if (arguments.Length > 1 && IsArgumentFreeTopic(command))
@@ -69,6 +69,7 @@ internal static class Program
             response = new(requestId, "ok", Result: $"VeyloraRxCtl <topic> [arguments] [--json]\nTopics: {CommandTopics.Topics}\n"
                 + "Use files for compact browsing, files window for a separate Explorer, or search /name for connected drives.\n"
                 + "Use destinations [category] [filter] to list Windows commands locally. Categories: folder, panel, settings-page, tool.\n"
+                + "Use shortcuts [filter] to list keys offline. Use access id:<id> to preview a single action before activating it.\n"
                 + "Use settings-page <id> for Windows Settings, such as display, network-wifi or taskbar. Use access ms-settings: to browse.\n"
                 + "Use tool <id> for Windows tools such as device-manager, event-viewer or resource-monitor. Use access native: to browse.\n"
                 + "Use panel <id> for Windows Control Panel items, such as folder-options or indexing-options. Use access panel: to browse them.\n"
@@ -100,16 +101,26 @@ internal static class Program
     /// <summary>Lists trusted Windows routes locally without starting a shell or opening a destination.</summary>
     /// <param name="requestId">Local response identifier.</param>
     /// <param name="arguments">Optional destination category and search words.</param>
+    /// <param name="shortcuts">Whether to list interactive keyboard previews.</param>
     /// <returns>One command and title per line, or a usage error.</returns>
-    private static (IpcResponse Response, int ExitCode) Discover(string requestId, ReadOnlySpan<string> arguments)
+    private static (IpcResponse Response, int ExitCode) Discover(string requestId, ReadOnlySpan<string> arguments, bool shortcuts)
     {
         const int UsageError = 2;
-        const string PanelPrefix = "panel-";
         if (!CommandTopics.Validate(CommandTopic.Access, arguments))
         {
             return (new(requestId, ErrorStatus, Error: new(InvalidUsage, "Invalid destination filter.")), UsageError);
         }
 
+        var result = shortcuts ? Shortcuts(string.Join(' ', arguments).Trim()) : Destinations(arguments);
+        return (new(requestId, "ok", Result: result), 0);
+    }
+
+    /// <summary>Formats direct Windows handoffs from the registered catalogue.</summary>
+    /// <param name="arguments">Validated category and filter terms.</param>
+    /// <returns>Tab-separated commands and titles.</returns>
+    private static string Destinations(ReadOnlySpan<string> arguments)
+    {
+        const string PanelPrefix = "panel-";
         var category = Category(arguments);
         var query = string.Join(' ', category is null ? arguments : arguments[1..]).Trim();
         var result = new StringBuilder();
@@ -132,7 +143,34 @@ internal static class Program
             _ = result.Append(topic).Append(' ').Append(id).Append('\t').Append(item.Title);
         }
 
-        return (new(requestId, "ok", Result: result.ToString()), 0);
+        return result.ToString();
+    }
+
+    /// <summary>Prints exact interactive previews without sending a command or a key.</summary>
+    /// <param name="query">Title, identifier, target or chord.</param>
+    /// <returns>Tab-separated preview, keyboard label and title.</returns>
+    private static string Shortcuts(string query)
+    {
+        var result = new StringBuilder();
+        var items = SystemControls.Items;
+        for (var index = 0; index < items.Count; index++)
+        {
+            var item = items[index];
+            if (!item.Target.StartsWith("key:", StringComparison.Ordinal) || !SystemControls.Matches(item, query))
+            {
+                continue;
+            }
+
+            if (result.Length != 0)
+            {
+                _ = result.AppendLine();
+            }
+
+            _ = result.Append("access ").Append(SystemControls.PreviewPrefix).Append(item.Id).Append('\t')
+                .Append(SystemControls.Shortcut(item.Id) ?? "Media key").Append('\t').Append(item.Title);
+        }
+
+        return result.ToString();
     }
 
     /// <summary>Recognizes a leading handoff category using the shared wire vocabulary.</summary>

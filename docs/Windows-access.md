@@ -22,6 +22,19 @@ The optional first word selects a category. Remaining words form a case-insensit
 
 The list describes what this build can request. Windows edition, device support and local policy determine availability. For keyboard actions and interactive controls, use `VeyloraRxCtl access` in a running session.
 
+### Find and preview a keyboard action
+
+Run `VeyloraRxCtl shortcuts` offline. Each line contains a preview command, the displayed chord or **Media key**, and the action title, separated by tabs. The optional filter matches title, ID, target or chord with the same spacing rules as Windows access. Append `--json` to read the lines from the response's `result` field.
+
+| Task | Command |
+| --- | --- |
+| Find keyboard layout switches | `VeyloraRxCtl shortcuts Space` |
+| Find Task Manager by chord | `VeyloraRxCtl shortcuts Ctrl+Shift+Esc` |
+| Preview Task Manager in a running shell | `VeyloraRxCtl access id:task-manager` |
+| Preview the first pinned app's jump list | `VeyloraRxCtl access id:jump-list-1` |
+
+Copy the first field after `VeyloraRxCtl` to preview a single action. The `id:` filter in Windows access uses the exact case-sensitive catalogue ID, so `jump-list-1` cannot also select `jump-list-10`. An unknown ID shows no actions. Select the row to activate it or press Escape to cancel. Listing and previewing never send keys.
+
 ## Current launch routes
 
 Select **Windows shortcuts and settings** in the launcher or open it with `VeyloraRxCtl access`. The optional argument filters titles, IDs, target names and keyboard shortcuts. Type `Win+Ctrl+Enter`, `Win +Ctrl+ Enter` or `Win + Ctrl + Enter` to find Narrator. Search for a complete key name such as `Esc` or `Print Screen` to find shortcuts that use it. A filter never executes a control. Select a row to invoke it.
