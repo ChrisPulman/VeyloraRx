@@ -473,13 +473,18 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         nint host;
         lock (_guardLifetime)
         {
-            if (!ReferenceEquals(sender, _guard) || !_journal.PeerRetired(_snapshot) || _operations.HostWithdrawn(_hostWindow, _owner.ProcessId))
+            if (!ReferenceEquals(sender, _guard) || !_journal.PeerRetired(_snapshot))
             {
                 return;
             }
 
             host = _hostWindow;
-            RecoveryGuard.PrioritizeTaskbars(_snapshot, _journal, _journalPlatform, _operations.RaiseTaskbar);
+            if (!_operations.HostWithdrawn(host, _owner.ProcessId))
+            {
+                RecoveryGuard.PrioritizeTaskbars(_snapshot, _journal, _journalPlatform, _operations.RaiseTaskbar);
+            }
+
+            // Fullscreen yield can hide every strip without returning its work area.
             _releasingReservations = true;
         }
 

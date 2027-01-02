@@ -36,9 +36,9 @@ internal sealed class RecoveryScenario : IDisposable
                 BeforeRelease?.Invoke();
                 RecoveryNativeOperations.Default.ReleaseGuard(release);
             },
-            HostWithdrawn = (_, _) => OnRemoval is null,
+            HostWithdrawn = (_, _) => Withdrawn,
             RaiseTaskbar = Raised.Add,
-            RemoveReservations = (host, process) => OnRemoval!(host, process),
+            RemoveReservations = (host, process) => OnRemoval?.Invoke(host, process),
             HideHost = _ => Withdrawals++,
             RestoreTaskbars = _ =>
             {
@@ -52,6 +52,9 @@ internal sealed class RecoveryScenario : IDisposable
 
     /// <summary>Gets the Explorer windows brought forward by the exit worker.</summary>
     public List<nint> Raised { get; } = [];
+
+    /// <summary>Gets or sets whether every strip has already hidden.</summary>
+    public bool Withdrawn { get; set; } = true;
 
     /// <summary>Gets or sets the synchronous fallback for an unresponsive desktop.</summary>
     public Action<nint, int>? OnRemoval { get; set; }

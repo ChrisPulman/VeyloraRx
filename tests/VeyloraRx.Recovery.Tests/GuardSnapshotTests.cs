@@ -45,6 +45,26 @@ public sealed class GuardSnapshotTests
         await Assert.That(scenario.Raised).IsEmpty();
     }
 
+    /// <summary>Checks reservation cleanup independently of window visibility and normal host release.</summary>
+    /// <param name="emergency">Whether the desktop may be stalled.</param>
+    /// <param name="hidden">Whether the original surfaces have withdrawn.</param>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    [Arguments(true, true)]
+    [Arguments(false, true)]
+    [Arguments(false, false)]
+    public async Task ReservationCleanupAfterReplay(bool emergency, bool hidden)
+    {
+        using var scenario = new GuardScenario { VisiblePolls = hidden ? 0 : RecoveryConstants.VisibilityAttempts + 1 };
+        using var guard = scenario.OpenSnapshot(Owner);
+        await Assert.That(guard.Publish([Primary])).IsTrue();
+        await Assert.That(scenario.Journal.Prepare(Owner, guard.Windows, guard)).IsTrue();
+        var result = RecoveryGuard.RestoreGuardTransaction(Owner, guard, 1, scenario.Operations, emergency);
+        await Assert.That(result).IsEqualTo(hidden);
+        await Assert.That(scenario.Raised.Count).IsEqualTo(hidden ? 0 : 1);
+        await Assert.That(scenario.ReleasedBars.Count).IsEqualTo(emergency || !hidden ? 1 : 0);
+    }
+
     /// <summary>Appbar removal requires the current retired generation and original primary window.</summary>
     /// <returns>Asynchronous assertions.</returns>
     [Test]
