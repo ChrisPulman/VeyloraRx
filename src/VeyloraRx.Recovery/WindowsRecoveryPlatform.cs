@@ -227,7 +227,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         var complete = false;
         try
         {
-            var acknowledged = _journal.RequestReveal(RecoveryConstants.RepairTimeoutMilliseconds);
+            var acknowledged = RequestGuardReveal();
             var restored = _journal.RecoverShell(_journalPlatform, _operations);
             if (restored == ReplayResult.AwaitingPrimary)
             {
@@ -423,6 +423,21 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         }
     }
 
+    /// <summary>Keeps an unavailable event from preventing independent dead-owner journal replay.</summary>
+    /// <returns>Whether the guard acknowledged or no listener existed.</returns>
+    private bool RequestGuardReveal()
+    {
+        try
+        {
+            return _journal.RequestReveal(RecoveryConstants.RepairTimeoutMilliseconds, _operations);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or WaitHandleCannotBeOpenedException)
+        {
+            Trace.TraceWarning("Guard notification failed ({0})", error.HResult);
+            return false;
+        }
+    }
+
     /// <summary>Retries only while the original handshake still owns unresolved visibility intent.</summary>
     /// <param name="sender">Process object for the exited guard.</param>
     private void RetryGuardExit(object? sender)
@@ -566,10 +581,9 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
             const int SharingViolation = 32;
             const int LockViolation = 33;
             const int Retry = 1237;
-            var path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
             try
             {
-                return (operations.StartProcess(new(path) { UseShellExecute = false }), false);
+                return (operations.StartProcess(new(NativeMethods.ExplorerPath) { UseShellExecute = false }), false);
             }
             catch (System.ComponentModel.Win32Exception error) when (error.NativeErrorCode is SharingViolation or LockViolation or Retry)
             {

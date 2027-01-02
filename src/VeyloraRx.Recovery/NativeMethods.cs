@@ -46,8 +46,17 @@ internal static partial class NativeMethods
     /// <summary>Roots the explicit unsafe ABI delegate behind the managed process-query boundary.</summary>
     private static readonly unsafe ProcessImageQuery ImageQuery = QueryFullProcessImageName;
 
-    /// <summary>Expected image for the Windows session shell.</summary>
-    private static readonly string ExplorerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+    /// <summary>Gets the expected image for the Windows session shell.</summary>
+    internal static string ExplorerPath { get; } = ResolveExplorerPath(
+        Environment.GetFolderPath(Environment.SpecialFolder.Windows, Environment.SpecialFolderOption.DoNotVerify),
+        Environment.SystemDirectory);
+
+    /// <summary>Resolves the same absolute shell image for ownership checks and emergency restart.</summary>
+    /// <param name="windows">Windows installation directory.</param>
+    /// <param name="system">System directory returned independently by Windows.</param>
+    /// <returns>The fully qualified shell image.</returns>
+    internal static string ResolveExplorerPath(string windows, string system) =>
+        Path.IsPathFullyQualified(windows) ? Path.Join(windows, "explorer.exe") : Path.GetFullPath(@"..\explorer.exe", system);
 
     /// <summary>FindTaskbars recovery operation.</summary>
     /// <param name="visibleOnly">Whether only originally visible taskbars should be captured.</param>

@@ -55,6 +55,10 @@ public sealed class RecoveryNativeOperations
         init => _confirmReady = value;
     }
 
+    /// <summary>Gets a caller-owned handle for an independent guard signal, if present.</summary>
+    internal Func<string, EventWaitHandle?> OpenEvent { get; init; } = static name =>
+        EventWaitHandle.TryOpenExisting(name, out var handle) ? handle : null;
+
     /// <summary>Waits once for readiness or revocation and honors an injected confirmation only after readiness.</summary>
     /// <param name="guard">Exact child process returned by startup.</param>
     /// <param name="release">Guard withdrawal event.</param>
