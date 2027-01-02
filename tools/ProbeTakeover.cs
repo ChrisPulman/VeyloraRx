@@ -517,6 +517,8 @@ namespace VeyloraRx.Tools
                     Expect(0, Success, Takeover, Status);
                     baseline.CheckHidden(host);
                     Trigger(host, baseline, operations, log);
+                    VerifyStall(host, baseline, operations, log, false);
+                    VerifyStall(host, baseline, operations, log, true);
                     Shutdown(host, baseline, operations, log);
                 }
                 catch
@@ -549,6 +551,31 @@ namespace VeyloraRx.Tools
                 Emergency.CheckControls(host, operations);
                 CheckGuardExit(first, handle);
                 log.WriteLine($"Injected Ctrl+Shift+F11 restored {baseline.Count} Explorer taskbars in {elapsed.TotalMilliseconds:F0} ms. Resume and Quit are visible.");
+            }
+
+            /// <summary>Checks native access before allowing the desktop to process its queued Reveal.</summary>
+            /// <param name="host">Retained test desktop.</param>
+            /// <param name="baseline">Original Explorer taskbars.</param>
+            /// <param name="operations">Session validation and visibility checks.</param>
+            /// <param name="log">Probe output.</param>
+            /// <param name="shortcut">Inject the shortcut instead of waiting for watchdog expiry.</param>
+            /// <exception cref="InvalidOperationException">The original surface did not withdraw on resumption.</exception>
+            private static void VerifyStall(Process host, RecoveryProbe baseline, GuardOperations operations, TextWriter log, bool shortcut)
+            {
+                Expect(0, Success, Resume, Resume);
+                Expect(0, Success, Takeover, Status);
+                baseline.CheckHidden(host);
+                using var guard = GuardChild.Open(host, Preview(Host));
+                var bar = FindWindow(0, 0, "Static", "VeyloraRx Desktop");
+                var result = StalledDesktop.Observe(host, bar, guard, baseline, operations, shortcut);
+                log.WriteLine($"Stalled UI shortcut={shortcut} taskbar recovery={result.Elapsed.TotalMilliseconds:F0} ms withdrawn={result.Withdrawn} guard={result.Code}.");
+                WaitForHost(host, Revealed);
+                baseline.WaitForRecovery();
+                Emergency.CheckControls(host, operations);
+                if (!operations.ValidateOwner(host.Id, bar) || !operations.HostWithdrawn(bar, host.Id))
+                {
+                    throw new InvalidOperationException("The resumed desktop did not withdraw its shell surfaces.");
+                }
             }
 
             /// <summary>Requests clean shutdown without first revealing Windows.</summary>
@@ -687,6 +714,174 @@ namespace VeyloraRx.Tools
                 var status = root.GetProperty(Status).GetString()!;
                 var value = status == Error ? root.GetProperty(Error).GetProperty("code") : root.GetProperty("result");
                 return (cli.WaitForExitStatus().ExitCode, status, value.GetString()!);
+            }
+        }
+
+        /// <summary>Holds only the packaged test host's window thread while its independent guard runs.</summary>
+        internal static partial class StalledDesktop
+        {
+            /// <summary>Revalidates the surface, process and thread before interrupting the test host.</summary>
+            /// <param name="host">Retained packaged process.</param>
+            /// <param name="bar">Primary desktop surface.</param>
+            /// <param name="guard">Verified child process.</param>
+            /// <param name="baseline">Original taskbars.</param>
+            /// <param name="operations">Session validation and visibility checks.</param>
+            /// <param name="shortcut">Whether to inject emergency input.</param>
+            /// <returns>Observed recovery latency, withdrawal and guard status while stalled.</returns>
+            /// <exception cref="InvalidOperationException">An identity or suspension invariant failed.</exception>
+            internal static (TimeSpan Elapsed, bool Withdrawn, uint Code) Observe(
+                Process host,
+                nint bar,
+                Process guard,
+                RecoveryProbe baseline,
+                GuardOperations operations,
+                bool shortcut)
+            {
+                const uint QueryAndSuspend = 0x0802;
+                var handle = guard.SafeHandle;
+                var id = WindowThread(host, bar, operations);
+                using var thread = NativeMethods.OpenThread(QueryAndSuspend, 0, id);
+                VerifyIdentity(thread, host, guard, bar, id);
+                uint resumed;
+                (TimeSpan Elapsed, bool Withdrawn, uint Code) result;
+                var previous = NativeMethods.SuspendThread(thread);
+                if (previous == uint.MaxValue)
+                {
+                    throw new InvalidOperationException("Could not pause the test window thread.");
+                }
+
+                try
+                {
+                    if (previous != 0)
+                    {
+                        throw new InvalidOperationException("The test window thread was already suspended.");
+                    }
+
+                    var start = Stopwatch.GetTimestamp();
+                    if (shortcut)
+                    {
+                        Emergency.Press();
+                    }
+
+                    baseline.WaitForRecovery();
+                    var elapsed = Stopwatch.GetElapsedTime(start);
+                    var code = GuardResult(guard, handle, elapsed, shortcut);
+                    var withdrawn = operations.HostWithdrawn(bar, host.Id);
+                    if (host.HasExited || !operations.ValidateOwner(host.Id, bar) || code != (withdrawn ? 0U : 1U))
+                    {
+                        throw new InvalidOperationException($"Stalled host withdrawal={withdrawn} does not match guard exit {code}.");
+                    }
+
+                    result = (elapsed, withdrawn, code);
+                }
+                finally
+                {
+                    resumed = NativeMethods.ResumeThread(thread);
+                }
+
+                if (resumed != 1)
+                {
+                    throw new InvalidOperationException("The test thread suspension count changed unexpectedly.");
+                }
+
+                return result;
+            }
+
+            /// <summary>Resolves the active desktop surface in the test session.</summary>
+            /// <param name="host">Test host.</param>
+            /// <param name="bar">Primary surface.</param>
+            /// <param name="operations">Session validation and visibility checks.</param>
+            /// <returns>Verified thread identifier.</returns>
+            /// <exception cref="InvalidOperationException">The surface is missing or unrelated.</exception>
+            private static uint WindowThread(Process host, nint bar, GuardOperations operations)
+            {
+                var id = NativeMethods.GetWindowThreadProcessId(bar, out var owner);
+                if (id == 0 || owner != host.Id || !operations.ValidateOwner(host.Id, bar) || operations.HostWithdrawn(bar, host.Id))
+                {
+                    throw new InvalidOperationException("No active shell surface for the test host.");
+                }
+
+                return id;
+            }
+
+            /// <summary>Checks the thread handle and current window owner immediately before pausing.</summary>
+            /// <param name="thread">Retained UI thread.</param>
+            /// <param name="host">Test host.</param>
+            /// <param name="guard">Verified child process.</param>
+            /// <param name="bar">Primary surface.</param>
+            /// <param name="id">Captured thread identifier.</param>
+            /// <exception cref="InvalidOperationException">The thread or process identity changed.</exception>
+            private static void VerifyIdentity(SafeWaitHandle thread, Process host, Process guard, nint bar, uint id)
+            {
+                var owner = (uint)host.Id;
+                if (thread.IsInvalid || NativeMethods.GetProcessIdOfThread(thread) != owner || host.HasExited || guard.HasExited
+                    || NativeMethods.GetWindowThreadProcessId(bar, out var current) != id || current != owner)
+                {
+                    throw new InvalidOperationException("The test window thread changed before the stall.");
+                }
+            }
+
+            /// <summary>Distinguishes immediate emergency input from the three-probe watchdog.</summary>
+            /// <param name="guard">Verified child process.</param>
+            /// <param name="handle">Guard handle retained before the stall.</param>
+            /// <param name="elapsed">Taskbar visibility and journal retirement time.</param>
+            /// <param name="shortcut">Whether emergency input was injected.</param>
+            /// <returns>Exit status recorded before resuming the UI.</returns>
+            /// <exception cref="TimeoutException">Recovery followed the wrong path or the guard failed to finish.</exception>
+            private static uint GuardResult(Process guard, SafeProcessHandle handle, TimeSpan elapsed, bool shortcut)
+            {
+                // Three failed probes require at least two full 1.5-second intervals.
+                const int MinimumWatchdogMilliseconds = 3000;
+                const int GuardExitMilliseconds = 5000;
+                if (shortcut != (elapsed.TotalMilliseconds < MinimumWatchdogMilliseconds)
+                    || !guard.WaitForExit(GuardExitMilliseconds) || !GetExitCodeProcess(handle, out var code))
+                {
+                    throw new TimeoutException($"Stalled recovery failed for shortcut={shortcut} after {elapsed.TotalMilliseconds:F0} ms.");
+                }
+
+                return code;
+            }
+
+            /// <summary>Thread identity and lifetime operations on the disposable runner.</summary>
+            private static partial class NativeMethods
+            {
+                /// <summary>Looks up the owner of the desktop surface.</summary>
+                /// <param name="window">Primary bar.</param>
+                /// <param name="process">Owning process.</param>
+                /// <returns>Owning thread identifier.</returns>
+                [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+                [LibraryImport("user32.dll")]
+                internal static partial uint GetWindowThreadProcessId(nint window, out uint process);
+
+                /// <summary>Retains a non-inheritable handle to the verified thread.</summary>
+                /// <param name="access">Requested rights.</param>
+                /// <param name="inherit">Zero for non-inheritable.</param>
+                /// <param name="thread">Window thread identifier.</param>
+                /// <returns>Owned thread handle.</returns>
+                [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+                [LibraryImport("kernel32.dll")]
+                internal static partial SafeWaitHandle OpenThread(uint access, int inherit, uint thread);
+
+                /// <summary>Confirms that a retained thread belongs to the packaged host.</summary>
+                /// <param name="thread">Retained thread.</param>
+                /// <returns>Owning process identifier.</returns>
+                [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+                [LibraryImport("kernel32.dll")]
+                internal static partial uint GetProcessIdOfThread(SafeWaitHandle thread);
+
+                /// <summary>Pauses the test message pump.</summary>
+                /// <param name="thread">Verified UI thread.</param>
+                /// <returns>Previous suspension count.</returns>
+                [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+                [LibraryImport("kernel32.dll")]
+                internal static partial uint SuspendThread(SafeWaitHandle thread);
+
+                /// <summary>Undoes exactly one successful pause.</summary>
+                /// <param name="thread">Original retained UI thread.</param>
+                /// <returns>Previous suspension count.</returns>
+                [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+                [LibraryImport("kernel32.dll")]
+                internal static partial uint ResumeThread(SafeWaitHandle thread);
             }
         }
 
