@@ -110,6 +110,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F17, F22. Share the Explorer view layouts across the popup menu, keyboard hints, shortcut dispatch and wheel cycling. Toggle the Details pane with Alt+Shift+P. Leave system combinations available during Alt navigation.
 - [x] F22–F24. Open [Windows Settings pages](Windows-access.md#direct-settings-pages) by registered ID through `settings-page`. Verify the complete catalogue with a recording adapter and preserve preview-only filters.
 - [x] F22–F24. Open [eleven registered management and diagnostic tools](Windows-access.md#administration-and-diagnostics) by ID through `tool`. Keep the searchable `access native:` preview and reject cross-category requests before launch.
+- [x] F22, F23, F24. [Discover Windows destinations offline](Windows-access.md#find-a-windows-command) with category and text filters. Check every advertised command against the host catalogue and wire rules and reject invalid arguments in the packaged client.
 - [ ] F22: consolidate remaining gesture, CLI and keyboard command definitions and qualify physical key handling across input methods. Keep a clickable route to every essential panel.
 
 ## Everyday desktop

@@ -2,7 +2,9 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Text;
 using System.Text.Json;
+using VeyloraRx.Controls;
 using VeyloraRx.Ipc;
 
 namespace VeyloraRxCtl;
@@ -52,21 +54,26 @@ internal static class Program
 
         var exitCode = 0;
 
-        if (arguments.Length > 1 && IsLocalTopic(command))
+        if (command == "destinations")
+        {
+            return Discover(requestId, arguments.AsSpan(1));
+        }
+
+        if (arguments.Length > 1 && IsArgumentFreeTopic(command))
         {
             response = new(requestId, ErrorStatus, Error: new(InvalidUsage, "This topic does not accept arguments."));
             exitCode = InvalidUsageExitCode;
         }
-        else if (command is "help" or "--help" or "-h")
+        else if (IsHelp(command))
         {
             response = new(requestId, "ok", Result: $"VeyloraRxCtl <topic> [arguments] [--json]\nTopics: {CommandTopics.Topics}\n"
                 + "Use files for compact browsing, files window for a separate Explorer, or search /name for connected drives.\n"
-                + "Use folder <id> for this-pc, downloads, documents, pictures, videos, music, desktop, recycle-bin, network-folder, control-panel,\n"
-                + "apps-folder, windows-tools, network-connections, printers-folder, fonts-folder, libraries, profile, recent-items, send-to or startup-folder.\n"
+                + "Use destinations [category] [filter] to list Windows commands locally. Categories: folder, panel, settings-page, tool.\n"
                 + "Use settings-page <id> for Windows Settings, such as display, network-wifi or taskbar. Use access ms-settings: to browse.\n"
                 + "Use tool <id> for Windows tools such as device-manager, event-viewer or resource-monitor. Use access native: to browse.\n"
                 + "Use panel <id> for Windows Control Panel items, such as folder-options or indexing-options. Use access panel: to browse them.\n"
-                + "Run and search open the launcher. Commands contact the running shell. Start VeyloraRx.exe when stopped. Recovery: VeyloraRx.exe --restore. No retries after timeout.");
+                + "Run and search open the launcher. Destination listings, help and version work offline. Other commands contact the running shell.\n"
+                + "Start VeyloraRx.exe when stopped. Recovery: VeyloraRx.exe --restore. No retries after timeout.");
         }
         else if (command is "version" or "--version")
         {
@@ -90,10 +97,79 @@ internal static class Program
         return (response, exitCode);
     }
 
-    /// <summary>Checks topics handled without contacting the shell.</summary>
+    /// <summary>Lists trusted Windows routes locally without starting a shell or opening a destination.</summary>
+    /// <param name="requestId">Local response identifier.</param>
+    /// <param name="arguments">Optional destination category and search words.</param>
+    /// <returns>One command and title per line, or a usage error.</returns>
+    private static (IpcResponse Response, int ExitCode) Discover(string requestId, ReadOnlySpan<string> arguments)
+    {
+        const int UsageError = 2;
+        const string PanelPrefix = "panel-";
+        if (!CommandTopics.Validate(CommandTopic.Access, arguments))
+        {
+            return (new(requestId, ErrorStatus, Error: new(InvalidUsage, "Invalid destination filter.")), UsageError);
+        }
+
+        var category = Category(arguments);
+        var query = string.Join(' ', category is null ? arguments : arguments[1..]).Trim();
+        var result = new StringBuilder();
+        var items = SystemControls.Items;
+        for (var index = 0; index < items.Count; index++)
+        {
+            var item = items[index];
+            var topic = DestinationTopic(item.Target);
+            if (topic is null || (category is not null && topic != category) || !item.MatchesMetadata(query))
+            {
+                continue;
+            }
+
+            if (result.Length != 0)
+            {
+                _ = result.AppendLine();
+            }
+
+            var id = item.Id.AsSpan(topic == "panel" ? PanelPrefix.Length : 0);
+            _ = result.Append(topic).Append(' ').Append(id).Append('\t').Append(item.Title);
+        }
+
+        return (new(requestId, "ok", Result: result.ToString()), 0);
+    }
+
+    /// <summary>Recognizes a leading handoff category using the shared wire vocabulary.</summary>
+    /// <param name="arguments">Optional search terms.</param>
+    /// <returns>The exact category, or null to search all destinations.</returns>
+    private static string? Category(ReadOnlySpan<string> arguments)
+    {
+        if (arguments.IsEmpty)
+        {
+            return null;
+        }
+
+        var name = arguments[0].ToLowerInvariant();
+        return CommandTopics.TryParse(name, out var topic) && CommandTopics.IsDestination(topic) ? name : null;
+    }
+
+    /// <summary>Maps approved catalogue schemes to direct handoff commands.</summary>
+    /// <param name="target">Registered control target.</param>
+    /// <returns>The command name, or null for interactive controls.</returns>
+    private static string? DestinationTopic(string target) => target.AsSpan(0, target.IndexOf(':')) switch
+    {
+        "shell" => "folder",
+        "panel" => "panel",
+        "native" => "tool",
+        "ms-settings" => "settings-page",
+        _ => null,
+    };
+
+    /// <summary>Checks local help aliases.</summary>
     /// <param name="command">The requested topic.</param>
-    /// <returns>Whether the command is local.</returns>
-    private static bool IsLocalTopic(string command) => command is "help" or "--help" or "-h" or "version" or "--version";
+    /// <returns>Whether the command requests usage instructions.</returns>
+    private static bool IsHelp(string command) => command is "help" or "--help" or "-h";
+
+    /// <summary>Checks argument-free local topics.</summary>
+    /// <param name="command">The requested topic.</param>
+    /// <returns>Whether the command rejects all extra arguments.</returns>
+    private static bool IsArgumentFreeTopic(string command) => IsHelp(command) || command is "version" or "--version";
 
     /// <summary>Sends exactly one request and never repeats an operation after a timeout.</summary>
     /// <param name="request">Validated client envelope.</param>
