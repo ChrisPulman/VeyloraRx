@@ -40,6 +40,22 @@ internal sealed partial class Desktop
     /// <summary>First command in the folder filter menu.</summary>
     internal const int FilterStart = 17;
 
+    /// <summary>Search expressions shared by menu construction and dispatch.</summary>
+    private static readonly (string Label, string Query)[] Filters =
+    [
+        ("Clear search", string.Empty),
+        ("Pinned", "attr:pinned"),
+        ("Unpinned", "attr:unpinned"),
+        ("Offline", "attr:offline"),
+        ("Read-only", "attr:readonly"),
+        ("Archive", "attr:archive"),
+        ("Compressed", "attr:compressed"),
+        ("Encrypted", "attr:encrypted"),
+        ("Reparse point", "attr:reparse"),
+        ("Hidden", "attr:hidden"),
+        ("System", "attr:system"),
+    ];
+
     /// <summary>Attaches a child to the root menu or releases it immediately on failure.</summary>
     /// <param name="parent">Menu that owns all attached children until tracking ends.</param>
     /// <param name="child">Newly allocated popup or zero.</param>
@@ -62,25 +78,54 @@ internal sealed partial class Desktop
         return child;
     }
 
+    /// <summary>Adds one checked or unchecked choice.</summary>
+    /// <param name="menu">Parent submenu.</param>
+    /// <param name="id">Command number.</param>
+    /// <param name="label">Menu text.</param>
+    /// <param name="active">Whether this option is selected.</param>
+    /// <param name="disabled">Whether the edit would exceed the query limit.</param>
+    private static void Choice(nint menu, int id, string label, bool active, bool disabled = false)
+    {
+        const uint Checked = 8;
+        _ = AppendMenu(menu, (active ? Checked : 0) | (disabled ? 1U : 0), (nuint)id, label);
+    }
+
+    /// <summary>Checks whether a popup command edits the search query.</summary>
+    /// <param name="command">Selected native command.</param>
+    /// <returns>Whether this is a filter command.</returns>
+    private static bool IsFilter(int command) => (uint)(command - FilterStart) < (uint)Filters.Length;
+
+    /// <summary>Clears the search or toggles one predicate in the current expression.</summary>
+    /// <param name="query">Expression without a drive prefix.</param>
+    /// <param name="command">Filter command.</param>
+    /// <returns>Updated expression.</returns>
+    private static string ChangeFilter(string query, int command) =>
+        command == FilterStart ? string.Empty : AttributeFilter.Toggle(query, Filters[command - FilterStart].Query);
+
+    /// <summary>Builds the attribute menu for a folder or published index results.</summary>
+    /// <param name="parent">Popup receiving the submenu.</param>
+    /// <param name="query">Current search text.</param>
+    /// <param name="offset">Position after the optional drive prefix.</param>
+    private void AppendFilters(nint parent, string query, int offset = 0)
+    {
+        var filter = AttachSubmenu(parent, CreateFileMenu(), "&Filter");
+        if (filter == 0)
+        {
+            return;
+        }
+
+        for (var i = 0; i < Filters.Length; i++)
+        {
+            var option = Filters[i];
+            var active = AttributeFilter.Contains(query, option.Query, offset);
+            var disabled = i != 0 && !active && query.Length + 1 + option.Query.Length > InputLength;
+            Choice(filter, FilterStart + i, option.Label, active, disabled);
+        }
+    }
+
     /// <summary>Builds the menu from the current window's presentation state.</summary>
     internal sealed partial class ExplorerWindow
     {
-        /// <summary>Search expressions shared by menu construction and dispatch.</summary>
-        private static readonly (string Label, string Query)[] Filters =
-        [
-            ("Clear search", string.Empty),
-            ("Pinned", "attr:pinned"),
-            ("Unpinned", "attr:unpinned"),
-            ("Offline", "attr:offline"),
-            ("Read-only", "attr:readonly"),
-            ("Archive", "attr:archive"),
-            ("Compressed", "attr:compressed"),
-            ("Encrypted", "attr:encrypted"),
-            ("Reparse point", "attr:reparse"),
-            ("Hidden", "attr:hidden"),
-            ("System", "attr:system"),
-        ];
-
         /// <summary>Whether common file extensions are visible in this window.</summary>
         private bool _showExtensions = true;
 
@@ -109,19 +154,14 @@ internal sealed partial class Desktop
                 AppendViews(view);
             }
 
+            if (_view.Directory.Length > 0 || _view.IsIndexed)
+            {
+                _host.AppendFilters(parent, _filter);
+            }
+
             if (_view.Directory.Length == 0)
             {
                 return;
-            }
-
-            var filter = AttachSubmenu(parent, _host.CreateFileMenu(), "&Filter");
-            if (filter != 0)
-            {
-                for (var i = 0; i < Filters.Length; i++)
-                {
-                    var option = Filters[i];
-                    Choice(filter, FilterStart + i, option.Label, option.Query.Equals(_filter, StringComparison.OrdinalIgnoreCase));
-                }
             }
 
             var sort = AttachSubmenu(parent, _host.CreateFileMenu(), "Sort &by");
@@ -129,17 +169,6 @@ internal sealed partial class Desktop
             {
                 AppendSort(sort);
             }
-        }
-
-        /// <summary>Adds one checked or unchecked choice.</summary>
-        /// <param name="menu">Parent submenu.</param>
-        /// <param name="id">Command number.</param>
-        /// <param name="label">Menu text.</param>
-        /// <param name="active">Whether this option is selected.</param>
-        private static void Choice(nint menu, int id, string label, bool active)
-        {
-            const uint Checked = 8;
-            _ = AppendMenu(menu, active ? Checked : 0, (nuint)id, label);
         }
 
         /// <summary>Offers all row layouts and independent visibility controls.</summary>
@@ -195,9 +224,9 @@ internal sealed partial class Desktop
                 _navigation = !_navigation;
                 Resize();
             }
-            else if ((uint)(command - FilterStart) < (uint)Filters.Length)
+            else if (IsFilter(command))
             {
-                _ = SetWindowText(_edit, Filters[command - FilterStart].Query);
+                _ = SetWindowText(_edit, ChangeFilter(_filter, command));
             }
             else if (command == ViewExtensions)
             {

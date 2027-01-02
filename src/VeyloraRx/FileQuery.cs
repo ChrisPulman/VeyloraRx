@@ -113,6 +113,27 @@ internal sealed class FileQuery
         return explicitQuery ? new([.. conditions]) : null;
     }
 
+    /// <summary>Finds the end of one quoted search term.</summary>
+    /// <param name="query">Expression.</param>
+    /// <param name="start">Term offset.</param>
+    /// <returns>The exclusive end.</returns>
+    internal static int TokenEnd(string query, int start)
+    {
+        var end = start;
+        var quoted = false;
+        while (end < query.Length && (quoted || !char.IsWhiteSpace(query[end])))
+        {
+            if (query[end] == '"')
+            {
+                quoted = !quoted;
+            }
+
+            end++;
+        }
+
+        return end;
+    }
+
     /// <summary>Applies cheap path predicates before metadata and content reads.</summary>
     /// <param name="path">Candidate file.</param>
     /// <param name="token">Cancellation of the active search.</param>
@@ -190,27 +211,6 @@ internal sealed class FileQuery
     /// <returns>Whether all remaining predicates match.</returns>
     internal bool MatchesData(string path, FolderItem? entry, Func<bool> obsolete, CancellationToken token) =>
         MetadataMatches(path, entry) && (!ReadsContent || TextFileSearch.ContainsAll(path, CollectionsMarshal.AsSpan(_literals), obsolete, token));
-
-    /// <summary>Finds the end of one quoted search term.</summary>
-    /// <param name="query">Expression.</param>
-    /// <param name="start">Term offset.</param>
-    /// <returns>The exclusive end.</returns>
-    private static int TokenEnd(string query, int start)
-    {
-        var end = start;
-        var quoted = false;
-        while (end < query.Length && (quoted || !char.IsWhiteSpace(query[end])))
-        {
-            if (query[end] == '"')
-            {
-                quoted = !quoted;
-            }
-
-            end++;
-        }
-
-        return end;
-    }
 
     /// <summary>Recognizes supported operators.</summary>
     /// <param name="kind">Operator name.</param>

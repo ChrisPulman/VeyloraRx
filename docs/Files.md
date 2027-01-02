@@ -72,6 +72,8 @@ If the selection is unavailable, exceeds the limit, spans folders or cannot be r
 
 ## File context menu
 
+Choose **Current folder properties** in a loaded folder to open its Windows Properties dialog even when a file is selected. The separate **Properties** command targets the selection. The current folder command is unavailable in drive search results and the drive overview.
+
 Right-click a file or folder in either view, or use **Shift+F10** or the **Menu** key. The popup offers different commands according to the location and selection.
 
 | Selection | Commands |
@@ -99,7 +101,7 @@ With focus in the file list, hold **Ctrl** and scroll up to advance through Deta
 
 Use **View → Navigation pane** to hide the places list and give the file list more room. Turn it back on to show places when the window is wide enough. Other windows keep their own settings.
 
-In an open folder, choose **Filter** in the context menu to replace the search field with a [Windows attribute filter](#search-metadata-and-text). Choose **Clear search** to see the folder again. For hidden or system files, first turn on **View → Hidden items**.
+In either file list, right-click a folder listing or connected-drive search result and choose **Filter**. Toggle [Windows attributes](#search-metadata-and-text) to narrow the current search. For example, adding **Archive** to `ext:txt` keeps the extension and adds `attr:archive`. All checked attributes must match. Selecting one again removes that condition. Compact Files keeps the `/` drive prefix while there are search terms. **Clear search** removes the whole expression and returns to the folder or drive overview. For hidden or system files, first turn on **View → Hidden items**.
 
 **File name extensions** starts on in every new window. Turn it off to shorten the name column for [common documents, images, music and video](../src/VeyloraRx/ExplorerFileName.cs). For example, `Agenda.pdf` appears as `Agenda`. Folders, dotfiles, unfamiliar suffixes and names such as `Agenda.pdf.exe` stay intact. The details pane, full paths, searches and file operations still use the original name. The setting applies to all tabs in the current window.
 
