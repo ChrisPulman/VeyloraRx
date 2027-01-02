@@ -4,6 +4,7 @@
 
 using System.Buffers;
 using System.Globalization;
+using System.IO.Enumeration;
 using System.Runtime.InteropServices;
 using VeyloraRx.Shelf;
 
@@ -12,6 +13,9 @@ namespace VeyloraRx;
 /// <summary>Combines explicit filename, metadata and literal text conditions.</summary>
 internal sealed class FileQuery
 {
+    /// <summary>Whole filename wildcard operator.</summary>
+    private const string Glob = "glob";
+
     /// <summary>Literal content operator.</summary>
     private const string Content = "content";
 
@@ -53,13 +57,13 @@ internal sealed class FileQuery
                 continue;
             }
 
-            if (condition.Kind is not ("name" or "ext"))
+            if (condition.Kind is not ("name" or "ext" or Glob))
             {
                 CompileCondition(condition);
                 continue;
             }
 
-            var literal = condition.Value;
+            var literal = condition.Kind == Glob ? LongestLiteral(condition.Value) : condition.Value;
             if (condition.Kind == "ext")
             {
                 literal = literal.TrimStart('.');
@@ -87,7 +91,7 @@ internal sealed class FileQuery
     /// <returns>Conditions or null for an ordinary filename search.</returns>
     internal static FileQuery? Parse(string query)
     {
-        if (!query.Contains(':'))
+        if (query.AsSpan().IndexOfAny(':', '*', '?') < 0)
         {
             return null;
         }
@@ -114,7 +118,9 @@ internal sealed class FileQuery
             }
             else
             {
-                conditions.Add(("name", word.Trim('"')));
+                var wildcard = word.AsSpan().ContainsAny('*', '?');
+                explicitQuery |= wildcard;
+                conditions.Add((wildcard ? Glob : "name", word.Trim('"')));
             }
 
             start = end;
@@ -232,7 +238,26 @@ internal sealed class FileQuery
     /// <summary>Recognizes supported operators.</summary>
     /// <param name="kind">Operator name.</param>
     /// <returns>Whether the operator is supported.</returns>
-    private static bool Recognized(string kind) => kind is "name" or "path" or "ext" or "size" or Modified or Content or AttributeKey;
+    private static bool Recognized(string kind) => kind is Glob or "name" or "path" or "ext" or "size" or Modified or Content or AttributeKey;
+
+    /// <summary>Chooses a mandatory substring for the packed index and folder prefilters.</summary>
+    /// <param name="pattern">Whole filename pattern.</param>
+    /// <returns>The first longest run between wildcards.</returns>
+    private static string LongestLiteral(string pattern)
+    {
+        ReadOnlySpan<char> longest = default;
+        var text = pattern.AsSpan();
+        foreach (var range in text.SplitAny("*?"))
+        {
+            var literal = text[range];
+            if (literal.Length > longest.Length)
+            {
+                longest = literal;
+            }
+        }
+
+        return longest.ToString();
+    }
 
     /// <summary>Matches a condition without opening the candidate.</summary>
     /// <param name="path">Candidate path.</param>
@@ -241,6 +266,7 @@ internal sealed class FileQuery
     /// <returns>Whether the path is eligible.</returns>
     private static bool Cheap(ReadOnlySpan<char> path, string kind, string value) => kind switch
     {
+        Glob => !value.Contains('\\') && FileSystemName.MatchesSimpleExpression(value, Path.GetFileName(path)),
         "name" => Path.GetFileName(path).Contains(value.AsSpan(), StringComparison.OrdinalIgnoreCase),
         "path" => path.Contains(value, StringComparison.OrdinalIgnoreCase),
         "ext" => Path.GetExtension(path).TrimStart('.').Equals(value.AsSpan().TrimStart('.'), StringComparison.OrdinalIgnoreCase),

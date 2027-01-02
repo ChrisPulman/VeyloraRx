@@ -55,7 +55,7 @@ public sealed class AttributeQueryTests
     [Test]
     public async Task UnknownOperatorsPreserveOrdinarySearch()
     {
-        string[] operators = ["name", "ext", "path", "attr", "size", "modified", "content"];
+        string[] operators = ["glob", "name", "ext", "path", "attr", "size", "modified", "content"];
         await Assert.That(FileQuery.Parse("x:value")).IsNull();
         await Assert.That(FileQuery.Parse("date:today")).IsNull();
         await Assert.That(FileQuery.Parse("open:true")).IsNull();
