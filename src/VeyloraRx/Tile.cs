@@ -16,6 +16,9 @@ internal readonly record struct Tile(string Title, string Verb, string Target)
     /// <summary>Gets a value indicating whether reading a file icon could recall contents.</summary>
     internal bool Remote { get; init; }
 
+    /// <summary>Gets a value indicating whether the item is a reparse point.</summary>
+    internal bool Redirected { get; init; }
+
     /// <summary>Gets optional file details for a visible row.</summary>
     internal string? Metadata { get; init; }
 

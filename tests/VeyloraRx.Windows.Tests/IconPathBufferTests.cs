@@ -41,6 +41,8 @@ public sealed class IconPathBufferTests
             await Assert.That(valid).IsTrue();
             await Assert.That(allocated).IsEqualTo(0L);
             await Assert.That(ApplicationIconApi.IsLocalPath($"{file}\0tail")).IsFalse();
+            File.SetAttributes(file, FileAttributes.Offline);
+            await Assert.That(ApplicationIconApi.IsLocalPath(file)).IsFalse();
         }
         finally
         {

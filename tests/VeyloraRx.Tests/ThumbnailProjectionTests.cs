@@ -42,6 +42,7 @@ public sealed partial class DesktopTests
     [Test]
     [Arguments("B.png")]
     [Arguments("B.MP4")]
+    [Arguments("B.mp3")]
     [Arguments("B.PDF")]
     [Arguments("B.docx")]
     [Arguments("B.NEF")]
