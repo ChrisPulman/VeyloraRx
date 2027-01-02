@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using VeyloraRx.Core;
 using VeyloraRx.Ipc;
+using VeyloraRx.Plans;
 using VeyloraRx.Search;
 using static VeyloraRx.NativeMethods;
 
@@ -541,7 +542,13 @@ internal sealed partial class Desktop
     {
         if (parsed is CommandTopic.Timer or CommandTopic.Todo or CommandTopic.Event)
         {
-            if (!_model.Plans.Execute(parsed == CommandTopic.Timer ? $"timer {value}" : $"+ {value}"))
+            var kind = parsed switch
+            {
+                CommandTopic.Timer => PlanKind.Timer,
+                CommandTopic.Event => PlanKind.Appointment,
+                _ => PlanKind.Todo,
+            };
+            if (!_model.Plans.Execute(kind == PlanKind.Timer ? $"timer {value}" : $"+ {value}", kind))
             {
                 return null;
             }

@@ -241,7 +241,8 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F24. [Test command deadlines on real local pipes](Verification.md#named-pipe-deadlines-and-recovery). Keep the listener running after invalid lengths, incomplete frames and eight expired callbacks. Verify client cancellation on a missing reply.
 - [x] F24. [Keep command listeners available](../src/VeyloraRx.Ipc/README.md) after oversized replies. Reject inconsistent status and error fields, report CLI protocol failures without retries and reuse the written JSON buffer.
 - [x] F24. Isolate command handler and delivery observer failures. Test repeated failures, sanitized replies, cancellation and subsequent requests over isolated pipes.
-- [ ] F24: exercise persistent command variants and remaining rejection cases on published builds, check remaining Windows handoffs and qualify local transport security and deadlines.
+- [x] F24. [Check packaged commands across safe-mode restarts](Verification.md#packaged-command-persistence) for theme, layout, display policy, tasks, appointments and timers. Reject plan type mismatches before saving and verify unchanged files on rejected requests.
+- [ ] F24. Exercise remaining rejection cases on published builds, check remaining Windows handoffs and qualify local transport security and deadlines.
 
 ## Controls and optional tools
 

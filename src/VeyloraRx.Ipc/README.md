@@ -8,6 +8,8 @@ Frames use a four-byte little-endian length and explicit AOT-safe UTF-8 JSON, li
 
 The client help and parser share an ordered catalogue. Both endpoints validate the topic before dispatch. The desktop uses the parsed topic to open each panel. `performance`, `pins` and `plans` accept no arguments. They return `Performance`, `Pins` and `Plans` respectively. `dock` remains an alias for `pins`. With no arguments, `timer`, `todo` and `event` also open Plans.
 
+With arguments, `todo`, `event` and `timer` must create their named item type. For example, use `todo Review notes`, `event Planning tomorrow 12:00` or `timer 15 Break`. An event needs a valid date and time or an all-day date. Separate a numeric date from its title with a space. Use `event` for dated appointments and `todo` for tasks. A mismatch returns `unsupported` and leaves the plan file unchanged. The interactive Plans editor continues to infer the type from the input.
+
 The `files` topic opens the compact launcher panel. Its only accepted argument is `window`, which creates a fresh modeless Explorer window in the running shell. All windows share one drive catalog. The command accepts no paths.
 
 The `folder` topic accepts exactly one ID of up to 32 lowercase ASCII letters or hyphens. The host checks the [Explorer destinations](../../docs/Windows-access.md#explorer-destinations) before dispatch. Unknown IDs, paths and raw URIs cannot reach Explorer. Success returns `handed_off` and the ID. Windows owns display of the result. The `quit` and `stop` replies also use `handed_off` because shutdown follows delivery.

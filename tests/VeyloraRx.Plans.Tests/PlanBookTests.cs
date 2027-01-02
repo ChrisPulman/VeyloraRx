@@ -34,6 +34,41 @@ public sealed class PlanBookTests
         File.Delete(path);
     }
 
+    /// <summary>Rejects ambiguous commands before modifying an existing plan or its snapshot.</summary>
+    /// <param name="command">An entry with the wrong inferred type.</param>
+    /// <param name="expected">Requested command type.</param>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    [Arguments("+ Missing date", PlanKind.Appointment)]
+    [Arguments("+ Review tomorrow 25:00", PlanKind.Appointment)]
+    [Arguments("+ Review 2099-02-30 10:00", PlanKind.Appointment)]
+    [Arguments("+ Review2099-01-01 10:00", PlanKind.Appointment)]
+    [Arguments("+ Review tomorrow 10:00", PlanKind.Todo)]
+    [Arguments("+ Review daily", PlanKind.Appointment)]
+    public async Task TypedPlanRejection(string command, PlanKind expected)
+    {
+        const int SavedCount = 2;
+        var path = Path.Combine(Path.GetTempPath(), $"veylorarx-typed-{Guid.NewGuid():N}.json");
+        try
+        {
+            var book = new PlanBook(path);
+            await Assert.That(book.Execute("+ Keep", PlanKind.Todo)).IsTrue();
+            var rows = book.Rows;
+            var original = await File.ReadAllBytesAsync(path);
+            await Assert.That(book.Execute(command, expected)).IsFalse();
+            await Assert.That(ReferenceEquals(rows, book.Rows)).IsTrue();
+            await Assert.That((await File.ReadAllBytesAsync(path)).AsSpan().SequenceEqual(original)).IsTrue();
+            await Assert.That(book.Execute("+ Review tomorrow 10:00", PlanKind.Appointment)).IsTrue();
+            var restored = new PlanBook(path);
+            await Assert.That(restored.Rows.Count).IsEqualTo(SavedCount);
+            await Assert.That(restored.Rows[1].Kind).IsEqualTo(PlanKind.Appointment);
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     /// <summary>Loads a null document as an empty book.</summary>
     /// <returns>The asynchronous test.</returns>
     [Test]
