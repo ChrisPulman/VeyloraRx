@@ -188,6 +188,10 @@ The match uses the exact filename and file or folder kind in the same directory.
 
 In a connected-drive search, both file views follow the exact full path while the index updates the same query. If two folders contain `Report.txt`, changing their order keeps the right copy selected. If it drops out of the results, the other copy stays unselected. Changing the query starts a fresh selection.
 
+In **This PC** and the compact **Connected drives** list, account updates keep selections by exact path and location type. A cloud folder and a drive can point to the same path and still be selected independently. If an account moves or disappears, its old selection clears. A new account registered at the same path can retain the selection.
+
+After Windows reports a device arrival or removal, reselect the locations you want. The refreshed list clears existing selections because a different device can take the same drive letter. This precaution applies to the location list, including cloud rows.
+
 ## OneDrive and Work Folders
 
 Open **This PC** or the compact drive picker to see every available local sync root. The first four also appear in the sidebar. VeyloraRx looks up the current Windows user's OneDrive account folders, synced library mounts and user environment settings. It checks that each local folder exists and lists it once, under its actual folder name. If two folders share a name, the extra entry includes its parent path. A PC without any available OneDrive roots has no OneDrive shortcuts. Work Folders is independent and uses its configured path or `%USERPROFILE%\Work Folders` when available.

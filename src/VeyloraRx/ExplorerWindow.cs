@@ -248,7 +248,7 @@ internal sealed partial class Desktop
             _view.FollowRename(source, renamed);
             _status = error ?? "Operation completed";
             TransferChanged(_host.TransferLabel);
-            _generation = _feed!.RefreshAfterTransfer();
+            _generation = _feed!.SupersedeAndReload();
             Repaint();
         }
 
