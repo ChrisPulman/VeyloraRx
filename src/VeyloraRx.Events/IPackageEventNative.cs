@@ -7,12 +7,13 @@ namespace VeyloraRx.Events;
 /// <summary>Native Shell notification operations.</summary>
 internal interface IPackageEventNative
 {
-    /// <summary>Retrieves the allocated AppsFolder identifier list.</summary>
+    /// <summary>Retrieves the allocated known-folder identifier list.</summary>
+    /// <param name="id">Virtual folder identifier.</param>
     /// <param name="folder">The allocated identifier list.</param>
     /// <returns>The HRESULT.</returns>
-    int GetAppsFolder(out nint folder);
+    int GetFolder(in Guid id, out nint folder);
 
-    /// <summary>Registers the destination window for AppsFolder notifications.</summary>
+    /// <summary>Registers the destination window for Shell notifications.</summary>
     /// <param name="window">The destination window.</param>
     /// <param name="message">The destination message.</param>
     /// <param name="folder">The folder identifier list.</param>

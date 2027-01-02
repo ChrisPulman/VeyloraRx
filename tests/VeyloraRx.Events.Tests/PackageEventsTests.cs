@@ -97,10 +97,11 @@ public sealed partial class PackageEventsTests
                 try
                 {
                     using var listener = new PackageEvents(window, 0x8102);
+                    using var bin = PackageEvents.WatchRecycleBin(window, 0x8103);
                     var native = PackageEvents.NativeMethods.Instance;
                     var notification = native.Lock(0, 0, out _);
                     native.Unlock(0);
-                    completion.SetResult((result, window, listener.IsRegistered, notification));
+                    completion.SetResult((result, window, listener.IsRegistered && bin.IsRegistered, notification));
                 }
                 finally
                 {
@@ -219,7 +220,7 @@ public sealed partial class PackageEventsTests
         public long Data { get; private set; }
 
         /// <inheritdoc/>
-        public int GetAppsFolder(out nint folder)
+        public int GetFolder(in Guid id, out nint folder)
         {
             folder = (nint)Folder;
             return FolderResult;

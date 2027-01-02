@@ -130,6 +130,9 @@ internal sealed partial class Desktop
     /// <summary>Gets the current user's sync root discovery operation.</summary>
     internal Func<Tile[]> CloudFolders { get; init; } = OneDriveFolders.Discover;
 
+    /// <summary>Gets or sets the shared Shell message decoder after first drive discovery.</summary>
+    internal Func<nuint, nint, bool>? ReadRecycleChange { get; set; }
+
     /// <summary>Gets the currently displayed count without materializing the directory.</summary>
     private int ResultCount => State.Page == ShellPage.Files ? _files.Count : _model.Rows.Count;
 
@@ -613,7 +616,32 @@ internal sealed partial class Desktop
     {
         if (view.FirstDrive.HasValue)
         {
-            view.Storage = _storage ??= new(Windows.DriveSpace.Read, Enqueue, IconsReady);
+            view.Storage = _storage ??= CreateStorage();
+        }
+    }
+
+    /// <summary>Registers once on first demand without delaying shell startup.</summary>
+    /// <returns>Shared desktop-thread cache.</returns>
+    private DriveStorage CreateStorage()
+    {
+        _recycleBin = Events.PackageEvents.WatchRecycleBin(Bar, RecycleMessage);
+        ReadRecycleChange = _recycleBin.Consume;
+        return new(Windows.DriveSpace.Read, Enqueue, IconsReady);
+    }
+
+    /// <summary>Consumes shared memory before scheduling a redraw, including queued messages at shutdown.</summary>
+    /// <param name="message">Shell registration message.</param>
+    /// <param name="word">Notification handle.</param>
+    /// <param name="data">Source process identifier.</param>
+    private void OnShellChange(uint message, nuint word, nint data)
+    {
+        if (message == PackagesMessage)
+        {
+            OnPackageChange(word, data);
+        }
+        else if (ReadRecycleChange?.Invoke(word, data) == true)
+        {
+            _storage!.Invalidate();
         }
     }
 

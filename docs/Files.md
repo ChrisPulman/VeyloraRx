@@ -64,7 +64,9 @@ The worker writes a uniquely named `.VeyloraRx-<id>.partial` file, finishes the 
 
 ## Drive details
 
-**This PC** shows free space, capacity and Recycle Bin usage beside mounted drives. Compact Files shows the same figures on the second line. Sync locations keep their own labels. A worker reads each visible drive once per refresh and shares the result across windows. Use **Refresh** to update totals after a file operation. A device change also invalidates pending results.
+**This PC** shows free space, capacity and Recycle Bin usage beside mounted drives. Compact Files shows the same figures on the second line. Sync locations keep their own labels. A worker reads each visible drive once per refresh and shares the result across windows. After a VeyloraRx transfer finishes, even after cancellation or a partial failure, the next visible drive rows request fresh totals. A device change also invalidates pending results.
+
+The first drive picker registers one desktop-wide [Shell change listener](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shchangenotifyregister) for the [virtual Recycle Bin](https://learn.microsoft.com/en-us/windows/win32/shell/knownfolderid#folderid_recyclebinfolder). Notifications invalidate the shared totals without rescanning sync roots or reloading folders. Changes before the next visible read share a redraw request. Use **Refresh** if Windows does not deliver a notification or another app changes disk usage outside the bin.
 
 Windows reports [space available to your account](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getdiskfreespaceexw) and [the number and size of recycled items](https://learn.microsoft.com/en-us/windows/win32/api/shellapi/nf-shellapi-shqueryrecyclebinw) separately. A dash or **Unavailable** means the corresponding query failed. **Empty** means Windows reported zero items. Open **Recycle Bin** in Windows to inspect or restore items. The drive summary never reads deleted filenames or changes the bin.
 

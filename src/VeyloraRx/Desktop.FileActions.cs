@@ -833,6 +833,7 @@ internal sealed partial class Desktop
         _operation?.Dispose();
         _operation = null;
         EndProgress();
+        _storage?.Invalidate();
         if (command == "move" || (command == "copy" && message is not null))
         {
             ConsumeTransfer(sources, completed);

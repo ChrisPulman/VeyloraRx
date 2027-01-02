@@ -26,6 +26,9 @@ internal sealed partial class Desktop : IDisposable
     /// <summary>Routes shared AppsFolder notifications to the STA.</summary>
     internal const uint PackagesMessage = 0x8008;
 
+    /// <summary>Routes shared Recycle Bin notifications to the desktop thread.</summary>
+    internal const uint RecycleMessage = 0x800A;
+
     /// <summary>Defines the close message.</summary>
     private const uint CloseMessage = 0x10;
 
@@ -104,6 +107,9 @@ internal sealed partial class Desktop : IDisposable
 
     /// <summary>Owns the optional AppsFolder notification registration.</summary>
     private PackageEvents? _packages;
+
+    /// <summary>One lazy Recycle Bin listener shared by all drive pickers.</summary>
+    private PackageEvents? _recycleBin;
 
     /// <summary>Tracks lock and disconnect events for the lifetime of the first bar.</summary>
     private ClipboardSessionNotifications? _sessions;
@@ -742,9 +748,9 @@ internal sealed partial class Desktop : IDisposable
                 break;
             }
 
-            case PackagesMessage:
+            case RecycleMessage or PackagesMessage:
             {
-                OnPackageChange(word, data);
+                OnShellChange(message, word, data);
                 break;
             }
 
@@ -868,6 +874,7 @@ internal sealed partial class Desktop : IDisposable
         StopPreview();
         _icons.Dispose();
         _sessions?.Dispose();
+        _recycleBin?.Dispose();
         _packages?.Dispose();
         _events?.Dispose();
     }
