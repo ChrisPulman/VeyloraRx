@@ -8,6 +8,7 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
 using VeyloraRx.Recovery;
 using VeyloraRx.Tools;
 
@@ -71,9 +72,13 @@ void VerifyTakeover()
 
         // Retain the exact child handle. Never terminate the process tree or Explorer.
         using var guard = FindGuard(host);
+
+        // An enumerated Process can otherwise reopen by PID after the short-lived guard exits.
+        var guardHandle = guard.SafeHandle;
         var start = Stopwatch.GetTimestamp();
         host.Kill();
-        if (!host.WaitForExit(WaitMilliseconds) || !guard.WaitForExit(WaitMilliseconds) || guard.WaitForExitStatus().ExitCode != 0)
+        if (!host.WaitForExit(WaitMilliseconds) || !guard.WaitForExit(WaitMilliseconds)
+            || !TaskbarObservation.GetExitCodeProcess(guardHandle, out var exitCode) || exitCode != 0)
         {
             throw new InvalidOperationException("The independent guard did not finish cleanly after host loss.");
         }
@@ -212,6 +217,15 @@ namespace VeyloraRx.Tools
             baseline.Record("Shell_SecondaryTrayWnd");
             return baseline;
         }
+
+        /// <summary>Reads the guard's final status through the handle retained before host loss.</summary>
+        /// <param name="process">Guard process whose lifetime was verified.</param>
+        /// <param name="code">Process exit code.</param>
+        /// <returns>Whether the operating system returned a status.</returns>
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        [LibraryImport("kernel32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static partial bool GetExitCodeProcess(SafeProcessHandle process, out uint code);
 
         /// <summary>Requires a committed transaction for the exact packaged owner and hidden taskbars.</summary>
         /// <param name="host">Owner process created by this probe.</param>
