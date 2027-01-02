@@ -104,6 +104,66 @@ public sealed partial class DesktopTests
         await Assert.That(received.Contains(second)).IsTrue();
     }
 
+    /// <summary>Rejects a checkpoint that becomes stale while decoding a service or cached generation.</summary>
+    /// <param name="service">Whether to supply the stale pages over the service boundary.</param>
+    /// <param name="reset">Whether the journal was replaced instead of advancing.</param>
+    /// <returns>Assertion completion.</returns>
+    [Test]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    public async Task JournalChangesDuringRestore(bool service, bool reset)
+    {
+        using var folder = new SessionRoot();
+        var root = service ? Path.GetPathRoot(folder.Path)! : folder.Path;
+        var stale = Path.Join(folder.Path, ReportName);
+        var fresh = Path.Join(folder.Path, "fresh-report.txt");
+        var page = DrivePage.Create([stale]).Data;
+        var received = new List<string>();
+        const int ServiceSamples = 2;
+        var samples = 0;
+        var stableSamples = service ? ServiceSamples : 1;
+        var moved = reset ? (long.MaxValue, RangeInitial) : (1L, RangeAdvanced);
+        var scans = 0;
+        var priming = !service;
+        var catalog = new DriveCatalog(folder.Path)
+        {
+            Serial = static _ => 1,
+            Journal = (_, _) =>
+            {
+                samples++;
+                return priming || samples <= stableSamples ? (1L, RangeInitial) : moved;
+            },
+            Files = (_, _) =>
+            {
+                scans++;
+                return [priming ? stale : fresh];
+            },
+            Fetch = (_, _, _) => Task.FromResult<NtfsImage?>(new(1, (1, RangeInitial), [page])),
+        };
+        if (priming)
+        {
+            await catalog.RefreshAsync([root], false, static () => { }, CancellationToken.None);
+            priming = false;
+            samples = 0;
+            scans = 0;
+        }
+
+        Task Refresh() => catalog.RefreshAsync([root], false, () => ObserveService(catalog, received), CancellationToken.None);
+        await Refresh();
+        await Assert.That(received.Contains(stale)).IsFalse();
+        await Assert.That(received.Contains(fresh)).IsTrue();
+        received.Clear();
+        await Refresh();
+        await Assert.That(received.Contains(fresh)).IsTrue();
+        await Assert.That(received.Contains(stale)).IsFalse();
+
+        // The service fallback spanned the journal change, so its first scan cannot certify a checkpoint.
+        const int UnverifiedScans = 2;
+        await Assert.That(scans).IsEqualTo(service ? UnverifiedScans : 1);
+    }
+
     /// <summary>Simulates the local volume journal sample.</summary>
     /// <param name="scenario">Post-transfer state, empty before transfer.</param>
     /// <returns>Journal identity and watermark.</returns>
