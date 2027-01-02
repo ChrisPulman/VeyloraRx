@@ -56,6 +56,14 @@ Release run `0d629c9ea7004fb7962f870fb966f894` on the changes based on `25363b2`
 
 Four [recovery cases](Recovery-qualification.md#automated-coverage) use isolated windows and simulated taskbar ownership. During shutdown each of four throwing removal callbacks sends a layout message. The checks require four original registrations, four reported errors and no remaining claims. Real desktop crash qualification remains open.
 
+## Explorer scroll measurements
+
+Search the Windows verification job log for `Explorer scroll`. Four cases compare shared text icons and distinct file keys, each with stable folders and with files added to both folders. Each case sends 1,920 alternating line scrolls across two private desktop lists over six round trips. The tests check every position and require observed paints. The verifier reads a separate report for each case from the current run.
+
+`p95_ms` measures native scroll dispatch through synchronous painting. `ui_bytes` totals managed allocations on the UI thread during those same intervals. The elapsed time also includes icon notifications, fixture writes and queue processing. Process private bytes and handle deltas compare the start of scrolling with the point after both lists catch up. Other tests in the same process can affect these deltas. Use them to investigate trends across runs. They cannot establish a leak or measure compositor presentation time.
+
+The separate row cache test alternates 1,024 pairs of compact and detailed requests. It requires zero managed bytes after warmup and checks that both views reuse the path while compact rows omit details.
+
 ## Ordinary icon scans and native scrolling
 
 Release verification `fbf68749efdf498cbb9c87d392828d3a` on `d41edfc` passed all 1,770 TUnit tests in 16 suites. No tests were skipped. Combined line and branch coverage reached 100% across 309 production files without exclusions.

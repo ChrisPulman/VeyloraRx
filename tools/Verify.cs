@@ -62,8 +62,9 @@ try
         {
             var resultDir = Path.Combine(root, "artifacts", "coverage", runId, Path.GetFileNameWithoutExtension(project));
             _ = Directory.CreateDirectory(resultDir);
-            Run(
+            RunWithReport(
                 root,
+                resultDir,
                 "run",
                 "--no-build",
                 "-c",
@@ -78,6 +79,18 @@ try
                 "cobertura",
                 "--results-directory",
                 resultDir);
+            if (Path.GetFileNameWithoutExtension(project) == "VeyloraRx.Tests")
+            {
+                foreach (var suffix in new[] { ".txt", ".veytest" })
+                {
+                    foreach (var churn in new[] { false, true })
+                    {
+                        var report = Path.Join(resultDir, $"scroll-{churn}{suffix}.txt");
+                        VeyloraRx.Tools.Verify.Log($"Explorer scroll {File.ReadAllText(report).TrimEnd()}");
+                    }
+                }
+            }
+
             var found = Directory.GetFiles(resultDir, "*.cobertura.xml", SearchOption.AllDirectories);
             if (found.Length == 0)
             {
@@ -127,9 +140,16 @@ static string Publish(string root, string name, string runId)
     return output;
 }
 
-static void Run(string root, params string[] arguments)
+static void Run(string root, params string[] arguments) => RunWithReport(root, null, arguments);
+
+static void RunWithReport(string root, string? directory, params string[] arguments)
 {
     var start = new ProcessStartInfo("dotnet") { WorkingDirectory = root, UseShellExecute = false };
+    if (directory is not null)
+    {
+        start.Environment["VEYLORARX_SCROLL_REPORT"] = directory;
+    }
+
     foreach (var argument in arguments)
     {
         start.ArgumentList.Add(argument);

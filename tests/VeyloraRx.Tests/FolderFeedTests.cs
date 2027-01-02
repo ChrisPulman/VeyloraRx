@@ -44,6 +44,38 @@ public sealed partial class FolderFeedTests
         await Assert.That(snapshot[0].Name).IsEqualTo(FirstHit);
     }
 
+    /// <summary>Alternates context menu lookups and tile paints without rebuilding paths or descriptions.</summary>
+    /// <returns>Identity and allocation assertions for warmed rows.</returns>
+    [Test]
+    public async Task ReuseTileDetails()
+    {
+        const int Iterations = 1024;
+        using var folder = new TestFolder();
+        var path = Path.Join(folder.Path, "sample.txt");
+        await File.WriteAllTextAsync(path, "sample");
+        var snapshot = FolderSnapshot.Read(folder.Path, FolderOrder.Name, CancellationToken.None);
+        var view = new FolderView(snapshot, string.Empty, CancellationToken.None);
+        var initial = view.Row(0, true);
+        var detailed = view.Row(0);
+        await Assert.That(initial.Target).IsEqualTo(path);
+        await Assert.That(initial.Metadata).IsNull();
+        await Assert.That(detailed.Metadata).IsNotNull();
+
+        var reused = true;
+        var start = GC.GetAllocatedBytesForCurrentThread();
+        for (var index = 0; index < Iterations; index++)
+        {
+            var compact = view.Row(0, true);
+            var tile = view.Row(0);
+            reused &= compact.Metadata is null && ReferenceEquals(initial.Target, compact.Target)
+                && ReferenceEquals(initial.Target, tile.Target) && ReferenceEquals(detailed.Metadata, tile.Metadata);
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - start;
+        await Assert.That(reused).IsTrue();
+        await Assert.That(allocated).IsEqualTo(0L);
+    }
+
     /// <summary>Checks extensionless files, mixed case, dotted folders and invalid source rows.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
