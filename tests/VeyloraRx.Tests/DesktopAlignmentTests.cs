@@ -92,7 +92,14 @@ public sealed partial class DesktopTests
         using var model = new ShellModel(root.Path, root.Path);
         using var recovery = new RecoverySession(new NoTakeover());
         var accept = false;
-        using var host = new Desktop(model, recovery) { StartMotionTimer = _ => accept };
+        var attempts = 0;
+        bool StartTimer(nint window)
+        {
+            attempts++;
+            return accept && window != 0;
+        }
+
+        using var host = new Desktop(model, recovery) { StartMotionTimer = StartTimer };
         host.StartPanelMotion(0);
         host.Prepare(true);
         var bar = FindWindow(HostClass, HostTitle);
@@ -104,8 +111,10 @@ public sealed partial class DesktopTests
             return target.Left == bounds.Left && target.Top == bounds.Top;
         }
 
-        host.StartPanelMotion(0);
-        trace.Add(Resting().ToString());
+        host.ShowPanel(false);
+        var quiet = attempts == 0;
+        host.ShowPanel(true);
+        trace.Add((quiet && attempts == 1 && Resting()).ToString());
         accept = true;
         host.StartPanelMotion(0);
         trace.Add((!Resting()).ToString());

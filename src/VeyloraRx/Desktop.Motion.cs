@@ -49,6 +49,19 @@ internal sealed partial class Desktop
     internal static bool AllowsMotion(string theme, uint enabled, int read, uint flags) =>
         theme != "HighContrast" && enabled != 0 && read != 0 && (flags & 1) == 0;
 
+    /// <summary>Shows the panel using the captured transition preference.</summary>
+    /// <param name="animate">Whether to start the entrance animation.</param>
+    internal void ShowPanel(bool animate)
+    {
+        StopPanelMotion();
+        if (animate)
+        {
+            StartPanelMotion(Environment.TickCount64);
+        }
+
+        _ = ShowWindow(Panel, ShowNormal);
+    }
+
     /// <summary>Starts a transition using the last successfully positioned panel.</summary>
     /// <param name="now">Monotonic start time.</param>
     internal void StartPanelMotion(long now)
@@ -88,19 +101,6 @@ internal sealed partial class Desktop
         }
 
         OnTick();
-    }
-
-    /// <summary>Shows a hidden panel with the current family's entrance.</summary>
-    private void ShowPanel()
-    {
-        var hidden = IsWindowVisible(Panel) == 0;
-        StopPanelMotion();
-        if (hidden && MotionAllowed())
-        {
-            StartPanelMotion(Environment.TickCount64);
-        }
-
-        _ = ShowWindow(Panel, ShowNormal);
     }
 
     /// <summary>Honours both native accessibility settings and explicit high contrast.</summary>
