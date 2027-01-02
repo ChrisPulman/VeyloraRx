@@ -649,7 +649,7 @@ internal sealed partial class Desktop
         }
     }
 
-    /// <summary>Suspends only a published directory, independent of the transfer size limit.</summary>
+    /// <summary>Suspends a published directory or drive search, independent of the transfer size limit.</summary>
     private void RememberFolder()
     {
         _menuOrigin = default;
@@ -658,13 +658,7 @@ internal sealed partial class Desktop
             return;
         }
 
-        if (_files.IsIndexed)
-        {
-            _menuOrigin = (_files, State.Query, 0);
-            return;
-        }
-
-        if (_files.Directory.Length == 0)
+        if (!_files.IsIndexed && _files.Directory.Length == 0)
         {
             return;
         }

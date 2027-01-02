@@ -57,7 +57,8 @@ public sealed partial class DesktopTests
         trace.Add((host.ResultAt(0).Target == "copy-file" && !HasIndexedWrite(fixture)).ToString());
         fixture.Choose(0);
         fixture.Wait(InitialFileCount);
-        trace.Add((fixture.Model.State.Query == Query && writes.Count == ExpectedCopies && writes[^1].Paths.SequenceEqual(writes[^InitialFileCount].Paths)).ToString());
+        trace.Add((SendMessage(fixture.List, SelectedFileCount, 0, 0) == InitialFileCount && fixture.Model.State.Query == Query
+            && writes.Count == ExpectedCopies && writes[^1].Paths.SequenceEqual(writes[^InitialFileCount].Paths)).ToString());
         fixture.ShiftDown = true;
         _ = CompactKey(fixture, 'A');
         fixture.ShiftDown = false;

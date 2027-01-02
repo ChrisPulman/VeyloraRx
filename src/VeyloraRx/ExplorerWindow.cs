@@ -235,7 +235,7 @@ internal sealed partial class Desktop
         {
             if (Directory.Length == 0 && (deviceChanged || _tabs.Filter.Length != 0))
             {
-                Request(false);
+                Request(false, preserve: true);
             }
         }
 

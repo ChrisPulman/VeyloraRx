@@ -123,7 +123,7 @@ public sealed partial class DesktopTests
         await Assert.That(empty.Remap(previous, rows, 1, keys)).IsEqualTo(0);
         await Assert.That(empty.Remap(previous, [], 0, keys)).IsEqualTo(0);
         await Assert.That(previous.IsRefreshOf(empty, false)).IsFalse();
-        await Assert.That(previous.IsRefreshOf(new("places"), false)).IsFalse();
+        await Assert.That(previous.IsRefreshOf(new("places", new Tile("Home", "browse", root.Path)), false)).IsFalse();
         await Assert.That(new FolderView("places").IsRefreshOf(previous, false)).IsFalse();
         File.Move(path, Path.Combine(root.Path, "Other.txt"));
         _ = Directory.CreateDirectory(path);

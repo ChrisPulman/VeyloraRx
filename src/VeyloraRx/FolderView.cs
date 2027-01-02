@@ -70,7 +70,10 @@ internal sealed class FolderView
     internal int? FirstDrive { get; init; }
 
     /// <summary>Gets whether this projection consists of file hits from the shared drive index.</summary>
-    internal bool IsIndexed { get; init; }
+    internal bool IsIndexed => IndexQuery is not null;
+
+    /// <summary>Gets the exact query shared by successive index publications.</summary>
+    internal string? IndexQuery { get; init; }
 
     /// <summary>Gets or sets the desktop-owned drive detail cache.</summary>
     internal DriveStorage? Storage { get; set; }
@@ -427,7 +430,9 @@ internal sealed class FolderView
     /// <param name="pending">Whether a new navigation or filter requires fresh selection.</param>
     /// <returns>Whether to reconcile native selection instead of initializing the list.</returns>
     internal bool IsRefreshOf(FolderView previous, bool pending) =>
-        !pending && _snapshot is not null && Directory == previous.Directory && previous.Count != 0;
+        !pending && previous.Count != 0 && (IsIndexed
+            ? IndexQuery == previous.IndexQuery
+            : _snapshot is not null && Directory == previous.Directory);
 
     /// <summary>Preserves the viewport on refresh while allowing an explicit sort to follow focus.</summary>
     /// <param name="previous">Prior snapshot of the same folder.</param>
@@ -436,7 +441,7 @@ internal sealed class FolderView
     /// <returns>The surviving row, a nearby position or minus one after changing order.</returns>
     internal int ScrollAnchor(FolderView previous, int top, HashSet<(string Name, bool Folder)> keys)
     {
-        if (_snapshot!.Order != previous._snapshot!.Order || _snapshot.Descending != previous._snapshot.Descending)
+        if (!IsIndexed && (_snapshot!.Order != previous._snapshot!.Order || _snapshot.Descending != previous._snapshot.Descending))
         {
             return -1;
         }
@@ -494,7 +499,7 @@ internal sealed class FolderView
     /// <param name="rows">Selected indexes in display order.</param>
     /// <returns>Whether both projections use all entries of the same reversed snapshot.</returns>
     private bool TryReverse(FolderView previous, Span<int> rows) =>
-        Count == _snapshot!.Count && previous.Count == previous._snapshot!.Count && _snapshot.TryReverseSelection(previous._snapshot, rows);
+        !IsIndexed && Count == _snapshot!.Count && previous.Count == previous._snapshot!.Count && _snapshot.TryReverseSelection(previous._snapshot, rows);
 
     /// <summary>Resolves a selected name after a successful local rename.</summary>
     /// <param name="index">Previous visible index.</param>
@@ -510,6 +515,11 @@ internal sealed class FolderView
     /// <returns>Exact name and entry kind.</returns>
     private (string Name, bool Folder) Key(int index)
     {
+        if (IsIndexed)
+        {
+            return (Items[index].Target, false);
+        }
+
         var item = _snapshot![_matches[index]];
         return (item.Name, item.IsDirectory);
     }
@@ -521,8 +531,8 @@ internal sealed class FolderView
     private bool UseLookup(FolderView previous, int count)
     {
         const int RowsPerLookup = 32;
-        return count == 1 || (count <= Count / RowsPerLookup && previous._rename.From is null
-            && _snapshot!.Order is FolderOrder.Name or FolderOrder.Type);
+        return !IsIndexed && (count == 1 || (count <= Count / RowsPerLookup && previous._rename.From is null
+            && _snapshot!.Order is FolderOrder.Name or FolderOrder.Type));
     }
 
     /// <summary>Compacts surviving row indexes in place and restores display order.</summary>
