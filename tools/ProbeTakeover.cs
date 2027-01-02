@@ -11,6 +11,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
+using VeyloraRx.Layout;
 using VeyloraRx.Recovery;
 using VeyloraRx.Tools;
 
@@ -38,6 +39,9 @@ namespace VeyloraRx.Tools
     {
         /// <summary>Taskbars that were visible before the packaged host started.</summary>
         private readonly List<RecoveryWindowIdentity> _original = [];
+
+        /// <summary>Desktop geometry before the packaged host created any appbar.</summary>
+        private readonly DisplayMonitor[] _displays = MonitorTopology.Enumerate();
 
         /// <summary>Checks class, shell ownership and process lifetime.</summary>
         private readonly WindowsRecoveryJournalPlatform _platform = new();
@@ -188,6 +192,48 @@ namespace VeyloraRx.Tools
             }
 
             return true;
+        }
+
+        /// <summary>Requires stable monitors and either real reservation or full release.</summary>
+        /// <param name="reserved">True to require a changed work area during takeover.</param>
+        /// <exception cref="InvalidOperationException">The runner display configuration changed.</exception>
+        /// <exception cref="TimeoutException">The requested change in desktop work area was not observed.</exception>
+        internal void RequireWorkArea(bool reserved)
+        {
+            const int TimeoutMilliseconds = 2500;
+            const int PollMilliseconds = 50;
+            var start = Stopwatch.GetTimestamp();
+            DisplayMonitor[] current;
+            do
+            {
+                current = MonitorTopology.Enumerate();
+                if (current.Length == 0 || current.Length != _displays.Length)
+                {
+                    throw new InvalidOperationException("Monitor count changed during recovery.");
+                }
+
+                var changed = false;
+                foreach (var original in _displays)
+                {
+                    var matching = Array.Find(current, item => item.Handle == original.Handle);
+                    if (matching with { WorkArea = original.WorkArea } != original)
+                    {
+                        throw new InvalidOperationException($"Monitor identity or geometry changed for {original.Name}.");
+                    }
+
+                    changed |= original.WorkArea != matching.WorkArea;
+                }
+
+                if (changed == reserved)
+                {
+                    return;
+                }
+
+                Thread.Sleep(PollMilliseconds);
+            }
+            while (Stopwatch.GetElapsedTime(start).TotalMilliseconds < TimeoutMilliseconds);
+
+            throw new TimeoutException($"Expected reserved={reserved}. Baseline {string.Join(" | ", _displays)}. Observed {string.Join(" | ", current)}.");
         }
 
         /// <summary>Looks up one taskbar by class in desktop order.</summary>
@@ -567,11 +613,14 @@ namespace VeyloraRx.Tools
                 baseline.CheckHidden(host);
                 using var guard = GuardChild.Open(host, Preview(Host));
                 var bar = FindWindow(0, 0, "Static", "VeyloraRx Desktop");
+                baseline.RequireWorkArea(true);
                 var result = StalledDesktop.Observe(host, bar, guard, baseline, operations, shortcut);
+                log.WriteLine($"Verified changed work area during takeover and original work areas on {baseline._displays.Length} monitors before UI resumption.");
                 log.WriteLine($"Verified {baseline.Count} original Explorer taskbars above the stalled desktop before UI resumption.");
                 log.WriteLine($"Stalled UI shortcut={shortcut} taskbar recovery={result.Elapsed.TotalMilliseconds:F0} ms withdrawn={result.Withdrawn} guard={result.Code}.");
                 WaitForHost(host, Revealed);
                 baseline.WaitForRecovery();
+                baseline.RequireWorkArea(false);
                 Emergency.CheckControls(host, operations);
                 if (!operations.ValidateOwner(host.Id, bar) || !operations.HostWithdrawn(bar, host.Id))
                 {
@@ -774,6 +823,7 @@ namespace VeyloraRx.Tools
                     }
 
                     RequireTaskbarAccess(baseline, host.Id);
+                    baseline.RequireWorkArea(false);
                     result = (elapsed, withdrawn, code);
                 }
                 finally

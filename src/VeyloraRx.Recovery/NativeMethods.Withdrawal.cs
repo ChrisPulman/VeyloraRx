@@ -9,17 +9,30 @@ namespace VeyloraRx.Recovery;
 /// <summary>Inspects the shell popup family without messaging the window thread synchronously.</summary>
 internal static partial class NativeMethods
 {
+    /// <summary>One pass over windows belonging to the primary shell bar.</summary>
+    private enum SurfaceAction
+    {
+        /// <summary>Detect a remaining visible obstruction.</summary>
+        Check = 0,
+
+        /// <summary>Queue withdrawal of visible surfaces.</summary>
+        Hide = 1,
+
+        /// <summary>Remove appbar claims for all strips.</summary>
+        Remove = 2,
+    }
+
     /// <summary>Queues withdrawal of all visible shell surfaces, including secondary docks.</summary>
     /// <param name="host">Primary shell bar.</param>
     /// <param name="process">Validated host process.</param>
-    internal static void WithdrawHost(nint host, int process) => _ = InspectSurfaces(host, process, true);
+    internal static void WithdrawHost(nint host, int process) => _ = InspectSurfaces(host, process, SurfaceAction.Hide);
 
     /// <summary>Checks whether the verified host still has a visible shell popup.</summary>
     /// <param name="host">Primary shell bar.</param>
     /// <param name="process">Validated host process.</param>
     /// <returns>True after the original host disappears or all shell surfaces are hidden.</returns>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    internal static bool HostWithdrawn(nint host, int process) => InspectSurfaces(host, process, false);
+    internal static bool HostWithdrawn(nint host, int process) => InspectSurfaces(host, process, SurfaceAction.Check);
 
     /// <summary>Requests the front of the existing Z-order band without changing visibility or focus.</summary>
     /// <param name="window">Revalidated original Explorer taskbar.</param>
@@ -36,12 +49,43 @@ internal static partial class NativeMethods
         }
     }
 
+    /// <summary>Bounds the guard's wait for synchronous Explorer appbar broadcasts.</summary>
+    /// <param name="host">Original primary bar.</param>
+    /// <param name="process">Verified desktop process.</param>
+    internal static void ReleaseAppBars(nint host, int process)
+    {
+        // No journal, handshake or process handles escape into this last-resort worker.
+        var worker = new Thread(() => RemoveReservations(host, process)) { IsBackground = true };
+        worker.Start();
+        _ = worker.Join(RecoveryConstants.GuardExitMilliseconds);
+    }
+
+    /// <summary>Enumerates even hidden strips because fullscreen yield can leave a reservation active.</summary>
+    /// <param name="host">Primary bar.</param>
+    /// <param name="process">Verified desktop process.</param>
+    internal static void RemoveReservations(nint host, int process) =>
+        _ = InspectSurfaces(host, process, SurfaceAction.Remove);
+
+    /// <summary>Only nonactivating strips can hold reservations. Skip the launcher and unrelated popups.</summary>
+    /// <param name="window">Root-owned Static window.</param>
+    /// <param name="process">Verified host identity.</param>
+    internal static void RemoveStrip(nint window, int process)
+    {
+        const int ExtendedStyle = -20;
+        const int NoActivate = 0x08000000;
+        _ = GetWindowThreadProcessId(window, out var owner);
+        if (owner == process && (GetWindowLongW(window, ExtendedStyle) & NoActivate) != 0)
+        {
+            AppBarTransport.Instance.Remove(window);
+        }
+    }
+
     /// <summary>Passes a stack context only for the synchronous enumeration lifetime.</summary>
     /// <param name="host">Primary shell bar.</param>
     /// <param name="process">Validated host process.</param>
-    /// <param name="hide">Request asynchronous hides instead of checking completion.</param>
+    /// <param name="action">Operation on the verified popup family.</param>
     /// <returns>Whether the enumeration completed without a visible obstruction.</returns>
-    private static unsafe bool InspectSurfaces(nint host, int process, bool hide)
+    private static unsafe bool InspectSurfaces(nint host, int process, SurfaceAction action)
     {
         var thread = GetWindowThreadProcessId(host, out var owner);
         if (owner != (uint)process)
@@ -49,7 +93,7 @@ internal static partial class NativeMethods
             return true;
         }
 
-        var state = new SurfaceInspection(host, process, hide);
+        var state = new SurfaceInspection(host, process, action);
         return EnumThreadWindows(thread, &InspectSurface, (nint)(&state)) != 0;
     }
 
@@ -62,7 +106,7 @@ internal static partial class NativeMethods
     {
         const uint RootOwner = 3;
         var state = (SurfaceInspection*)data;
-        if (GetAncestor(window, RootOwner) != state->Host || !IsWindowVisible(window))
+        if (GetAncestor(window, RootOwner) != state->Host)
         {
             return 1;
         }
@@ -74,7 +118,18 @@ internal static partial class NativeMethods
             return 1;
         }
 
-        if (!state->Hide)
+        if (state->Action == SurfaceAction.Remove)
+        {
+            RemoveStrip(window, state->Process);
+            return 1;
+        }
+
+        if (!IsWindowVisible(window))
+        {
+            return 1;
+        }
+
+        if (state->Action == SurfaceAction.Check)
         {
             return 0;
         }
@@ -82,6 +137,13 @@ internal static partial class NativeMethods
         HideOwnedWindow(window, state->Process);
         return 1;
     }
+
+    /// <summary>Reads the 32-bit extended style without messaging the window.</summary>
+    /// <param name="window">Shell popup.</param>
+    /// <param name="index">Extended style selector.</param>
+    /// <returns>Style flags or zero on failure.</returns>
+    [LibraryImport("user32.dll")]
+    private static partial int GetWindowLongW(nint window, int index);
 
     /// <summary>Requests an asynchronous change to taskbar stacking order.</summary>
     /// <param name="window">Original taskbar.</param>
@@ -113,8 +175,8 @@ internal static partial class NativeMethods
     /// <summary>Captures the trusted root, its owner and the requested operation.</summary>
     /// <param name="host">Primary bar handle.</param>
     /// <param name="process">Verified owner.</param>
-    /// <param name="hide">Whether to request withdrawal.</param>
-    private readonly struct SurfaceInspection(nint host, int process, bool hide)
+    /// <param name="action">Operation for matching surfaces.</param>
+    private readonly struct SurfaceInspection(nint host, int process, SurfaceAction action)
     {
         /// <summary>Gets the primary bar handle.</summary>
         internal nint Host { get; } = host;
@@ -122,7 +184,14 @@ internal static partial class NativeMethods
         /// <summary>Gets the verified owner process ID.</summary>
         internal int Process { get; } = process;
 
-        /// <summary>Gets whether to request withdrawal.</summary>
-        internal bool Hide { get; } = hide;
+        /// <summary>Gets the requested operation.</summary>
+        internal SurfaceAction Action { get; } = action;
+    }
+
+    /// <summary>Shares one stateless transport across all displays only on the timeout path.</summary>
+    private static class AppBarTransport
+    {
+        /// <summary>Gets the native transport.</summary>
+        internal static Layout.NativeAppBarPlatform Instance { get; } = new();
     }
 }

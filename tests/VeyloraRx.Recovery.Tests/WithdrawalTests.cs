@@ -75,6 +75,8 @@ public partial class PrivateDesktopTests
         worker.Start();
         var process = Environment.ProcessId;
         var initial = ready.Wait(Timeout) && root != 0 && !RecoveryNative.HostWithdrawn(root, process);
+        RecoveryNative.ReleaseAppBars(root, process + 1);
+        RecoveryNative.RemoveStrip(root, process + 1);
         RecoveryNative.WithdrawHost(root, process + 1);
         var unrelated = RecoveryNative.HostWithdrawn(root, process + 1) && RecoveryNative.IsWindowVisible(root);
         RecoveryNative.WithdrawHost(root, process);
@@ -95,7 +97,8 @@ public partial class PrivateDesktopTests
         const int Timeout = 5000;
         static nint PopupWindow(nint parent, string kind = "STATIC") =>
             NativeMethods.CreateWindowEx(0, kind, string.Empty, Popup, 0, 0, 1, 1, parent, 0, 0, 0);
-        root = PopupWindow(0);
+        const uint StripFlags = 0x08000088;
+        root = NativeMethods.CreateWindowEx(StripFlags, "STATIC", string.Empty, Popup, 0, 0, 1, 1, 0, 0, 0, 0);
         var second = PopupWindow(root);
         var dock = PopupWindow(second);
         var panel = PopupWindow(root);
@@ -111,6 +114,7 @@ public partial class PrivateDesktopTests
                 && !RecoveryNative.IsWindowVisible(root) && !RecoveryNative.IsWindowVisible(second)
                 && !RecoveryNative.IsWindowVisible(dock) && !RecoveryNative.IsWindowVisible(panel);
             RecoveryNative.RaiseVisible(root);
+            RecoveryNative.RemoveReservations(root, Environment.ProcessId);
             var retained = !RecoveryNative.IsWindowVisible(root) && RecoveryNative.IsWindowVisible(independent) && RecoveryNative.IsWindowVisible(dialog);
             return $"{hidden}|{retained}";
         }

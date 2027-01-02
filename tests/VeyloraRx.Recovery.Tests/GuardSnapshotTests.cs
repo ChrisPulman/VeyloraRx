@@ -45,6 +45,28 @@ public sealed class GuardSnapshotTests
         await Assert.That(scenario.Raised).IsEmpty();
     }
 
+    /// <summary>Appbar removal requires the current retired generation and original primary window.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task OnlyRetiredOwnedBarsAreReleased()
+    {
+        using var scenario = new GuardScenario();
+        using var guard = scenario.OpenSnapshot(Owner);
+        RecoveryGuard.ReleaseReservations(null, scenario.Operations, 1);
+        await Assert.That(guard.Publish([Primary])).IsTrue();
+        RecoveryGuard.ReleaseReservations(guard, scenario.Operations, 1);
+        await Assert.That(scenario.Journal.Prepare(Owner, guard.Windows, guard)).IsTrue();
+        RecoveryGuard.ReleaseReservations(guard, scenario.Operations, 1);
+        await Assert.That(scenario.Journal.Restore(scenario.Platform, Owner, guard)).IsEqualTo(ReplayResult.Complete);
+        scenario.ValidOwner = false;
+        RecoveryGuard.ReleaseReservations(guard, scenario.Operations, 1);
+        await Assert.That(scenario.ReleasedBars).IsEmpty();
+        scenario.ValidOwner = true;
+        RecoveryGuard.ReleaseReservations(guard, scenario.Operations, 1);
+        await Assert.That(scenario.ReleasedBars.Count).IsEqualTo(1);
+        await Assert.That(scenario.ReleasedBars[0]).IsEqualTo(((nint)1, Owner.ProcessId));
+    }
+
     /// <summary>Checks that a mismatched peer never obtains mutation authority.</summary>
     /// <returns>Test completion.</returns>
     [Test]
