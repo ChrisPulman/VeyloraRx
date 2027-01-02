@@ -412,6 +412,7 @@ internal sealed partial class Desktop
         _ = AppendMenu(menu, disabled, (nuint)FilePart.Zip, "Compress to &ZIP…");
         _ = AppendMenu(menu, 0, (nuint)FilePart.New, "New &folder…");
         _ = AppendMenu(menu, 0, (nuint)FilePart.NewText, "New te&xt document…");
+        _ = AppendMenu(menu, 0, (nuint)FilePart.NewBitmap, "New &bitmap image…");
     }
 
     /// <summary>Opens a validated item's parent without launching the item or reading it on the UI thread.</summary>
@@ -596,6 +597,7 @@ internal sealed partial class Desktop
         {
             FilePart.New => "new",
             FilePart.NewText => NewTextAction,
+            FilePart.NewBitmap => NewBitmapAction,
             FilePart.Zip => ZipAction,
             FilePart.Rename => RenameAction,
             FilePart.OpenWith => OpenWithAction,

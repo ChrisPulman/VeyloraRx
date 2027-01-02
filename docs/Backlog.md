@@ -191,6 +191,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F17. Copy selected file, folder, drive and search result paths as quoted text from either file list with **Ctrl+Shift+C**, the toolbar or compact Actions. Preserve queued transfers.
 - [x] F17. Copy incoming filesystem drops into the loaded folder of a standalone Explorer window. Preserve staged files and shelf drops. Reject busy, editing and pending targets, relative paths, volume roots and oversized batches.
 - [x] F17. Resolve subfolder drops from the visible row in the active file window. Account for scrolling, filtering and row density. Preserve full-width indexes for large lists.
+- [x] F17. Create [blank colour bitmaps](Files.md#new-bitmap-image) from compact Files and standalone Explorer. Check native decoding, cancellation, invalid names and preservation of occupied destinations and staging files.
 - [x] F17. Create an empty text document in a folder from either the standalone toolbar or compact Actions. Validate a single name and refuse to overwrite an existing item.
 - [x] F17. [Create ZIP archives](Files.md#zip-archives) from a file and folder selection in either Explorer surface. Support empty archives, no-overwrite publication, cancellation and retained partials.
 - [x] F17, F23. Request one merged Windows Properties dialog for up to 1,024 selected siblings through compact Actions, the standalone toolbar or Alt+Enter. Resolve native shell items off the UI thread and reject incomplete selections.

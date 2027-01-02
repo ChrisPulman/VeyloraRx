@@ -167,8 +167,7 @@ public sealed partial class DesktopTests
         fixture.Wait(InitialFileCount);
         fixture.Model.State.Select(1);
         host.FileToolbar(Desktop.FilesButton);
-        const int PropertiesIndex = 9;
-        fixture.Choose(PropertiesIndex);
+        fixture.ChooseAction("properties");
         trace.Add((requests[^1] == (host.Bar, fixture.File) && fixture.Model.State.Page == ShellPage.Notifications).ToString());
         fixture.FailLaunch = false;
         fixture.Open(InitialFileCount);
