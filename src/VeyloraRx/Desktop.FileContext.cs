@@ -52,6 +52,9 @@ internal sealed partial class Desktop
     /// <summary>Displays Windows Properties for the open directory.</summary>
     internal const int FolderProperties = 37;
 
+    /// <summary>Creates links in the current folder from staged or clipboard paths.</summary>
+    internal const int PasteShortcut = 38;
+
     /// <summary>Prevents a second context request from changing selection during native tracking.</summary>
     private bool _trackingFileMenu;
 
@@ -189,6 +192,11 @@ internal sealed partial class Desktop
     /// <param name="command">Validated menu entry.</param>
     /// <returns>Whether the command opens a Windows dialog.</returns>
     private static bool IsFileOption(int command) => command is FolderOptions or IndexingOptions or FolderProperties;
+
+    /// <summary>Checks for local link creation without invoking the selected target.</summary>
+    /// <param name="command">Menu selection.</param>
+    /// <returns>Whether to dispatch a link operation.</returns>
+    private static bool IsLinkCommand(int command) => command is CreateShortcut or PasteShortcut;
 
     /// <summary>Determines whether the popup command still needs dispatch after selection handling.</summary>
     /// <param name="command">Validated menu command.</param>
@@ -388,9 +396,9 @@ internal sealed partial class Desktop
         }
 
         _ = AppendMenu(menu, 0, (nuint)FilePart.Paste, $"&Paste here\tCtrl+{FileGestureBindings.Paste}");
-        var singleOnly = count == 1 ? 0U : 1U;
-        _ = AppendMenu(menu, singleOnly, (nuint)FilePart.Rename, "Rena&me…");
-        _ = AppendMenu(menu, singleOnly, CreateShortcut, "Create shortcut");
+        _ = AppendMenu(menu, 0, PasteShortcut, "Paste shortcuts");
+        _ = AppendMenu(menu, count == 1 ? 0U : 1U, (nuint)FilePart.Rename, "Rena&me…");
+        _ = AppendMenu(menu, disabled, CreateShortcut, count > 1 ? "Create shortcuts" : "Create shortcut");
         _ = AppendMenu(menu, disabled, (nuint)FilePart.Zip, "Compress to &ZIP…");
         _ = AppendMenu(menu, 0, (nuint)FilePart.New, "New &folder…");
         _ = AppendMenu(menu, 0, (nuint)FilePart.NewText, "New te&xt document…");
@@ -443,6 +451,28 @@ internal sealed partial class Desktop
         }
     }
 
+    /// <summary>Snapshots the active selection or borrows the pending batch without consuming a cut.</summary>
+    /// <param name="command">Shortcut action selected in the popup.</param>
+    /// <param name="owner">Window for clipboard access.</param>
+    /// <param name="list">Source of a sibling selection.</param>
+    /// <param name="view">Revalidated target folder.</param>
+    private void CreateLinks(int command, nint owner, nint list, FolderView view)
+    {
+        var paths = command switch
+        {
+            CreateShortcut => CapturePaths(list, view, SelectedFileCount(list)),
+            _ when UseWindowsClipboard() => ReadFileClipboard(owner),
+            _ => _transfer,
+        };
+        if (paths.Length == 0)
+        {
+            _model.AddAlert("Select or copy up to 1,024 files or folders to create shortcuts.");
+            return;
+        }
+
+        StartTransfer(ShortcutAction, paths, view.Directory, string.Empty);
+    }
+
     /// <summary>Handles a launcher list request while the Files page is active.</summary>
     /// <param name="data">Context position.</param>
     private void CompactContext(nint data)
@@ -475,9 +505,9 @@ internal sealed partial class Desktop
         ReadCompactSelection();
         try
         {
-            if (command == CreateShortcut)
+            if (IsLinkCommand(command))
             {
-                StartTransfer(ShortcutAction, [CurrentRow.Target], view.Directory, string.Empty);
+                CreateLinks(command, Panel, ListWindow, view);
             }
             else if (command == OpenItem)
             {
@@ -580,9 +610,9 @@ internal sealed partial class Desktop
             _host.ApplyMarks(_list, command, view);
             ReadSelection();
             Repaint();
-            if (command == CreateShortcut)
+            if (IsLinkCommand(command))
             {
-                _host.StartTransfer(ShortcutAction, [Selected.Target], view.Directory, string.Empty);
+                _host.CreateLinks(command, Window, _list, view);
             }
             else if (command == OpenItem)
             {

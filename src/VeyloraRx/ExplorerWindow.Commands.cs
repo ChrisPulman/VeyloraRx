@@ -863,8 +863,7 @@ internal sealed partial class Desktop
         /// <summary>Shift explicitly selects the Windows clipboard even with a staged transfer.</summary>
         private void PasteSelection()
         {
-            const int Shift = 0x10;
-            if (_host._transfer.Length != 0 && _host.KeyState(Shift) >= 0)
+            if (!_host.UseWindowsClipboard())
             {
                 _host.StartTransfer(_host._move ? "move" : "copy", _host._transfer, Directory, string.Empty);
                 return;

@@ -151,13 +151,20 @@ internal sealed partial class Desktop
         }
     }
 
+    /// <summary>Checks the common paste source for files and shortcuts on either surface.</summary>
+    /// <returns>Whether the Windows clipboard takes priority over the staged selection.</returns>
+    private bool UseWindowsClipboard()
+    {
+        const int Shift = 0x10;
+        return _transfer.Length == 0 || KeyState(Shift) < 0;
+    }
+
     /// <summary>Prefers staged transfers unless Shift requests an external copy.</summary>
     private void PasteCompactSelection()
     {
-        const int Shift = 0x10;
         if (!_folderPending && _files.Directory.Length > 0)
         {
-            FileCommand(_transfer.Length == 0 || KeyState(Shift) < 0 ? WindowsPaste : "paste");
+            FileCommand(UseWindowsClipboard() ? WindowsPaste : "paste");
         }
     }
 
