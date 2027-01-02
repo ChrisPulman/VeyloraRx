@@ -67,6 +67,7 @@ internal sealed partial class Desktop
         {
             EnterKey when list => FilePart.Properties,
             'D' => FilePart.Address,
+            'P' => FilePart.Preview,
             LeftKey => FilePart.Back,
             RightKey => FilePart.Forward,
             PreviousKey => FilePart.Up,

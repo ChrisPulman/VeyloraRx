@@ -83,6 +83,53 @@ public sealed partial class DesktopTests
         await Assert.That(trace).IsEqualTo("True|True|True|False|False|False|False|True|True");
     }
 
+    /// <summary>Checks preview and details exclusivity across the shortcut and native menu.</summary>
+    /// <returns>The asynchronous assertion.</returns>
+    [Test]
+    public async Task ExplorerPreviewPaneGesture()
+    {
+        var trace = await SessionTrace(static () =>
+        {
+            const int Repeat = 1 << 30;
+            using var fixture = new FilesFixture();
+            using var browser = fixture.Host.OpenExplorer(fixture.Data);
+            WaitBrowser(fixture, browser, InitialFileCount);
+            var list = GetDlgItem(browser.Window, Desktop.FolderList);
+            var key = new NativeMessage { Window = list, Message = 0x104, Word = 'P' };
+            var states = new List<string>();
+            var command = 0;
+            fixture.Popup = (menu, _, _, _) =>
+            {
+                states.Add($"{Checked(menu, (int)FilePart.Details)}/{Checked(menu, (int)FilePart.Preview)}");
+                return command;
+            };
+            void Inspect() => _ = SendMessage(browser.Window, Desktop.FileContextMessage, (nuint)list, -1);
+
+            const int DownArrow = 0x28;
+            const int Escape = 0x1B;
+            ReadOnlySpan<int> unassigned = [Escape, DownArrow, 'A', 'O', 'Q'];
+            var consumed = false;
+            foreach (var code in unassigned)
+            {
+                consumed |= browser.Key(key with { Word = (nuint)code });
+            }
+
+            states.Add(consumed.ToString());
+            Inspect();
+            _ = browser.Key(key);
+            _ = browser.Key(key with { Data = Repeat });
+            command = (int)FilePart.Preview;
+            Inspect();
+            Inspect();
+            command = (int)FilePart.Details;
+            Inspect();
+            command = 0;
+            Inspect();
+            return states;
+        });
+        await Assert.That(trace).IsEqualTo("False|True/False|False/True|False/False|False/True|True/False");
+    }
+
     /// <summary>Routes modified digits to two independent Explorer windows.</summary>
     /// <returns>View, pass-through and tab selection observations.</returns>
     private static unsafe List<string> CheckExplorerViewShortcuts()

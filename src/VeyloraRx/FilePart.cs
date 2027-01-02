@@ -7,6 +7,12 @@ namespace VeyloraRx;
 /// <summary>Child controls reserved for the file browser, below the dock range.</summary>
 internal enum FilePart
 {
+    /// <summary>Hidden inspector.</summary>
+    None = 0,
+
+    /// <summary>Menu and keyboard command outside the toolbar control range.</summary>
+    Preview = 223,
+
     /// <summary>Back control.</summary>
     Back = 224,
 

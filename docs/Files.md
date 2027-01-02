@@ -103,7 +103,7 @@ As a folder refreshes, a scrolled list follows its first visible file when items
 
 Each standalone Explorer window keeps its own view across tabs. Right-click the list or press **Shift+F10** and open **View** to choose Details, Compact, Content, List or Tiles. Check marks show the current layout and the settings for **Item check boxes**, **Navigation pane**, **Details pane**, **File name extensions** and **Hidden items**. The toolbar **View** button still cycles through layouts. Changing layouts keeps the current folder, filter and selection.
 
-Press **Alt+Shift+P** to toggle the **Details pane** from the list, address field or search box. The pane appears when the window is wide enough. Holding the shortcut toggles it once. The toolbar and **View** menu share this setting. Windows-key and Ctrl+Alt combinations pass through the Alt shortcut handler.
+Press **Alt+P** to toggle the **Preview pane** or **Alt+Shift+P** to toggle the **Details pane** from the list, address field or search box. The pane appears when the window is wide enough. Holding the shortcut toggles it once. Choose either pane from **View**. Each window remembers its own choice while open. The Details toolbar button switches back from Preview. Windows-key and Ctrl+Alt combinations pass through the Alt shortcut handler.
 
 With focus in the file list, hold **Ctrl** and scroll up to advance through Details, Compact, Content, List and Tiles. Scroll down to go back. Precision wheels accumulate partial steps separately in each window. The list reuses the current folder snapshot.
 
@@ -142,7 +142,7 @@ When a folder update reports a different file size or modification time, standal
 
 Use Refresh in the folder to retry supported file previews immediately, even if the file size and timestamp stayed the same. This also retries previous cache misses. Small icons, subfolders and other folders keep their entries. Indexed search results without folder metadata and unchanged files otherwise use the two-minute expiry, checked on the next lookup.
 
-Thumbnail requests do not ask Windows to generate a new image. Remote files, offline placeholders and paths through reparse points do not use this thumbnail lookup. Icon grids and larger preview panes remain available in Windows Explorer.
+Thumbnail requests do not ask Windows to generate a new image. Remote files, offline placeholders and paths through reparse points do not use this thumbnail lookup. Preview shows one selection with a large square cached thumbnail or application icon, name and type. It respects the thumbnail setting and uses the same bounded worker cache as the rows. For full document content, uncropped images or icon grids, use Windows Explorer.
 
 ## Shared folder notifications
 

@@ -460,7 +460,7 @@ internal sealed partial class Desktop
                     break;
                 }
 
-                case >= (int)FilePart.Back and < (int)FilePart.End:
+                case >= (int)FilePart.Preview and < (int)FilePart.End:
                 {
                     Activate((FilePart)id);
                     break;
@@ -533,9 +533,9 @@ internal sealed partial class Desktop
                     break;
                 }
 
-                case FilePart.Details:
+                case FilePart.Details or FilePart.Preview:
                 {
-                    _details = !_details;
+                    _pane = part == _pane ? FilePart.None : part;
                     Resize();
                     break;
                 }
