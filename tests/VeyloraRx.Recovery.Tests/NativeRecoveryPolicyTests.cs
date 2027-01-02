@@ -146,6 +146,30 @@ public class NativeRecoveryPolicyTests
         await Assert.That(values.WrongImage).IsFalse();
     }
 
+    /// <summary>Checks class reuse separately from failed native queries.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task TaskbarRoleReuse()
+    {
+        var identity = new RecoveryWindowIdentity(1, new(1, 1, 0), false);
+        bool? primary;
+        bool? secondary;
+        bool? reused;
+        bool? unknown;
+        unsafe
+        {
+            primary = NativeMethods.TaskbarClassMatches(identity, PrimaryClass);
+            secondary = NativeMethods.TaskbarClassMatches(identity with { Secondary = true }, SecondaryClass);
+            reused = NativeMethods.TaskbarClassMatches(identity, SecondaryClass);
+            unknown = NativeMethods.TaskbarClassMatches(identity, static (_, _, _) => 0);
+        }
+
+        await Assert.That(primary).IsTrue();
+        await Assert.That(secondary).IsTrue();
+        await Assert.That(reused).IsFalse();
+        await Assert.That(unknown).IsNull();
+    }
+
     /// <summary>Exercises bounded unsafe query buffers before returning managed test results.</summary>
     /// <returns>The independently observed identity decisions.</returns>
     private static unsafe (bool InvalidProcess, bool QueryFailure, bool OwnImage, bool Primary, bool Secondary, bool WrongClass, bool WrongImage) QueryCases()
