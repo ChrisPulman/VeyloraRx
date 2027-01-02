@@ -404,20 +404,21 @@ internal sealed partial class DriveCatalog
     /// <returns>Validated page set.</returns>
     private static DrivePage[] Restore(IReadOnlyList<byte[]> buffers, string root, int budget, CancellationToken token)
     {
-        var pages = new List<DrivePage>();
-        foreach (var data in buffers)
+        var pages = new DrivePage[buffers.Count];
+        for (var i = 0; i < pages.Length; i++)
         {
             token.ThrowIfCancellationRequested();
+            var data = buffers[i];
             if (data.Length > budget)
             {
-                break;
+                return pages[..i];
             }
 
             budget -= data.Length;
-            pages.Add(DrivePage.Load(data, root));
+            pages[i] = DrivePage.Load(data, root);
         }
 
-        return [.. pages];
+        return pages;
     }
 
     /// <summary>Commits one complete generation per volume.</summary>
@@ -532,18 +533,17 @@ internal sealed partial class DriveCatalog
             try
             {
                 var (buffers, cursor) = cache.ReadGeneration(volume.Key);
-                var exact = false;
-                if (cursor is { } saved)
+                if (!CanRestore(volume.Root, cursor, token, out var current, out var exact))
                 {
-                    var current = Sample(volume.Root, token);
-                    exact = Nullable.Equals(cursor, current);
-                    if (!exact && !CanPreview(volume.Root, saved, current, token))
-                    {
-                        continue;
-                    }
+                    continue;
                 }
 
                 var restored = Restore(buffers, volume.Root, budget, token);
+                if (!StillCurrent(volume.Root, current, token))
+                {
+                    continue;
+                }
+
                 if (Serial(volume.Root) == volume.Serial)
                 {
                     volume.Pages = restored;
@@ -560,6 +560,27 @@ internal sealed partial class DriveCatalog
         }
 
         return partial;
+    }
+
+    /// <summary>Classifies a generation before allocating decoded pages.</summary>
+    /// <param name="root">Volume root.</param>
+    /// <param name="cursor">Persisted checkpoint.</param>
+    /// <param name="token">Pass lifetime.</param>
+    /// <param name="current">Sample to recheck after decoding.</param>
+    /// <param name="exact">Whether the saved checkpoint matches the current journal.</param>
+    /// <returns>Whether the generation can be restored for verification or preview.</returns>
+    private bool CanRestore(string root, Position? cursor, CancellationToken token, out Position? current, out bool exact)
+    {
+        if (cursor is not { } saved)
+        {
+            current = null;
+            exact = false;
+            return true;
+        }
+
+        current = Sample(root, token);
+        exact = Nullable.Equals(cursor, current);
+        return exact || CanPreview(root, saved, current, token);
     }
 
     /// <summary>Permits early results only for an advancing, readable journal on the same volume.</summary>
@@ -596,13 +617,13 @@ internal sealed partial class DriveCatalog
         try
         {
             var image = await Fetch(drive, budget, token).ConfigureAwait(false);
-            if (image is null || image.Serial != volume.Serial || image.Cursor.JournalId != start.JournalId || image.Cursor.Next < start.Next)
+            if (image is null || image.Serial != volume.Serial || !MatchesJournal(volume.Root, start, image.Cursor, token))
             {
                 return null;
             }
 
             var pages = Restore(image.Pages, volume.Root, budget, token);
-            return pages.Length == image.Pages.Length && Nullable.Equals(image.Cursor, Sample(volume.Root, token)) ? (pages, image.Cursor) : null;
+            return pages.Length == image.Pages.Length && StillCurrent(volume.Root, image.Cursor, token) ? (pages, image.Cursor) : null;
         }
         catch (OperationCanceledException)
         {
@@ -715,6 +736,23 @@ internal sealed partial class DriveCatalog
         }
     }
 
+    /// <summary>Rejects foreign, regressed or stale service replies before decoding.</summary>
+    /// <param name="root">Volume root.</param>
+    /// <param name="start">Preflight journal sample.</param>
+    /// <param name="cursor">Service checkpoint.</param>
+    /// <param name="token">Scan lifetime.</param>
+    /// <returns>Whether the service checkpoint is still current.</returns>
+    private bool MatchesJournal(string root, Position start, Position cursor, CancellationToken token) =>
+        cursor.JournalId == start.JournalId && cursor.Next >= start.Next && StillCurrent(root, cursor, token);
+
+    /// <summary>Checks a known position again without promoting an unverified generation.</summary>
+    /// <param name="root">Volume root.</param>
+    /// <param name="expected">Earlier sample, or null for an unverified scan.</param>
+    /// <param name="token">Scan lifetime.</param>
+    /// <returns>Whether there is no checkpoint to invalidate or it still matches.</returns>
+    private bool StillCurrent(string root, Position? expected, CancellationToken token) =>
+        !expected.HasValue || Nullable.Equals(expected, Sample(root, token));
+
     /// <summary>Turns missing journal access into normal directory traversal.</summary>
     /// <param name="root">Volume root.</param>
     /// <param name="token">Scan lifetime.</param>
@@ -752,7 +790,7 @@ internal sealed partial class DriveCatalog
         var partial = false;
         using var source = (Files?.Invoke(root, token) ?? DriveScan.Files(root, () => partial = true, token)).GetEnumerator();
         var pages = Pack(source, index, budget, volumes, changed, ref partial, token);
-        if (partial || (cursor.HasValue && !Nullable.Equals(cursor, Sample(root, token))))
+        if (partial || !StillCurrent(root, cursor, token))
         {
             cursor = null;
         }
