@@ -12,7 +12,11 @@ The probe retains a process handle and checks the [Windows parent process ID](ht
 
 After Resume, the same host must hold a new journal and hide the original taskbars. The probe verifies the replacement guard's identity and terminates the host it started. The replacement guard must exit successfully and restore visibility of the same Explorer windows without assistance. The elapsed sample includes process exit and verification. A subsequent independent repair must succeed with no remaining journal. A repair attempted during failure cleanup cannot turn a failed check into a pass.
 
-This checks the runner's actual shell session. Windows 11 hardware, physical emergency shortcuts, Explorer restart and interrupted startup require separate evidence. Never run the takeover probe on a working desktop.
+For a fresh launch, the probe holds the session journal mutex until it observes the desktop singleton and an independent `--restore` process signals Reveal. It releases the mutex within the startup recovery budget and requires a revealed desktop with the original taskbars visible. Explicit Resume must still establish normal guarded ownership.
+
+The probe then holds the same mutex while stopping the verified guard and its host. Both must exit with the original taskbars hidden and the committed journal byte-for-byte unchanged. A new `--restore` process must restore those exact windows and retire the journal. A second repair checks idempotence. Timing includes the first repair process launch, exit and baseline checks.
+
+This checks the runner's actual shell session. Windows 11 hardware, physical emergency shortcuts and Explorer restart require separate evidence. Never run the takeover probe on a working desktop.
 
 ## Automated coverage
 
