@@ -29,6 +29,15 @@ public sealed partial class DesktopTests
         var trace = await SessionTrace(() => MeasureIconScrolling(churn, suffix));
         await TestContext.Current!.OutputWriter.WriteLineAsync(trace);
         await Assert.That(trace).StartsWith("True|True|");
+        if (Environment.GetEnvironmentVariable("VEYLORARX_SCROLL_REPORT") is not { Length: > 0 } directory)
+        {
+            return;
+        }
+
+        var path = Path.Join(directory, $"scroll-{churn}{suffix}.txt");
+        await using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write);
+        await using var writer = new StreamWriter(stream);
+        await writer.WriteLineAsync(trace);
     }
 
     /// <summary>Scrolls two separate folders containing more targets than the shared cache.</summary>
@@ -39,17 +48,11 @@ public sealed partial class DesktopTests
     {
         const int Files = 120;
         const int Steps = 80;
-        const int Rounds = 3;
+        const int Rounds = 6;
         const int Directions = 2;
         const uint Top = 0x018E;
         using var fixture = new FilesFixture();
-        for (var index = 0; index < Files; index++)
-        {
-            var name = $"scan-{index:D3}{suffix}";
-            File.WriteAllText(Path.Join(fixture.Data, name), string.Empty);
-            File.WriteAllText(Path.Join(fixture.Child, name), string.Empty);
-        }
-
+        SeedScrollFolders(fixture, Files, suffix);
         using var first = fixture.Host.OpenExplorer(fixture.Data);
         using var second = fixture.Host.OpenExplorer(fixture.Child);
         WaitBrowser(fixture, first, Files + Directions);
@@ -62,6 +65,10 @@ public sealed partial class DesktopTests
         var samples = new long[Steps * Directions * Rounds * Directions];
         var moved = true;
         var additions = 0;
+        using var process = Process.GetCurrentProcess();
+        var initialCommit = process.PrivateMemorySize64;
+        var initialHandles = process.HandleCount;
+        long allocated = 0;
         var start = Stopwatch.GetTimestamp();
         for (var index = 0; index < samples.Length; index++)
         {
@@ -83,27 +90,55 @@ public sealed partial class DesktopTests
             var offset = index / Directions % Steps;
             var previous = down ? offset : Steps - offset;
             moved &= SendMessage(list, Top, 0, 0) == previous;
-            samples[index] = ScrollSample(fixture.Host.Panel, list, down);
+            samples[index] = ScrollSample(fixture.Host.Panel, list, down, ref allocated);
             moved &= SendMessage(list, Top, 0, 0) == previous + (down ? 1 : -1);
         }
 
         var duration = Stopwatch.GetElapsedTime(start);
         WaitBrowser(fixture, first, Files + Directions + additions);
         WaitBrowser(fixture, second, Files + additions);
+        process.Refresh();
+        var commitDelta = process.PrivateMemorySize64 - initialCommit;
+        var handleDelta = process.HandleCount - initialHandles;
         Array.Sort(samples);
+        var p95 = ScrollPercentile(samples);
+
+        return [moved.ToString(), (attached && _scrollPaints > 0).ToString(),
+            $"suffix={suffix} additions={additions} inputs={samples.Length} paints={_scrollPaints} elapsed_ms={duration.TotalMilliseconds:F1} p95_ms={p95.TotalMilliseconds:F3} "
+            + $"ui_bytes={allocated} process_private_delta={commitDelta} process_handles_delta={handleDelta}"];
+    }
+
+    /// <summary>Calculates the 95th percentile of native dispatch times.</summary>
+    /// <param name="samples">Sorted stopwatch ticks.</param>
+    /// <returns>Duration at the selected rank.</returns>
+    private static TimeSpan ScrollPercentile(long[] samples)
+    {
         const int Percentile = 95;
         const int Hundred = 100;
-        var p95 = Stopwatch.GetElapsedTime(0, samples[samples.Length * Percentile / Hundred]);
-        return [moved.ToString(), (attached && _scrollPaints > 0).ToString(),
-            $"suffix={suffix} additions={additions} inputs={samples.Length} paints={_scrollPaints} elapsed_ms={duration.TotalMilliseconds:F1} p95_ms={p95.TotalMilliseconds:F3}"];
+        return Stopwatch.GetElapsedTime(0, samples[samples.Length * Percentile / Hundred]);
+    }
+
+    /// <summary>Creates matching lists in independent directories.</summary>
+    /// <param name="fixture">Isolated directories.</param>
+    /// <param name="count">Entries per directory.</param>
+    /// <param name="suffix">File type.</param>
+    private static void SeedScrollFolders(FilesFixture fixture, int count, string suffix)
+    {
+        for (var index = 0; index < count; index++)
+        {
+            var name = $"scan-{index:D3}{suffix}";
+            File.WriteAllText(Path.Join(fixture.Data, name), string.Empty);
+            File.WriteAllText(Path.Join(fixture.Child, name), string.Empty);
+        }
     }
 
     /// <summary>Services one icon wakeup and times one native line scroll through list painting.</summary>
     /// <param name="panel">Inbox for shared icon notifications.</param>
     /// <param name="list">Selected native file list.</param>
     /// <param name="down">Whether to advance one row.</param>
+    /// <param name="allocated">UI thread bytes inside native scroll and synchronous painting.</param>
     /// <returns>Elapsed stopwatch ticks.</returns>
-    private static unsafe long ScrollSample(nint panel, nint list, bool down)
+    private static unsafe long ScrollSample(nint panel, nint list, bool down, ref long allocated)
     {
         const uint Scroll = 0x0115;
         NativeMessage message;
@@ -112,10 +147,13 @@ public sealed partial class DesktopTests
             _ = DispatchMessage(message);
         }
 
+        var before = GC.GetAllocatedBytesForCurrentThread();
         var start = Stopwatch.GetTimestamp();
         _ = SendMessage(list, Scroll, down ? (nuint)1 : 0, 0);
         _ = UpdateWindow(list);
-        return Stopwatch.GetTimestamp() - start;
+        var elapsed = Stopwatch.GetTimestamp() - start;
+        allocated += GC.GetAllocatedBytesForCurrentThread() - before;
+        return elapsed;
     }
 
     /// <summary>Observes list paints without changing message delivery.</summary>

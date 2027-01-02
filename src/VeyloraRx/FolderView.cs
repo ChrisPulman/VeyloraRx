@@ -144,15 +144,26 @@ internal sealed class FolderView
         var sourceIndex = _matches[index];
         _recent ??= new (int, Tile)[Math.Min(Count, Capacity)];
         ref var slot = ref _recent[index % Capacity];
-        var key = compact ? ~index : index + 1;
+        var key = index + 1;
         if (slot.Key != key)
         {
             var item = _snapshot[sourceIndex];
             var target = Path.Join(Directory, item.Name);
-            slot = (key, new(item.Name, item.IsDirectory ? Desktop.BrowseItem : "file", target) { Metadata = compact ? null : Describe(item) });
+            slot = (key, new(item.Name, item.IsDirectory ? Desktop.BrowseItem : "file", target));
         }
 
+        // Context menus request compact rows even while the list paints tiles.
         var row = slot.Row;
+        if (compact)
+        {
+            row = row with { Metadata = null };
+        }
+        else if (row.Metadata is null)
+        {
+            row = row with { Metadata = Describe(_snapshot[sourceIndex]) };
+            slot.Row = row;
+        }
+
         if (Badges is null)
         {
             return row;
