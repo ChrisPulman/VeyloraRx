@@ -82,7 +82,7 @@ public sealed partial class DesktopTests
     private static void ExerciseChecks(Desktop.ExplorerWindow browser, Desktop.ExplorerWindow other, in NativeMessage click, List<string> trace)
     {
         const uint Count = 0x190;
-        const int Views = 5;
+        const int Views = 9;
         var list = GetDlgItem(other.Window, Desktop.FolderList);
         _ = SendMessage(list, SetBrowserSelection, 1, -1);
         trace.Add(other.Key(click with { Window = list }).ToString());
@@ -93,8 +93,9 @@ public sealed partial class DesktopTests
         for (var index = 0; index < Views; index++)
         {
             browser.Activate(FilePart.View);
-            _ = InvalidateRect(click.Window, 0, 0);
-            _ = UpdateWindow(click.Window);
+            var active = GetDlgItem(browser.Window, Desktop.FolderList);
+            _ = InvalidateRect(active, 0, 0);
+            _ = UpdateWindow(active);
         }
 
         _ = browser.Key(click);

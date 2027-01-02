@@ -132,8 +132,9 @@ internal sealed partial class Desktop
     /// <param name="list">Virtual list.</param>
     /// <param name="data">Packed screen position or minus one.</param>
     /// <param name="count">Displayed row count.</param>
+    /// <param name="grid">Whether this list uses icon columns.</param>
     /// <returns>Screen anchor.</returns>
-    private static (int X, int Y) ContextAnchor(nint list, nint data, int count)
+    private static (int X, int Y) ContextAnchor(nint list, nint data, int count, bool grid)
     {
         const int WordBits = 16;
         const int CoordinateBits = 32;
@@ -148,8 +149,8 @@ internal sealed partial class Desktop
             _ = GetWindowRect(list, out var bounds);
             var caret = (int)SendMessage(list, GetCaretIndex, 0, 0);
             var half = height >> 1;
-            var offset = (Math.Max(0, caret - first) * height) + half;
-            return (bounds.Left + half, Math.Min(bounds.Top + offset, bounds.Bottom));
+            var cell = ExplorerWindow.CellBounds(list, caret);
+            return (bounds.Left + cell.Left + half, Math.Min(bounds.Top + Math.Max(0, cell.Top) + half, bounds.Bottom));
         }
 
         var x = (short)data;
@@ -157,7 +158,7 @@ internal sealed partial class Desktop
         var point = (uint)(int)x | ((long)y << CoordinateBits);
         _ = MapWindowPoints(0, list, ref point, 1);
         _ = GetClientRect(list, out var client);
-        var row = ExplorerWindow.DropIndex(point, client, first, height);
+        var row = grid ? ExplorerWindow.GridIndex(list, point, first) : ExplorerWindow.DropIndex(point, client, first, height);
         if ((uint)row >= (uint)count)
         {
             _ = SendMessage(list, SetSelection, 0, -1);
@@ -292,7 +293,7 @@ internal sealed partial class Desktop
 
         try
         {
-            var (x, y) = ContextAnchor(list, data, view.Count);
+            var (x, y) = ContextAnchor(list, data, view.Count, browser is { ColumnWidth: > 0 });
             var selected = SelectedFileCount(list);
             Span<int> before = stackalloc int[Math.Clamp(selected, 0, MaximumItems)];
             var captured = ReadIndexes(list, before);

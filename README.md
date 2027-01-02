@@ -60,7 +60,7 @@ Choose **VeyloraRx File Explorer** in the launcher for a quick look at a folder.
 
 ![VeyloraRx File Explorer showing application icons, tabs and selection details](docs/FileExplorer.png)
 
-- **Browse** with **Ctrl+L** to enter a path. Click a column to sort, change the [view](docs/Files.md#view-shortcuts), or select files and choose **ZIP** to create an archive.
+- **Browse** with **Ctrl+L** to enter a path. Press **Ctrl+Shift+1** for extra large icons or **Ctrl+Shift+6** for [Details](docs/Files.md#view-shortcuts). Click a column to sort, or select files and choose **ZIP** to create an archive.
 - **Search one folder** with **Ctrl+F**. Try `*.pdf` or `ext:txt content:"project plan"` to look inside text files.
 - **Search across drives** from **This PC** or type `/ext:md content:"release notes"` in the launcher. The first drive search starts a background scan. All windows share the index, so you can keep browsing while results arrive.
 - **Check sync status** for available OneDrive accounts, synced libraries and Work Folders. [Status icons](docs/Files.md#onedrive-and-work-folders) indicate availability, pending transfers and errors. Press **F5** after an account change.

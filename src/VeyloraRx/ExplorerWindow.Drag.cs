@@ -73,12 +73,24 @@ internal sealed partial class Desktop
         /// <returns>Whether the file list accepts a new press.</returns>
         private bool CanStartDrag(nint window) => window == _list && _activeDrag is null && _canDrag;
 
+        /// <summary>Converts list coordinates to the current column.</summary>
+        /// <param name="x">Horizontal position.</param>
+        /// <returns>Offset inside a cell.</returns>
+        private int CellX(int x) => ColumnWidth == 0 ? x : x % ColumnWidth;
+
         /// <summary>Limits both buttons to the icon gutter in the current projection.</summary>
         /// <param name="x">List client coordinate.</param>
         /// <param name="row">Virtual list index.</param>
         /// <returns>Whether an icon was pressed.</returns>
         private bool IsDragIcon(int x, int row)
         {
+            if (ColumnWidth > 0)
+            {
+                var center = ColumnWidth >> 1;
+                var radius = _colors.Scale(_rows.IconSize) >> 1;
+                return Math.Abs(CellX(x) - center) <= radius && (uint)row < (uint)_view.Count;
+            }
+
             var gutter = _checks ? _colors.CheckEdge : 0;
             return x >= gutter && x < _colors.IconEdge(_rows.Large) + gutter && (uint)row < (uint)_view.Count;
         }

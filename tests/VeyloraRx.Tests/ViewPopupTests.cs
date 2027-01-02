@@ -73,8 +73,19 @@ public sealed partial class DesktopTests
         var otherList = GetDlgItem(peer.Window, Desktop.FolderList);
         _ = SendMessage(list, SetBrowserSelection, 0, -1);
         _ = SendMessage(list, SetBrowserSelection, 1, 1);
-        int[] commands = [Desktop.ViewCompact, Desktop.ViewContent, Desktop.ViewList, Desktop.ViewTiles, Desktop.ViewDetails];
-        int[] heights = [ExplorerRows.Compact.Height, ExplorerRows.Content.Height, ExplorerRows.List.Height, ExplorerRows.Tiles.Height, ExplorerRows.Details.Height];
+        int[] commands =
+        [
+            Desktop.ViewCompact,
+            Desktop.ViewContent,
+            Desktop.ViewList,
+            Desktop.ViewTiles,
+            Desktop.ViewSmallIcons,
+            Desktop.ViewMediumIcons,
+            Desktop.ViewLargeIcons,
+            Desktop.ViewExtraLargeIcons,
+            Desktop.ViewDetails,
+        ];
+
         var previous = Desktop.ViewDetails;
         var checkedStates = true;
         var rowHeights = true;
@@ -94,8 +105,9 @@ public sealed partial class DesktopTests
         {
             requested = commands[i];
             _ = SendMessage(browser.Window, Desktop.FileContextMessage, (nuint)list, -1);
+            list = GetDlgItem(browser.Window, Desktop.FolderList);
             previous = requested;
-            rowHeights &= SendMessage(list, GetHeight, 0, 0) == heights[i];
+            rowHeights &= SendMessage(list, GetHeight, 0, 0) == ExplorerRows.FromCommand(requested).Height;
             selections &= SendMessage(list, SelectedFileCount, 0, 0) == 1 && SendMessage(list, GetSelected, 1, 0) > 0;
         }
 

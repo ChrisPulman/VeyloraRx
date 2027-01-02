@@ -52,7 +52,7 @@ public sealed partial class DesktopTests
     public async Task ContentRows()
     {
         var trace = await SessionTrace(TraceContentRows);
-        await Assert.That(trace).IsEqualTo("38|30|62|View (Content)|38|93|34|View (List)|51|74|View (Tiles)|111|57|1|1");
+        await Assert.That(trace).IsEqualTo("38|30|62|View (Content)|38|93|34|View (List)|51|74|View (Tiles)|111|84|1|1");
     }
 
     /// <summary>Exercises modeless windows, DPI changes, history and input routing.</summary>
@@ -291,6 +291,7 @@ public sealed partial class DesktopTests
         _ = window.Handle(0x2E0, ScaledDpi, (nint)(&bounds));
         trace.Add(SendMessage(list, GetHeight, 0, 0).ToString());
         window.Activate(FilePart.View);
+        list = GetDlgItem(window.Window, Desktop.FolderList);
         trace.Add(SendMessage(list, GetHeight, 0, 0).ToString());
         trace.Add(SendMessage(list, FileCountMessage, 0, 0).ToString());
         trace.Add(SendMessage(list, SelectedCount, 0, 0).ToString());

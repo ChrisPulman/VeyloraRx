@@ -109,10 +109,17 @@ internal sealed partial class Palette
         var rect = item.Bounds;
         var selected = (item.State & 1) != 0;
         Round(dc, rect, selected ? Tint : Background, selected ? Accent : Background, Scale(DotSize));
-        var checkWidth = checks ? CheckEdge : 0;
+        var checkWidth = 0;
         if (checks)
         {
+            checkWidth = CheckEdge;
             ExplorerCheck(dc, rect, selected);
+        }
+
+        if (rows.IconSize > 0)
+        {
+            IconCell(dc, rect, row, icon, rows.IconSize, titleLength);
+            return;
         }
 
         var content = rows.Large;
@@ -277,7 +284,7 @@ internal sealed partial class Palette
     private void ExplorerCheck(nint dc, NativeRect row, bool selected)
     {
         var size = Scale(Inset);
-        var left = Scale(DotSize);
+        var left = row.Left + Scale(DotSize);
         var top = row.Top + ((row.Bottom - row.Top - size) / Half);
         var box = Box(left, top, left + size, top + size);
         Round(dc, box, selected ? Accent : Surface, selected ? Accent : Muted, Scale(DotSize));
@@ -285,5 +292,27 @@ internal sealed partial class Palette
         {
             Text(dc, "\uE73E", box, Symbols, Background, Center);
         }
+    }
+
+    /// <summary>Draws artwork above a centred filename and optional sync badge.</summary>
+    /// <param name="dc">Native drawing surface.</param>
+    /// <param name="rect">Current column cell.</param>
+    /// <param name="row">Visible file.</param>
+    /// <param name="icon">Cached application icon or thumbnail.</param>
+    /// <param name="size">Requested logical size.</param>
+    /// <param name="length">Visible filename length.</param>
+    private void IconCell(nint dc, NativeRect rect, in Tile row, Windows.ApplicationIcon? icon, int size, int length)
+    {
+        const int LabelHeight = 28;
+        var split = rect.Bottom - Scale(LabelHeight);
+        var image = rect with { Top = rect.Top + Scale(DotSize), Bottom = split };
+        if (!DrawApplication(dc, icon, image, size))
+        {
+            Text(dc, TileText.Icon(row), image, Symbols, Gold, Center);
+        }
+
+        var label = rect with { Top = split, Left = rect.Left + Scale(Gutter), Right = rect.Right - Scale(Gutter) };
+        label.Right = DrawResultSync(dc, label, row.Sync);
+        _ = DrawLabel(dc, row.Title, label, Small, Foreground, Center, length);
     }
 }

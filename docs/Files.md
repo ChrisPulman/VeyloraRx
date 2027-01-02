@@ -101,11 +101,11 @@ The popup checks the selection again after Windows returns the command. Changing
 
 As a folder refreshes, a scrolled list follows its first visible file when items arrive above it. At the beginning of a list, new items remain visible. If the file disappears, the list uses the nearest available row position. Changing the sort order allows the list to follow keyboard focus again.
 
-Each standalone Explorer window keeps its own view across tabs. Right-click the list or press **Shift+F10** and open **View** to choose Details, Compact, Content, List or Tiles. Check marks show the current layout and the settings for **Item check boxes**, **Navigation pane**, **Details pane**, **File name extensions** and **Hidden items**. The toolbar **View** button still cycles through layouts. Changing layouts keeps the current folder, filter and selection.
+Each standalone Explorer window keeps its own view across tabs. Right-click the list or press **Shift+F10** and open **View** to choose an icon grid, Details, Compact, Content, List or Tiles. Check marks show the current layout and the settings for **Item check boxes**, **Navigation pane**, **Details pane**, **File name extensions** and **Hidden items**. The toolbar **View** button still cycles through layouts. Changing layouts keeps the current folder, filter and selection.
 
 Press **Alt+P** to toggle the **Preview pane** or **Alt+Shift+P** to toggle the **Details pane** from the list, address field or search box. The pane appears when the window is wide enough. Holding the shortcut toggles it once. Choose either pane from **View**. Each window remembers its own choice while open. The Details toolbar button switches back from Preview. Windows-key and Ctrl+Alt combinations pass through the Alt shortcut handler.
 
-With focus in the file list, hold **Ctrl** and scroll up to advance through Details, Compact, Content, List and Tiles. Scroll down to go back. Precision wheels accumulate partial steps separately in each window. The list reuses the current folder snapshot.
+With focus in the file list, hold **Ctrl** and scroll up to advance through Details, Compact, Content, List, Tiles and the four icon sizes from small to extra large. Scroll down to go back. Precision wheels accumulate partial steps separately in each window. The list reuses the current folder snapshot.
 
 Use **View → Navigation pane** to hide the places list and give the file list more room. Turn it back on to show places when the window is wide enough. Other windows keep their own settings.
 
@@ -117,10 +117,16 @@ In a folder, use **Sort by** to choose Name, Date modified, Type or Size, then c
 
 | Shortcut | View | What the row shows |
 | --- | --- | --- |
+| Ctrl+Shift+1 | Extra large icons | Largest artwork with a centred filename |
+| Ctrl+Shift+2 | Large icons | Large thumbnails or application icons |
+| Ctrl+Shift+3 | Medium icons | More columns with room for artwork |
+| Ctrl+Shift+4 | Small icons | Dense grid with small icons and labels |
 | Ctrl+Shift+5 | List | Small icon and a single full-width filename |
 | Ctrl+Shift+6 | Details | Name, modification time, type and size in columns |
 | Ctrl+Shift+7 | Tiles | Larger application icon, full-width name and a metadata or location subtitle |
 | Ctrl+Shift+8 | Content | Larger application icon, columns and a path underneath |
+
+Icon grids fill each column from top to bottom. Use the arrow keys to move between files or scroll horizontally to see more columns. The grid reuses the current directory, selection and [thumbnail preference](#cached-image-thumbnails). At high display scales the native list limits cell height to 255 physical pixels. The artwork fits the available space.
 
 List and Tiles use a single vertical list. The headings still sort folder entries. Sync badges appear at the right edge of wide rows. With **Item check boxes** enabled, the checkbox stays to the left of the drag icon. Ctrl with a number alone still switches tabs.
 

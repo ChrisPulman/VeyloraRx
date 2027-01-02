@@ -73,6 +73,11 @@ internal sealed partial class Desktop
             const uint GetItemHeight = 0x1A1;
             _ = GetClientRect(_list, out var client);
             var first = (int)SendMessage(_list, GetTopIndex, 0, 0);
+            if (ColumnWidth > 0)
+            {
+                return GridIndex(_list, point, first);
+            }
+
             var height = (int)SendMessage(_list, GetItemHeight, 0, 0);
             return DropIndex(point, client, first, height);
         }

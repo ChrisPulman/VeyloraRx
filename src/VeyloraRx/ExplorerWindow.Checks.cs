@@ -55,7 +55,7 @@ internal sealed partial class Desktop
                 return true;
             }
 
-            if (message.Message is not (Down or Double) || (uint)(int)ClientPoint(message.Data) >= _colors.CheckEdge)
+            if (message.Message is not (Down or Double) || (uint)CellX((int)ClientPoint(message.Data)) >= _colors.CheckEdge)
             {
                 return false;
             }
