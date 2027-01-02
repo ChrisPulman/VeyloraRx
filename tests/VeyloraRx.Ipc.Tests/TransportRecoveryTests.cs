@@ -66,17 +66,18 @@ public sealed class TransportRecoveryTests
         using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(TestSeconds));
         var token = lifetime.Token;
         var name = $"VeyloraRx.Tests.{Guid.NewGuid():N}";
+        var huge = new string('a', IpcProtocol.MaximumFrameLength + 1);
         var large = new string('日', EscapedLength);
         var delivered = System.Threading.Channels.Channel.CreateBounded<IpcResponse>(1);
         var server = new IpcServer(
-            (request, _) => new(new IpcResponse(request.RequestId, "handed_off", Result: request.Command == Status ? Status : large)),
+            (request, _) => new(new IpcResponse(request.RequestId, "handed_off", Result: request.Command switch { Status => Status, "huge" => huge, _ => large })),
             response => delivered.Writer.TryWrite(response)) { IsolatedEndpoint = name };
         var serving = server.RunAsync(token);
         try
         {
             for (var i = 0; i <= IpcServer.ClientLimit; i++)
             {
-                var response = await IpcClient.SendAsync(new(1, $"oversize-{i}", "large", []), name, Endpoint.ProcessSessionId, token);
+                var response = await IpcClient.SendAsync(new(1, $"oversize-{i}", i == 0 ? "huge" : "large", []), name, Endpoint.ProcessSessionId, token);
                 await Assert.That(response.Error?.Code).IsEqualTo("response_too_large");
                 await Assert.That(await delivered.Reader.ReadAsync(token)).IsEqualTo(response);
             }

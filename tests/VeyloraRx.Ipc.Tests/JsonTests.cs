@@ -13,6 +13,28 @@ public sealed class JsonTests
     /// <summary>Failure status on the wire.</summary>
     private const string ErrorStatus = "error";
 
+    /// <summary>Checks the exact wire limit and that impossible replies need no JSON buffer.</summary>
+    /// <returns>The verification task.</returns>
+    [Test]
+    public async Task ReplyFrame_RejectsImpossibleResultsBeforeAllocating()
+    {
+        var limit = IpcProtocol.MaximumFrameLength;
+        var empty = new IpcResponse("bound", "ok", Result: string.Empty);
+        var capacity = limit - IpcJson.SerializeResponse(empty).Length;
+        var exact = empty with { Result = new('a', capacity) };
+        var bytes = IpcJson.EncodeReplyFrame(exact);
+        await Assert.That(bytes.Length).IsEqualTo(limit);
+        await Assert.That(IpcJson.ParseResponse(bytes)).IsEqualTo(exact);
+        await Assert.That(IpcJson.EncodeReplyFrame(empty with { Result = new('a', capacity + 1) }).IsEmpty).IsTrue();
+
+        var huge = empty with { Result = new('a', limit) };
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        var rejected = IpcJson.EncodeReplyFrame(huge);
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        await Assert.That(rejected.IsEmpty).IsTrue();
+        await Assert.That(allocated).IsEqualTo(0L);
+    }
+
     /// <summary>Retains all request and reply fields including Unicode and revisions.</summary>
     /// <returns>The verification task.</returns>
     [Test]

@@ -302,18 +302,10 @@ namespace VeyloraRx.Verification
         {
             const int Lanes = 8;
             const int TimeoutSeconds = 20;
-            const int ExcessiveArguments = 129;
             using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(TimeoutSeconds));
             var token = lifetime.Token;
             var name = Endpoint.ForCurrentSession;
-            var invalid = new IpcRequest(1, "excess", "todo", new string[ExcessiveArguments]);
-            Array.Fill(invalid.Arguments, "ignored");
-            var reply = await IpcClient.SendAsync(invalid, token);
-            if (reply.Error?.Code != "invalid_request")
-            {
-                throw new InvalidDataException("The host accepted an excessive argument list.");
-            }
-
+            await VerifyEnvelopeAsync(token);
             await CheckDisconnectAsync(name, IpcProtocol.MaximumFrameLength + 1, token);
             await CheckDisconnectAsync(name, 0, token);
             await CheckDisconnectAsync(name, -1, token);
@@ -379,6 +371,45 @@ namespace VeyloraRx.Verification
             }
 
             VerifyTimer(rows[TimerIndex]);
+        }
+
+        /// <summary>Bypasses client topic checks and distinguishes framing, revision and dispatch failures.</summary>
+        /// <param name="token">Shared probe deadline.</param>
+        /// <returns>Completion after all direct requests are rejected.</returns>
+        private static async Task VerifyEnvelopeAsync(CancellationToken token)
+        {
+            const int UnsupportedVersion = 2;
+            const int ExcessiveArguments = 129;
+            const int ExcessiveCommand = 65;
+            const int ExcessiveText = 8_193;
+            const string Invalid = "invalid_request";
+            const string Unsupported = "unsupported";
+            var excess = new string[ExcessiveArguments];
+            Array.Fill(excess, "ignored");
+            await RejectAsync(new(1, "excess", "todo", excess), Invalid, token);
+            await RejectAsync(new(UnsupportedVersion, "version", StatusTopic, []), Invalid, token);
+            await RejectAsync(new(1, "topic", new('x', ExcessiveCommand), []), Invalid, token);
+            await RejectAsync(new(1, "text", "todo", [new('x', ExcessiveText)]), Invalid, token);
+            await RejectAsync(new(1, "missing", StatusTopic, null!), Invalid, token);
+            await RejectAsync(new(1, "element", StatusTopic, [null!]), Invalid, token);
+            await RejectAsync(new(1, "revision", "todo", ["Conditional"], 1), "unsupported_revision", token);
+            await RejectAsync(new(1, "unknown", "unknown-topic", []), Unsupported, token);
+            await RejectAsync(new(1, "unexpected", StatusTopic, [Extra]), Unsupported, token);
+        }
+
+        /// <summary>Requires a correlated error without a successful result.</summary>
+        /// <param name="request">Direct test request.</param>
+        /// <param name="code">Expected failure code.</param>
+        /// <param name="token">Shared probe deadline.</param>
+        /// <returns>Completion after verifying the reply.</returns>
+        /// <exception cref="InvalidDataException">The host did not reject the request as expected.</exception>
+        private static async Task RejectAsync(IpcRequest request, string code, CancellationToken token)
+        {
+            var reply = await IpcClient.SendAsync(request, token);
+            if (reply.Status != "error" || reply.Error?.Code != code || reply.Result is not null)
+            {
+                throw new InvalidDataException($"Expected {code} for {request.RequestId}, received {reply.Status} {reply.Error?.Code}.");
+            }
         }
 
         /// <summary>Checks saved timer details.</summary>
