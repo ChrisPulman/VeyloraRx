@@ -27,6 +27,15 @@ public sealed partial class DesktopTests
         await Assert.That(trace).IsEqualTo("False|False|True|2|True|2|False|True");
     }
 
+    /// <summary>Checks native context clicks and destination-choice drags from the same icon.</summary>
+    /// <returns>Assertions on the isolated list and frame.</returns>
+    [Test]
+    public async Task RightButtonIconDrag()
+    {
+        var trace = await SessionTrace(DragWithRightButton);
+        await Assert.That(trace).IsEqualTo("True|True|True|True|True|True|True|True");
+    }
+
     /// <summary>Reentrant recovery and lock messages veto a drop even after event reset.</summary>
     /// <returns>Asynchronous assertions.</returns>
     [Test]
@@ -127,6 +136,59 @@ public sealed partial class DesktopTests
             ];
         });
         await Assert.That(trace).IsEqualTo("True|False|True|0");
+    }
+
+    /// <summary>Tracks the captured frame through clicks, opposite buttons and recovery.</summary>
+    /// <returns>Menu, selection and modal loop observations.</returns>
+    private static List<string> DragWithRightButton()
+    {
+        const uint Right = 2;
+        const uint RightUp = 0x205;
+        const uint LeftUp = 0x202;
+        const uint Move = 0x200;
+        const int Far = 4096;
+        const int Cancelled = 0x40101;
+        var calls = 0;
+        var menus = 0;
+        var trace = new List<string>();
+        using var signal = new ManualResetEvent(false);
+        using var fixture = new FilesFixture(reveal: signal, drag: (paths, link, source) =>
+        {
+            calls++;
+            trace.Add((paths.Length == InitialFileCount && !link && source.RightButton && source.QueryContinueDrag(0, Right) == 0).ToString());
+            _ = signal.Set();
+            trace.Add((source.QueryContinueDrag(0, 0) == Cancelled).ToString());
+            return "Drag cancelled";
+        });
+        using var browser = fixture.Host.OpenExplorer(fixture.Data);
+        WaitBrowser(fixture, browser, InitialFileCount);
+        var frame = browser.Window;
+        var list = GetDlgItem(frame, Desktop.FolderList);
+        var press = new NativeMessage { Window = list, Message = 0x204, Word = Right, Data = 1 };
+        fixture.Popup = (_, _, _, owner) =>
+        {
+            menus++;
+            trace.Add((owner == frame && SendMessage(list, SelectedFileCount, 0, 0) == InitialFileCount).ToString());
+            return 0;
+        };
+        browser.Activate(FilePart.Checks);
+        trace.Add((!browser.Key(press)).ToString());
+        browser.Activate(FilePart.Checks);
+        trace.Add((!browser.Key(press with { Word = 1 })).ToString());
+        _ = SendMessage(list, SetBrowserSelection, 1, -1);
+        trace.Add(browser.Key(press).ToString());
+        _ = SendMessage(frame, RightUp, 0, 0);
+        _ = browser.Key(press);
+        _ = SendMessage(frame, LeftUp, Right, 0);
+        _ = browser.Key(press with { Message = 0x201, Word = 1 });
+        _ = SendMessage(frame, RightUp, 1, 0);
+        _ = browser.Key(press);
+        _ = SendMessage(frame, Move, 1, Far);
+        trace.Add((menus == 1 && calls == 0).ToString());
+        _ = browser.Key(press);
+        _ = SendMessage(frame, Move, Right, Far);
+        trace.Add((menus == 1 && calls == 1 && !signal.WaitOne(0) && fixture.FileWrites.Count == 0).ToString());
+        return trace;
     }
 
     /// <summary>Captures copy and shortcut gestures using a private Explorer.</summary>

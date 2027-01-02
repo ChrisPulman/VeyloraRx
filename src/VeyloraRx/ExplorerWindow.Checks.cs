@@ -32,12 +32,9 @@ internal sealed partial class Desktop
         /// <summary>Gives selection priority over icon dragging inside the check box gutter.</summary>
         /// <param name="message">Incoming window input.</param>
         /// <returns>Whether the list handled this message.</returns>
-        private bool ListInput(in NativeMessage message)
-        {
-            const uint LeftDown = 0x0201;
-            return (_checks && message.Window == _list && CheckInput(message))
-                || (message.Message == LeftDown && ArmDrag(message));
-        }
+        private bool ListInput(in NativeMessage message) =>
+            (_checks && message.Window == _list && CheckInput(message))
+            || (message.Message is LeftDown or RightDown && ArmDrag(message));
 
         /// <summary>Consumes check box clicks before icon dragging and native double-click activation.</summary>
         /// <param name="message">A message targeting the file list.</param>

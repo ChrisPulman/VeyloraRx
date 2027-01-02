@@ -53,6 +53,30 @@ public sealed partial class FileDragTests
         await Assert.That(source.QueryContinueDrag(0, 0)).IsEqualTo(Cancel);
     }
 
+    /// <summary>Requires the initiating button and latches cancellation across recovery resets.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task RightButtonDisposition()
+    {
+        const int Cancel = 0x40101;
+        const int Drop = 0x40100;
+        const uint Right = 2;
+        const uint Both = 3;
+        using var reveal = new ManualResetEvent(false);
+        var source = new FileDragSource(reveal, true);
+        await Assert.That(source.QueryContinueDrag(0, Right)).IsZero();
+        await Assert.That(source.QueryContinueDrag(0, 0)).IsEqualTo(Drop);
+        source = new(reveal, true);
+        await Assert.That(source.QueryContinueDrag(0, Both)).IsEqualTo(Cancel);
+        await Assert.That(source.QueryContinueDrag(0, 0)).IsEqualTo(Cancel);
+        source = new(reveal, true);
+        _ = reveal.Set();
+        await Assert.That(source.QueryContinueDrag(0, Right)).IsEqualTo(Cancel);
+        _ = reveal.Reset();
+        await Assert.That(source.QueryContinueDrag(0, 0)).IsEqualTo(Cancel);
+        await Assert.That(new FileDragSource(null).QueryContinueDrag(0, Right)).IsEqualTo(Cancel);
+    }
+
     /// <summary>Checks the Windows payload and result on an isolated apartment.</summary>
     /// <param name="sta">Whether OLE may initialize.</param>
     /// <returns>Asynchronous assertions.</returns>
@@ -103,20 +127,27 @@ public sealed partial class FileDragTests
         await Assert.That(results[6]).IsEqualTo(Failed);
     }
 
-    /// <summary>Rejects target effects that were not the single effect offered by the source.</summary>
-    /// <param name="link">Whether to offer a shortcut.</param>
+    /// <summary>Accepts only a single operation from the offered effects.</summary>
+    /// <param name="right">Whether the target gets both options.</param>
+    /// <param name="link">Whether to offer a shortcut alone.</param>
     /// <param name="accepted">Effect returned by the target.</param>
+    /// <param name="expected">Expected status for the target response.</param>
     /// <returns>Asynchronous assertions.</returns>
     [Test]
-    [Arguments(false, 0U)]
-    [Arguments(false, 2U)]
-    [Arguments(false, Link)]
-    [Arguments(false, 5U)]
-    [Arguments(true, 0U)]
-    [Arguments(true, 1U)]
-    [Arguments(true, 2U)]
-    [Arguments(true, 5U)]
-    public async Task RejectUnpermittedEffects(bool link, uint accepted)
+    [Arguments(false, false, 0U, Cancelled)]
+    [Arguments(false, false, 2U, Cancelled)]
+    [Arguments(false, false, Link, Cancelled)]
+    [Arguments(false, false, 5U, Cancelled)]
+    [Arguments(false, true, 0U, Cancelled)]
+    [Arguments(false, true, 1U, Cancelled)]
+    [Arguments(false, true, 2U, Cancelled)]
+    [Arguments(false, true, 5U, Cancelled)]
+    [Arguments(true, false, 0U, Cancelled)]
+    [Arguments(true, false, 1U, "Drop accepted")]
+    [Arguments(true, false, 2U, Cancelled)]
+    [Arguments(true, false, Link, "Shortcut drop accepted")]
+    [Arguments(true, false, 5U, Cancelled)]
+    public async Task VerifyEffects(bool right, bool link, uint accepted, string expected)
     {
         var completion = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var worker = new Thread(() =>
@@ -124,10 +155,16 @@ public sealed partial class FileDragTests
             try
             {
                 using var apartment = new Windows.ShellApartment();
-                var result = FileDrag.Start([@"C:\Test\one.txt"], link, new(null), (nint _, nint _, nint _, uint allowed, out uint effect) =>
+                var result = FileDrag.Start([@"C:\Test\one.txt"], link, new(null, right), (nint _, nint _, nint _, uint allowed, out uint effect) =>
                 {
                     effect = accepted;
-                    return allowed == (link ? Link : 1U) ? 0x40100 : -1;
+                    var offered = (right, link) switch
+                    {
+                        (true, _) => Link | 1U,
+                        (_, true) => Link,
+                        _ => 1U,
+                    };
+                    return allowed == offered ? 0x40100 : -1;
                 });
                 completion.SetResult(result);
             }
@@ -140,7 +177,7 @@ public sealed partial class FileDragTests
         worker.SetApartmentState(ApartmentState.STA);
         worker.Start();
         const int DeadlineSeconds = 10;
-        await Assert.That(await completion.Task.WaitAsync(TimeSpan.FromSeconds(DeadlineSeconds))).IsEqualTo(Cancelled);
+        await Assert.That(await completion.Task.WaitAsync(TimeSpan.FromSeconds(DeadlineSeconds))).IsEqualTo(expected);
     }
 
     /// <summary>Simulates a failing managed source with a native caller.</summary>
