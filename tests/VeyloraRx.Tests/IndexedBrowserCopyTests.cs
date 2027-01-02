@@ -81,7 +81,7 @@ public sealed partial class DesktopTests
         var copiedSecond = Path.Join(fixture.Child, Path.GetFileName(second));
         trace.Add(((File.ReadAllText(copiedFirst), File.ReadAllText(copiedSecond)) == ("first", "second")).ToString());
         trace.Add((File.Exists(first) && File.Exists(second)).ToString());
-        catalog.Stop();
+        fixture.StopIndex();
         return trace;
     }
 }

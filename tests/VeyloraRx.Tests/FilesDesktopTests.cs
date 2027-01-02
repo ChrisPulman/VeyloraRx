@@ -537,6 +537,24 @@ public sealed partial class DesktopTests
             _root.Delete(true);
         }
 
+        /// <summary>Finishes the active cache commit before the test releases its temporary volume.</summary>
+        /// <exception cref="TimeoutException">The drive worker did not release its database in time.</exception>
+        /// <exception cref="InvalidOperationException">The drive worker faulted or was cancelled.</exception>
+        internal void StopIndex()
+        {
+            var worker = Host.DriveWorker;
+            Host.Drives!.Stop();
+            if (!SpinWait.SpinUntil(() => worker.IsCompleted, WorkerTimeoutMilliseconds))
+            {
+                throw new TimeoutException("The index worker still owns the fixture cache.");
+            }
+
+            if (!worker.IsCompletedSuccessfully)
+            {
+                throw new InvalidOperationException("The index worker did not finish successfully.", worker.Exception);
+            }
+        }
+
         /// <summary>Opens the file page and waits for its retained location.</summary>
         /// <param name="count">Expected rows at the retained location.</param>
         internal void Open(int count = 1)
