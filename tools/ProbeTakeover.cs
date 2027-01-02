@@ -38,7 +38,7 @@ const string Success = "ok";
 
 var output = Console.Out;
 
-if (args is not ["--verify-takeover"] || Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true"
+if (!Environment.Is64BitProcess || args is not ["--verify-takeover"] || Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true"
     || Environment.GetEnvironmentVariable("VEYLORARX_RUNNER") != "github-hosted"
     || string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("RUNNER_TEMP")))
 {
@@ -54,7 +54,7 @@ VerifyTakeover();
 
 void VerifyTakeover()
 {
-    var baseline = TaskbarObservation.Capture();
+    var baseline = RecoveryProbe.Capture();
     using var host = Process.Start(new ProcessStartInfo(Preview(Host)) { UseShellExecute = false })!;
     try
     {
@@ -70,15 +70,17 @@ void VerifyTakeover()
             baseline.CheckHidden(host);
         }
 
-        // Retain the exact child handle. Never terminate the process tree or Explorer.
-        using var guard = FindGuard(host);
+        VerifyGuardLoss(host, baseline, output);
+
+        // Retain the replacement guard so host loss also verifies the new handshake.
+        using var guard = RecoveryProbe.GuardChild.Open(host, Preview(Host));
 
         // An enumerated Process can otherwise reopen by PID after the short-lived guard exits.
         var guardHandle = guard.SafeHandle;
         var start = Stopwatch.GetTimestamp();
         host.Kill();
         if (!host.WaitForExit(WaitMilliseconds) || !guard.WaitForExit(WaitMilliseconds)
-            || !TaskbarObservation.GetExitCodeProcess(guardHandle, out var exitCode) || exitCode != 0)
+            || !RecoveryProbe.GetExitCodeProcess(guardHandle, out var exitCode) || exitCode != 0)
         {
             throw new InvalidOperationException("The independent guard did not finish cleanly after host loss.");
         }
@@ -102,21 +104,32 @@ void VerifyTakeover()
     }
 }
 
-static Process FindGuard(Process host)
+static void VerifyGuardLoss(Process host, RecoveryProbe baseline, TextWriter log)
 {
-    foreach (var candidate in Process.GetProcessesByName(Product))
+    const int HealthIntervalMilliseconds = 1200;
+    using var guard = RecoveryProbe.GuardChild.Open(host, Preview(Host));
+    var start = Stopwatch.GetTimestamp();
+    guard.Kill();
+    if (!guard.WaitForExit(WaitMilliseconds))
     {
-        if (candidate.Id != host.Id && candidate.SessionId == host.SessionId
-            && candidate.StartTime >= host.StartTime
-            && string.Equals(candidate.MainModule?.FileName, Preview(Host), StringComparison.OrdinalIgnoreCase))
-        {
-            return candidate;
-        }
-
-        candidate.Dispose();
+        throw new TimeoutException("The original guard did not exit.");
     }
 
-    throw new InvalidOperationException("No independent guard was running for the packaged host.");
+    baseline.WaitForRecovery();
+    var elapsed = Stopwatch.GetElapsedTime(start);
+    WaitForHost(host, Revealed);
+    Thread.Sleep(HealthIntervalMilliseconds);
+    Expect(0, Success, Revealed, Status);
+    baseline.WaitForRecovery();
+    log.WriteLine($"Host recovered {baseline.Count} Explorer taskbars after guard loss in {elapsed.TotalMilliseconds:F0} ms.");
+
+    Expect(0, Success, Resume, Resume);
+    Expect(0, Success, Takeover, Status);
+    baseline.CheckHidden(host);
+    if (host.HasExited)
+    {
+        throw new InvalidOperationException("Guard replacement lost the original host.");
+    }
 }
 
 static void RunPeer(string command)
@@ -143,7 +156,7 @@ static void WaitForHost(Process host, string expected)
             return;
         }
 
-        if (reply is not (1, Error, "timed_out" or "not_running"))
+        if (reply is not (1, Error, "timed_out" or "not_running") && !(expected == Revealed && reply == (0, Success, Takeover)))
         {
             throw new InvalidOperationException($"Unexpected startup reply {reply}.");
         }
@@ -151,7 +164,7 @@ static void WaitForHost(Process host, string expected)
         Thread.Sleep(PollMilliseconds);
     }
 
-    throw new TimeoutException($"Startup in {expected} mode failed.");
+    throw new TimeoutException($"The live host did not reach {expected} mode.");
 }
 
 static void Expect(int code, string status, string value, params string[] command)
@@ -191,7 +204,7 @@ namespace VeyloraRx.Tools
 {
     /// <summary>Reads the original taskbar handles without posting any visibility changes.</summary>
     [DebuggerDisplay("{Count} original taskbars")]
-    internal sealed partial class TaskbarObservation
+    internal sealed partial class RecoveryProbe
     {
         /// <summary>Taskbars that were visible before the packaged host started.</summary>
         private readonly List<RecoveryWindowIdentity> _original = [];
@@ -205,9 +218,9 @@ namespace VeyloraRx.Tools
         /// <summary>Records the real Explorer baseline before any ownership attempt.</summary>
         /// <returns>Original visible surfaces for this runner.</returns>
         /// <exception cref="InvalidOperationException">No suitable baseline is available.</exception>
-        internal static TaskbarObservation Capture()
+        internal static RecoveryProbe Capture()
         {
-            var baseline = new TaskbarObservation();
+            var baseline = new RecoveryProbe();
             baseline.Record("Shell_TrayWnd");
             if (baseline.Count == 0 || File.Exists(WindowsRecoveryJournalPlatform.JournalPath))
             {
@@ -387,6 +400,149 @@ namespace VeyloraRx.Tools
             }
 
             return true;
+        }
+
+        /// <summary>Restricts guard failure injection to one verified child of the hosted probe's packaged desktop.</summary>
+        internal static partial class GuardChild
+        {
+            /// <summary>Captures a process handle before checking its parent, lifetime, image and session.</summary>
+            /// <param name="host">Live host created by the probe.</param>
+            /// <param name="image">Full packaged executable path.</param>
+            /// <returns>The only eligible live child with its process handle retained.</returns>
+            /// <exception cref="InvalidOperationException">The child is missing, ambiguous or no longer alive.</exception>
+            internal static Process Open(Process host, string image)
+            {
+                var candidates = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(image));
+                Process? selected = null;
+                try
+                {
+                    selected = SelectChild(candidates, host, image);
+                    return selected;
+                }
+                finally
+                {
+                    foreach (var candidate in candidates)
+                    {
+                        if (!ReferenceEquals(candidate, selected))
+                        {
+                            candidate.Dispose();
+                        }
+                    }
+                }
+            }
+
+            /// <summary>Rejects missing or ambiguous candidate sets before returning the guard.</summary>
+            /// <param name="candidates">Processes with the expected name.</param>
+            /// <param name="host">Live packaged desktop.</param>
+            /// <param name="image">Expected executable path.</param>
+            /// <returns>One live guard.</returns>
+            /// <exception cref="InvalidOperationException">The guard could not be identified uniquely.</exception>
+            private static Process SelectChild(Process[] candidates, Process host, string image)
+            {
+                Process? selected = null;
+                foreach (var candidate in candidates)
+                {
+                    if (candidate.Id == host.Id || candidate.SessionId != host.SessionId || !IsChild(candidate, host, image))
+                    {
+                        continue;
+                    }
+
+                    if (selected is not null)
+                    {
+                        throw new InvalidOperationException("Multiple packaged children of the test host.");
+                    }
+
+                    selected = candidate;
+                }
+
+                if (selected is null || selected.HasExited || host.HasExited)
+                {
+                    throw new InvalidOperationException("No live independent guard for the packaged host.");
+                }
+
+                return selected;
+            }
+
+            /// <summary>Retains a handle before validating process identity.</summary>
+            /// <param name="candidate">Process to check.</param>
+            /// <param name="host">Packaged desktop.</param>
+            /// <param name="image">Verified executable path.</param>
+            /// <returns>Whether the host created the packaged process.</returns>
+            private static bool IsChild(Process candidate, Process host, string image)
+            {
+                _ = candidate.SafeHandle;
+                return candidate.StartTime >= host.StartTime && string.Equals(candidate.MainModule?.FileName, image, StringComparison.OrdinalIgnoreCase)
+                    && CreatedBy(candidate.Id, host.Id);
+            }
+
+            /// <summary>Checks the parent recorded by Windows while both process handles are retained.</summary>
+            /// <param name="child">Guard candidate.</param>
+            /// <param name="parent">Test host.</param>
+            /// <returns>Whether the process snapshot confirms the relationship.</returns>
+            private static bool CreatedBy(int child, int parent)
+            {
+                const uint Processes = 2;
+                using var snapshot = CreateToolhelp32Snapshot(Processes, 0);
+                var entry = new ProcessEntry { Size = (uint)Marshal.SizeOf<ProcessEntry>() };
+                if (snapshot.IsInvalid || !Process32First(snapshot, ref entry))
+                {
+                    return false;
+                }
+
+                do
+                {
+                    if (entry.Id == child)
+                    {
+                        return entry.Parent == parent;
+                    }
+                }
+                while (Process32Next(snapshot, ref entry));
+
+                return false;
+            }
+
+            /// <summary>Opens a read-only process snapshot.</summary>
+            /// <param name="flags">Snapshot contents.</param>
+            /// <param name="process">Ignored for a process list.</param>
+            /// <returns>Owned snapshot handle.</returns>
+            [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+            [LibraryImport("kernel32.dll")]
+            private static partial SafeFileHandle CreateToolhelp32Snapshot(uint flags, uint process);
+
+            /// <summary>Reads the first process record.</summary>
+            /// <param name="snapshot">Process list.</param>
+            /// <param name="entry">Sized output record.</param>
+            /// <returns>Whether the record is available.</returns>
+            [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+            [LibraryImport("kernel32.dll", EntryPoint = "Process32FirstW")]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            private static partial bool Process32First(SafeFileHandle snapshot, ref ProcessEntry entry);
+
+            /// <summary>Reads the next process record.</summary>
+            /// <param name="snapshot">Process list.</param>
+            /// <param name="entry">Sized output record.</param>
+            /// <returns>Whether the record is available.</returns>
+            [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+            [LibraryImport("kernel32.dll", EntryPoint = "Process32NextW")]
+            [return: MarshalAs(UnmanagedType.Bool)]
+            private static partial bool Process32Next(SafeFileHandle snapshot, ref ProcessEntry entry);
+
+            /// <summary>Selected fields in the complete Windows x64 PROCESSENTRY32W buffer.</summary>
+            [StructLayout(LayoutKind.Explicit, Size = 568)]
+            private readonly struct ProcessEntry
+            {
+                /// <summary>Gets the native record size in bytes.</summary>
+                [field: FieldOffset(0)]
+                internal uint Size { get; init; }
+
+                /// <summary>Gets the process identifier.</summary>
+                [field: FieldOffset(8)]
+                internal uint Id { get; init; }
+
+                /// <summary>Gets the creating process identifier.</summary>
+                [field: FieldOffset(32)]
+                internal uint Parent { get; init; }
+            }
         }
     }
 }

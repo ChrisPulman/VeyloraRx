@@ -75,7 +75,7 @@ jobs:
           VEYLORARX_RUNNER: ${{ runner.environment }}
         run: dotnet run tools/ProbeCommands.cs
 
-      - name: Verify real Explorer recovery after packaged host loss
+      - name: Verify real Explorer recovery after guard and host loss
         timeout-minutes: 4
         env:
           VEYLORARX_RUNNER: ${{ runner.environment }}
