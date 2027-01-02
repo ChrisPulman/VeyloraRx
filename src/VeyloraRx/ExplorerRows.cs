@@ -30,11 +30,23 @@ internal sealed class ExplorerRows(int command, (string Label, string Digit) men
     /// <summary>Full-width filenames with a metadata subtitle.</summary>
     internal static readonly ExplorerRows Tiles = new(Desktop.ViewTiles, ("&Tiles", "7"), 74, "View (Tiles)", "\uECA5", large: true, wide: true);
 
-    /// <summary>Indexes layouts by contiguous native command identifier.</summary>
-    private static readonly ExplorerRows[] Cycle = [Details, Compact, Content, List, Tiles];
+    /// <summary>Small icons arranged in a grid.</summary>
+    internal static readonly ExplorerRows SmallIcons = new(Desktop.ViewSmallIcons, ("&Small icons", "4"), 56, "View (Small icons)", "\uE80A", wide: true) { IconSize = 16 };
+
+    /// <summary>Medium icons arranged in a grid.</summary>
+    internal static readonly ExplorerRows MediumIcons = new(Desktop.ViewMediumIcons, ("&Medium icons", "3"), 88, "View (Medium icons)", "\uE80A", wide: true) { IconSize = 48 };
+
+    /// <summary>Large icons arranged in a grid.</summary>
+    internal static readonly ExplorerRows LargeIcons = new(Desktop.ViewLargeIcons, ("Lar&ge icons", "2"), 138, "View (Large icons)", "\uE80A", wide: true) { IconSize = 96 };
+
+    /// <summary>Extra-large icons arranged in a grid.</summary>
+    internal static readonly ExplorerRows ExtraLargeIcons = new(Desktop.ViewExtraLargeIcons, ("E&xtra large icons", "1"), 202, "View (Extra large icons)", "\uE80A", wide: true) { IconSize = 160 };
+
+    /// <summary>Orders layouts for toolbar cycling.</summary>
+    private static readonly ExplorerRows[] Cycle = [Details, Compact, Content, List, Tiles, SmallIcons, MediumIcons, LargeIcons, ExtraLargeIcons];
 
     /// <summary>Orders the View menu independently of toolbar cycling.</summary>
-    private static readonly ExplorerRows[] Choices = [List, Details, Tiles, Content, Compact];
+    private static readonly ExplorerRows[] Choices = [ExtraLargeIcons, LargeIcons, MediumIcons, SmallIcons, List, Details, Tiles, Content, Compact];
 
     /// <summary>Gets all menu entries without creating an enumerator object.</summary>
     internal static ReadOnlySpan<ExplorerRows> MenuItems => Choices;
@@ -60,20 +72,28 @@ internal sealed class ExplorerRows(int command, (string Label, string Digit) men
     /// <summary>Gets a value indicating whether to span the metadata columns.</summary>
     internal bool Wide => wide;
 
+    /// <summary>Gets the unscaled grid icon size, or zero for a row layout.</summary>
+    internal int IconSize { get; private init; }
+
     /// <summary>Gets the next presentation in the View cycle.</summary>
-    internal ExplorerRows Next => Cycle[(command - Desktop.ViewDetails + 1) % Cycle.Length];
+    internal ExplorerRows Next => Cycle[(Index(command) + 1) % Cycle.Length];
 
     /// <summary>Gets the previous presentation in the View cycle.</summary>
-    internal ExplorerRows Previous => Cycle[(command - Desktop.ViewDetails + Cycle.Length - 1) % Cycle.Length];
+    internal ExplorerRows Previous => Cycle[(Index(command) + Cycle.Length - 1) % Cycle.Length];
 
     /// <summary>Gets the assigned virtual key or a sentinel for a menu-only view.</summary>
     private int Key { get; } = menu.Digit.Length == 0 ? -1 : menu.Digit[0];
 
+    /// <summary>Tests both reserved view command ranges.</summary>
+    /// <param name="id">Native menu command.</param>
+    /// <returns>Whether this command selects a presentation.</returns>
+    internal static bool IsView(int id) => id is >= Desktop.ViewDetails and <= Desktop.ViewTiles or >= Desktop.ViewSmallIcons and <= Desktop.ViewExtraLargeIcons;
+
     /// <summary>Looks up a validated native menu command.</summary>
-    /// <param name="id">Command in the contiguous view range.</param>
+    /// <param name="id">Command in either view range.</param>
     /// <returns>The layout selected by the menu.</returns>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    internal static ExplorerRows FromCommand(int id) => Cycle[id - Desktop.ViewDetails];
+    internal static ExplorerRows FromCommand(int id) => Cycle[Index(id)];
 
     /// <summary>Matches a digit to the shortcut shown in the native View menu.</summary>
     /// <param name="key">Virtual key pressed with Control and Shift.</param>
@@ -90,4 +110,9 @@ internal sealed class ExplorerRows(int command, (string Label, string Digit) men
 
         return null;
     }
+
+    /// <summary>Maps the two non-overlapping command ranges onto toolbar order.</summary>
+    /// <param name="id">Validated view command.</param>
+    /// <returns>Zero-based cycle index.</returns>
+    private static int Index(int id) => id <= Desktop.ViewTiles ? id - Desktop.ViewDetails : id - Desktop.ViewSmallIcons + (Desktop.ViewTiles - Desktop.ViewDetails + 1);
 }

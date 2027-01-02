@@ -612,7 +612,7 @@ internal sealed partial class Desktop
         private void SetView(ExplorerRows rows)
         {
             _rows = rows;
-            _ = SendMessage(_list, ItemHeight, 0, _colors.Scale(rows.Height));
+            ConfigureList(rows);
             Arrange();
         }
 

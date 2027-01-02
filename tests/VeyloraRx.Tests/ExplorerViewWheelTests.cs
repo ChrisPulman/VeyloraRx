@@ -15,7 +15,7 @@ public sealed partial class DesktopTests
     public async Task ExplorerViewWheel()
     {
         var trace = await SessionTrace(CheckExplorerViewWheel);
-        await Assert.That(trace).IsEqualTo("True:30|True:38|True:38|True:30|True:38|True:38|False:38|False:38|False:38|False:38|True|True");
+        await Assert.That(trace).IsEqualTo("True:30|True:38|True:38|True:30|True:56|True:38|False:38|False:38|False:38|False:38|True|True");
     }
 
     /// <summary>Routes wheel messages to two independent file lists.</summary>
@@ -47,6 +47,7 @@ public sealed partial class DesktopTests
         string Wheel(int delta, int modifiers = Control, nint target = 0)
         {
             var consumed = fixture.Host.RouteKey(new() { Window = target == 0 ? list : target, Message = 0x20A, Word = ((nuint)(ushort)(short)delta << 16) | (uint)modifiers }, out _);
+            list = GetDlgItem(first.Window, Desktop.FolderList);
             return $"{consumed}:{SendMessage(list, 0x1A1, 0, 0)}";
         }
 

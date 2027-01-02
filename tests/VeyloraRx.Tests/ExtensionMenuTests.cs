@@ -47,12 +47,24 @@ public sealed partial class DesktopTests
         Show(browser.Window, list);
         var initiallyChecked = observed;
         var ready = browser.Ready && peer.Ready;
-        int[] layouts = [Desktop.ViewCompact, Desktop.ViewContent, Desktop.ViewList, Desktop.ViewTiles, Desktop.ViewDetails];
+        int[] layouts =
+        [
+            Desktop.ViewCompact,
+            Desktop.ViewContent,
+            Desktop.ViewList,
+            Desktop.ViewTiles,
+            Desktop.ViewSmallIcons,
+            Desktop.ViewMediumIcons,
+            Desktop.ViewLargeIcons,
+            Desktop.ViewExtraLargeIcons,
+            Desktop.ViewDetails,
+        ];
         var hidden = true;
         foreach (var layout in layouts)
         {
             requested = layout;
             Show(browser.Window, list);
+            list = GetDlgItem(browser.Window, Desktop.FolderList);
             hidden &= !observed;
             _ = InvalidateRect(list, 0, 0);
             _ = UpdateWindow(list);

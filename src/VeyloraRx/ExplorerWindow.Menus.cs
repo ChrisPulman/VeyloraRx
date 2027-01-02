@@ -25,6 +25,18 @@ internal sealed partial class Desktop
     /// <summary>Show names with a subtitle.</summary>
     internal const int ViewTiles = 12;
 
+    /// <summary>Show a grid of small icons.</summary>
+    internal const int ViewSmallIcons = 46;
+
+    /// <summary>Show a grid of medium icons.</summary>
+    internal const int ViewMediumIcons = 47;
+
+    /// <summary>Show a grid of large icons.</summary>
+    internal const int ViewLargeIcons = 48;
+
+    /// <summary>Show a grid of extra-large icons.</summary>
+    internal const int ViewExtraLargeIcons = 49;
+
     /// <summary>Order from low to high.</summary>
     internal const int SortAscending = 13;
 
@@ -244,7 +256,7 @@ internal sealed partial class Desktop
         /// <param name="command">Enabled command.</param>
         private void ApplyPopupCommand(int command)
         {
-            if (command is >= ViewDetails and <= ViewTiles)
+            if (ExplorerRows.IsView(command))
             {
                 SetView(ExplorerRows.FromCommand(command));
             }

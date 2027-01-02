@@ -134,6 +134,9 @@ public sealed partial class DesktopTests
         const int SharedIcon = 32_512;
         using var image = new Windows.ApplicationIcon(LoadIcon(0, SharedIcon), static _ => true);
         var row = new Tile("Fixture", RoutingLaunchVerb, "application");
+        var layout = new ExplorerLayout(grid, colors, false);
+        colors.ExplorerRow(item, layout, row, default, image, ExplorerRows.LargeIcons, (true, true));
+        colors.ExplorerRow(item, layout, row, default, null, ExplorerRows.SmallIcons, (false, false));
         colors.Result(in item, row, false, image);
         colors.Button(in item, row.Title, true, image);
         colors.Panel(context, in grid, ShellPage.Pins, row, 1, "Display", image);

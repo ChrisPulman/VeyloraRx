@@ -15,7 +15,7 @@ public sealed partial class DesktopTests
     public async Task ExplorerViewShortcuts()
     {
         var trace = await SessionTrace(CheckExplorerViewShortcuts);
-        await Assert.That(trace).IsEqualTo("True:34:38|True:38:38|True:74:38|True:62:38|True:62:38|False:62:38|False:62:38|False:62:38|False:62:38|True|True|62:38");
+        await Assert.That(trace).IsEqualTo("True:34:38|True:38:38|True:74:38|True:62:38|True:62:38|True:56:38|False:56:38|False:56:38|False:56:38|True|True|56:38");
     }
 
     /// <summary>Checks warmed menu, gesture and catalogue lookups on the calling thread.</summary>
@@ -157,7 +157,11 @@ public sealed partial class DesktopTests
             host.RouteKey(new() { Window = list, Message = message, Word = (nuint)key, Data = data }, out _);
         nint RowHeight(nint target) => SendMessage(target, GetHeight, 0, 0);
 
-        string View(bool consumed) => $"{consumed}:{RowHeight(list)}:{RowHeight(otherList)}";
+        string View(bool consumed)
+        {
+            list = GetDlgItem(first.Window, Desktop.FolderList);
+            return $"{consumed}:{RowHeight(list)}:{RowHeight(otherList)}";
+        }
 
         List<string> trace = [View(Press('5')), View(Press('6')), View(Press('7')), View(Press('8')), View(Press('5', Repeat)), View(Press('4')), View(Press('9'))];
         fixture.WindowsDown = true;

@@ -90,7 +90,8 @@ public sealed partial class DesktopTests
         trace.Add(NavigateTo(list, Tab, fixture.Data).ToString());
         fixture.ShiftDown = true;
         trace.Add(NavigateTo(address, Tab, fixture.Child).ToString());
-        trace.Add((!Press(list, 'W') && !Press(list, '1')).ToString());
+        trace.Add((!Press(list, 'W') && Press(list, '1') && browser.Directory == fixture.Child && browser.ColumnWidth > 0).ToString());
+        list = GetDlgItem(browser.Window, Desktop.FolderList);
         fixture.ShiftDown = false;
         trace.Add(NavigateTo(list, '1', fixture.Data).ToString());
         trace.Add(NavigateTo(list, '9', fixture.Child).ToString());
