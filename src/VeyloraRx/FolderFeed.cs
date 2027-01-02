@@ -54,6 +54,9 @@ internal sealed class FolderFeed
     /// <summary>Whether a query or filesystem change needs projection even if roots are unchanged.</summary>
     private bool _project;
 
+    /// <summary>Whether a failed native stream must be replaced before the next scan.</summary>
+    private bool _rewatch;
+
     /// <summary>Whether the current worker is obtaining metadata shared by all projections.</summary>
     private bool _reading;
 
@@ -64,8 +67,8 @@ internal sealed class FolderFeed
     /// <summary>Gets the connected volume provider.</summary>
     internal Func<string[]> Roots { get; init; } = DriveScan.Roots;
 
-    /// <summary>Gets the native watch subscription.</summary>
-    internal Func<string, Action, IDisposable> Watch { get; init; } = Observe;
+    /// <summary>Gets or sets the native watch subscription before the worker starts.</summary>
+    internal Func<string, Action, Action, IDisposable> Watch { get; set; } = Observe;
 
     /// <summary>Gets or sets the directory reader before the worker starts.</summary>
     internal Func<string, FolderOrder, bool, int, CancellationToken, FolderSnapshot> Read { get; set; } = FolderSnapshot.Read;
@@ -73,23 +76,25 @@ internal sealed class FolderFeed
     /// <summary>Subscribes before reading to close the enumeration gap.</summary>
     /// <param name="path">Directory path.</param>
     /// <param name="invalidate">Coalesced change callback.</param>
+    /// <param name="failed">Lost or interrupted watch signal.</param>
     /// <returns>Owned subscription.</returns>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    internal static IDisposable Observe(string path, Action invalidate) =>
-        Subscribe(new(path) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite | NotifyFilters.Attributes }, invalidate);
+    internal static IDisposable Observe(string path, Action invalidate, Action failed) =>
+        Subscribe(new(path) { NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.Size | NotifyFilters.LastWrite | NotifyFilters.Attributes }, invalidate, failed);
 
     /// <summary>Attaches all notifications before enabling events.</summary>
     /// <param name="watcher">Owned watcher.</param>
     /// <param name="invalidate">Reload signal.</param>
+    /// <param name="failed">Lost or interrupted watch signal.</param>
     /// <returns>Subscription.</returns>
-    internal static IDisposable Subscribe(FileSystemWatcher watcher, Action invalidate)
+    internal static IDisposable Subscribe(FileSystemWatcher watcher, Action invalidate, Action failed)
     {
         FileSystemEventHandler changed = (_, _) => invalidate();
         watcher.Created += changed;
         watcher.Deleted += changed;
         watcher.Renamed += (_, _) => invalidate();
         watcher.Changed += changed;
-        watcher.Error += (_, _) => invalidate();
+        watcher.Error += (_, _) => failed();
         try
         {
             watcher.EnableRaisingEvents = true;
@@ -175,12 +180,7 @@ internal sealed class FolderFeed
                     }
 
                     places = roots;
-                    if (request.Path != observed)
-                    {
-                        watcher?.Dispose();
-                        watcher = TryWatch(request.Path);
-                        observed = request.Path;
-                    }
+                    UpdateWatch(request.Path, update.Rewatch, ref observed, ref watcher, ref snapshot);
 
                     PublishView(request, ref snapshot, places, scan.Token);
                 }
@@ -263,6 +263,25 @@ internal sealed class FolderFeed
         _ = _wake.Writer.TryWrite(true);
     }
 
+    /// <summary>Reattaches after a lost stream and discards metadata collected without a subscription.</summary>
+    /// <param name="path">Requested path.</param>
+    /// <param name="failed">Whether the previous stream failed.</param>
+    /// <param name="observed">Successfully observed path.</param>
+    /// <param name="watcher">Current lease.</param>
+    /// <param name="snapshot">Retained metadata.</param>
+    private void UpdateWatch(string path, bool failed, ref string observed, ref IDisposable? watcher, ref FolderSnapshot? snapshot)
+    {
+        if (!failed && path == observed)
+        {
+            return;
+        }
+
+        watcher?.Dispose();
+        watcher = TryWatch(path);
+        observed = watcher is null ? string.Empty : path;
+        snapshot = null;
+    }
+
     /// <summary>Returns a watcher when supported by the volume.</summary>
     /// <param name="path">Current directory.</param>
     /// <returns>Subscription or null.</returns>
@@ -270,11 +289,22 @@ internal sealed class FolderFeed
     {
         try
         {
-            return path.Length == 0 ? null : Watch(path, Invalidate);
+            return path.Length == 0 ? null : Watch(path, Invalidate, WatchFailed);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException or System.ComponentModel.Win32Exception)
         {
             return null;
+        }
+    }
+
+    /// <summary>Schedules reattachment on the worker so the native callback never opens a directory.</summary>
+    private void WatchFailed()
+    {
+        lock (_gate)
+        {
+            _rewatch = true;
+            _scan?.Cancel();
+            ScheduleReload();
         }
     }
 
@@ -286,12 +316,13 @@ internal sealed class FolderFeed
     private (string Path, FolderOrder Order, bool Hidden, string Filter, long Revision, bool Reverse, DriveCatalog? Catalog) Take(
         CancellationTokenSource scan,
         ref FolderSnapshot? snapshot,
-        out (Lazy<Tile[]>? Locations, bool Project) update)
+        out (Lazy<Tile[]>? Locations, bool Project, bool Rewatch) update)
     {
         lock (_gate)
         {
             _scan = scan;
-            update = (_locations, _project);
+            update = (_locations, _project, _rewatch);
+            _rewatch = false;
             _project = false;
             if (_dirty)
             {

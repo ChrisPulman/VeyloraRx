@@ -851,9 +851,6 @@ internal sealed partial class Desktop
             _folderRevision = _feed.RefreshAfterTransfer();
         }
 
-        foreach (var window in _explorers.Values)
-        {
-            window.TransferFinished(message, rename.Source, rename.Name);
-        }
+        _transferCompletion.OnNext((message, rename.Source, rename.Name));
     }
 }

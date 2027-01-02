@@ -125,8 +125,13 @@ public sealed partial class DesktopTests
         if (!SpinWait.SpinUntil(
             () =>
             {
+                if (fixture.Revision <= previous)
+                {
+                    return false;
+                }
+
                 fixture.Host.Drain();
-                return fixture.Revision > previous && fixture.Count == count;
+                return fixture.Count == count;
             },
             TimeSpan.FromSeconds(TimeoutSeconds)))
         {

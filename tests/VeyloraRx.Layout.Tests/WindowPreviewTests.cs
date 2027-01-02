@@ -129,6 +129,19 @@ public sealed class WindowPreviewTests
         await Assert.That(native.RemoveCount).IsEqualTo(stage >= Value4 && stage != Value5 ? 1 : 0);
     }
 
+    /// <summary>Rejects pseudo-handles before a call to the desktop compositor.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task InvalidHandlesNeverReachCompositor()
+    {
+        var native = new FakeNative();
+        using var preview = new WindowPreview(native);
+        var area = new DisplayBounds(0, 0, Value100, Value100);
+        await Assert.That(preview.Show(-1, Value2, area)).IsFalse();
+        await Assert.That(preview.Show(1, -1, area)).IsFalse();
+        await Assert.That(native.RegisterCount).IsEqualTo(0);
+    }
+
     /// <summary>Verifies the DWM native property order, including padding after the opacity byte.</summary>
     /// <returns>Asynchronous assertions.</returns>
     [Test]

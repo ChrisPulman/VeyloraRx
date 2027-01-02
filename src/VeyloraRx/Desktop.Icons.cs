@@ -75,10 +75,7 @@ internal sealed partial class Desktop
         }
 
         var full = _icons.AtCapacity;
-        foreach (var window in _explorers.Values)
-        {
-            window.RepaintIcons(full);
-        }
+        _iconChanges.OnNext(full);
 
         if (State.IsOpen)
         {

@@ -2,6 +2,7 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using ReactiveUI.Primitives.Signals;
 using static VeyloraRx.NativeMethods;
 
 namespace VeyloraRx;
@@ -9,6 +10,15 @@ namespace VeyloraRx;
 /// <summary>Shares the icon cache, drive index and UI queue across independent top-level browsers.</summary>
 internal sealed partial class Desktop
 {
+    /// <summary>Reports whether an icon miss could evict another entry.</summary>
+    private readonly Signal<bool> _iconChanges = new();
+
+    /// <summary>Publishes the shared transfer label on the UI thread.</summary>
+    private readonly Signal<string> _transferProgress = new();
+
+    /// <summary>Delivers completion and optional rename information to each live view.</summary>
+    private readonly Signal<(string? Error, string Source, string? Renamed)> _transferCompletion = new();
+
     /// <summary>Live file windows, addressed by their own top-level handles.</summary>
     private readonly Dictionary<nint, ExplorerWindow> _explorers = [];
 

@@ -2,6 +2,7 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using ReactiveUI.Primitives;
 using VeyloraRx.Shelf;
 using static VeyloraRx.NativeMethods;
 
@@ -42,6 +43,21 @@ internal sealed partial class Desktop
 
         /// <summary>Last physical client size.</summary>
         private NativeRect _client;
+
+        /// <summary>Window subscription to cloud location changes.</summary>
+        private IDisposable? _locationsSubscription;
+
+        /// <summary>Window subscription to drive changes.</summary>
+        private IDisposable? _drivesSubscription;
+
+        /// <summary>Icon cache invalidation subscription.</summary>
+        private IDisposable? _iconsSubscription;
+
+        /// <summary>Transfer footer subscription.</summary>
+        private IDisposable? _progressSubscription;
+
+        /// <summary>Folder refresh subscription after a transfer.</summary>
+        private IDisposable? _completionSubscription;
 
         /// <summary>Current directory observer.</summary>
         private FolderFeed? _feed;
@@ -153,6 +169,11 @@ internal sealed partial class Desktop
 
             _view.Badges?.Retire();
             CancelDrag();
+            _locationsSubscription?.Dispose();
+            _drivesSubscription?.Dispose();
+            _iconsSubscription?.Dispose();
+            _progressSubscription?.Dispose();
+            _completionSubscription?.Dispose();
             _stop.Cancel();
             _feed?.Stop();
             if (_host._explorers.Count == 0)
@@ -176,6 +197,11 @@ internal sealed partial class Desktop
             const uint InputStyle = 0x50010080;
             const uint Limit = 0xC5;
             _feed = _host.OpenFeed((generation, view) => _host.Enqueue(() => Publish(generation, view)));
+            _locationsSubscription = _host._locationChanges.Subscribe(_feed.SetLocations);
+            _drivesSubscription = _host._driveChanges.Subscribe(RefreshIndex);
+            _iconsSubscription = _host._iconChanges.Subscribe(RepaintIcons);
+            _progressSubscription = _host._transferProgress.Subscribe(TransferChanged);
+            _completionSubscription = _host._transferCompletion.Subscribe(result => TransferFinished(result.Error, result.Source, result.Renamed));
             _host.RefreshLocations();
             _edit = _host.Child(Window, EditId, string.Empty, "Edit", InputStyle);
             _address = _host.Child(Window, Address, string.Empty, "Edit", InputStyle);
@@ -202,11 +228,6 @@ internal sealed partial class Desktop
             _ = SetFocus(_list);
         }
 
-        /// <summary>Queues a shared sync root update without changing the selected tab.</summary>
-        /// <param name="locations">Account discovery for this refresh.</param>
-        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-        internal void SetLocations(Lazy<Tile[]> locations) => _feed!.SetLocations(locations);
-
         /// <summary>Republishes drive results after a device or shared index change.</summary>
         /// <param name="deviceChanged">Refresh drive names on hardware changes.</param>
         internal void RefreshIndex(bool deviceChanged = false)
@@ -225,18 +246,9 @@ internal sealed partial class Desktop
         {
             _view.FollowRename(source, renamed);
             _status = error ?? "Operation completed";
-            TransferChanged();
+            TransferChanged(_host.TransferLabel);
             _generation = _feed!.RefreshAfterTransfer();
             Repaint();
-        }
-
-        /// <summary>Updates only the footer and its keyboard-accessible cancel button.</summary>
-        internal unsafe void TransferChanged()
-        {
-            var cancel = GetDlgItem(Window, CancelTransferButton);
-            _ = ShowWindow(cancel, _host.TransferLabel is null ? Hide : ShowWithoutActivation);
-            var footer = _client with { Top = _layout.Results.Bottom };
-            _ = InvalidateRect(Window, (nint)(&footer), 0);
         }
 
         /// <summary>Paints visible rows and the details pane.</summary>
@@ -313,6 +325,16 @@ internal sealed partial class Desktop
             }
         }
 
+        /// <summary>Updates only the footer and its keyboard-accessible cancel button.</summary>
+        /// <param name="label">Active transfer label, cleared when idle.</param>
+        private unsafe void TransferChanged(string? label)
+        {
+            var cancel = GetDlgItem(Window, CancelTransferButton);
+            _ = ShowWindow(cancel, label is null ? Hide : ShowWithoutActivation);
+            var footer = _client with { Top = _layout.Results.Bottom };
+            _ = InvalidateRect(Window, (nint)(&footer), 0);
+        }
+
         /// <summary>Consumes an initial selection only after its matching generation arrives.</summary>
         /// <param name="view">Current rows.</param>
         private void ResetRows(FolderView view)
@@ -368,7 +390,7 @@ internal sealed partial class Desktop
             MoveControl(GetDlgItem(Window, ActionButton), _layout.Action);
             MoveControl(GetDlgItem(Window, Exposure), _layout.Close);
             MoveControl(GetDlgItem(Window, CancelTransferButton), _layout.Cancel);
-            TransferChanged();
+            TransferChanged(_host.TransferLabel);
             _ = SendMessage(_edit, SetFont, (nuint)_colors.Font, 1);
             _ = SendMessage(_address, SetFont, (nuint)_colors.Font, 1);
             SetView(_rows);

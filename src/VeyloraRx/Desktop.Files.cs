@@ -2,6 +2,8 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using ReactiveUI.Primitives;
+using ReactiveUI.Primitives.Signals;
 using VeyloraRx.Core;
 using VeyloraRx.Shelf;
 using static VeyloraRx.NativeMethods;
@@ -41,8 +43,23 @@ internal sealed partial class Desktop
     /// <summary>Maximum number of paths captured on the window thread.</summary>
     private const int MaximumItems = 1024;
 
+    /// <summary>Publishes shared account discovery to active file lists on the UI thread.</summary>
+    private readonly Signal<Lazy<Tile[]>> _locationChanges = new();
+
+    /// <summary>Publishes drive refreshes on the UI thread. True indicates a device change.</summary>
+    private readonly Signal<bool> _driveChanges = new();
+
+    /// <summary>One native directory watcher per active path across compact and standalone lists.</summary>
+    private readonly FolderWatchHub _folderWatches = new(FolderFeed.Observe);
+
     /// <summary>Scratch keys for shifted selections shared across the desktop thread.</summary>
     private readonly HashSet<(string Name, bool Folder)> _selectionKeys = [];
+
+    /// <summary>Compact list subscription to sync root changes.</summary>
+    private IDisposable? _compactLocations;
+
+    /// <summary>Compact list subscription to drive changes.</summary>
+    private IDisposable? _compactDrives;
 
     /// <summary>Number of selected compact rows. One follows the launcher's reactive index.</summary>
     private int _compactCount = 1;
@@ -150,18 +167,13 @@ internal sealed partial class Desktop
     /// <summary>Shares one worker-side discovery with the launcher and all independent windows.</summary>
     internal void RefreshLocations()
     {
-        if (_feed is null && _explorers.Count == 0)
+        if (!_locationChanges.HasObservers)
         {
             return;
         }
 
         _storage?.Reset();
-        var locations = new Lazy<Tile[]>(CloudFolders);
-        _feed?.SetLocations(locations);
-        foreach (var browser in _explorers.Values)
-        {
-            browser.SetLocations(locations);
-        }
+        _locationChanges.OnNext(new(CloudFolders));
     }
 
     /// <summary>Changes location without synchronous disk access.</summary>
@@ -194,6 +206,7 @@ internal sealed partial class Desktop
     internal FolderFeed OpenFeed(Action<long, FolderView> publish)
     {
         var feed = CreateFeed(publish);
+        feed.Watch = _folderWatches.Subscribe;
         var omit = _omitStaging ??= name => name == Volatile.Read(ref _meter)?.StagingName;
         feed.Read = (path, order, hidden, limit, token) => FolderSnapshot.Read(path, order, hidden, limit, omit, token);
         return feed;
@@ -564,6 +577,8 @@ internal sealed partial class Desktop
         var token = _folderLifetime.Token;
         var feed = OpenFeed((revision, view) => Enqueue(() => PublishFiles(revision, view, token)));
         _feed = feed;
+        _compactLocations = _locationChanges.Subscribe(feed.SetLocations);
+        _compactDrives = _driveChanges.Subscribe(RefreshCompactIndex);
         RefreshLocations();
         _ = Task.Run(() => feed.RunAsync(token), token);
         Navigate(_directory);
@@ -575,6 +590,10 @@ internal sealed partial class Desktop
         _compactCount = 1;
         _menuPaths = [];
         _menuFolders = [];
+        _compactLocations?.Dispose();
+        _compactLocations = null;
+        _compactDrives?.Dispose();
+        _compactDrives = null;
         _folderLifetime?.Cancel();
         _folderLifetime?.Dispose();
         _folderLifetime = null;

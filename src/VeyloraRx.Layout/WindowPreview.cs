@@ -114,7 +114,7 @@ public sealed class WindowPreview : IDisposable
     /// <param name="width">Panel width.</param>
     /// <param name="height">Panel height.</param>
     /// <returns>Whether usable.</returns>
-    private static bool IsValid(nint destination, nint source, long width, long height) => destination != 0 && source != 0 && width > 0 && height > 0;
+    private static bool IsValid(nint destination, nint source, long width, long height) => destination is not (0 or -1) && source is not (0 or -1) && width > 0 && height > 0;
 
     /// <summary>Updates DWM only when the placement changes. The compositor keeps the image live.</summary>
     /// <param name="rectangle">Fitted client coordinates.</param>

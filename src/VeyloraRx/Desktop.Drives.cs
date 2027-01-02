@@ -35,12 +35,7 @@ internal sealed partial class Desktop
         }
 
         RefreshLocations();
-        foreach (var explorer in _explorers.Values)
-        {
-            explorer.RefreshIndex(true);
-        }
-
-        _feed?.Invalidate();
+        _driveChanges.OnNext(true);
     }
 
     /// <summary>Coalesces bursts of file changes onto one window message.</summary>
@@ -126,6 +121,16 @@ internal sealed partial class Desktop
         }
     }
 
+    /// <summary>Refreshes the compact projection when its source changes.</summary>
+    /// <param name="deviceChanged">Whether the set of connected drives changed.</param>
+    private void RefreshCompactIndex(bool deviceChanged)
+    {
+        if (deviceChanged || _driveFilter)
+        {
+            _feed!.Invalidate();
+        }
+    }
+
     /// <summary>Reissues only the current file query. No worker reads window state.</summary>
     private void PublishDrives()
     {
@@ -137,15 +142,7 @@ internal sealed partial class Desktop
             Refresh();
         }
 
-        foreach (var explorer in _explorers.Values)
-        {
-            explorer.RefreshIndex();
-        }
-
-        if (_driveFilter)
-        {
-            _feed!.Invalidate();
-        }
+        _driveChanges.OnNext(false);
 
         if (!_requested.Files)
         {

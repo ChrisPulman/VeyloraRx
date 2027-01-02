@@ -4,6 +4,20 @@
 
 The measurements and archived logs below came from development builds before the application rename. The commands use the current executable names. See [verification results](Verification.md) for the tested VeyloraRx build and its binary sizes.
 
+## Shared event delivery
+
+Publish [ProfileSignals](../tools/ProfileSignals.cs) with `dotnet publish tools/ProfileSignals.cs -c Release -r win-x64 -o artifacts/signals` and run `artifacts\signals\ProfileSignals.exe`. These local x64 medians cover three runs with 10,000 warmups and one million broadcasts per case. Each listener updates a counter. Both approaches allocated zero managed bytes per warmed broadcast on the calling thread.
+
+| Listeners | Dictionary traversal | ReactiveUI.Primitives signal |
+| ---: | ---: | ---: |
+| 1 | 5.19 ns | 2.29 ns |
+| 2 | 9.34 ns | 8.10 ns |
+| 8 | 34.00 ns | 15.25 ns |
+
+The same tool added and disposed a pair of subscriptions 100,000 times, with eight existing listeners on one signal and none on the other. Direct ownership took 162.85 ns and 176 bytes per pair, a new list took 147.28 ns and 264 bytes, and a disposable set took 188.88 ns and 216 bytes. Fixed fields keep the lifetime explicit and minimize allocation for a known subscription count.
+
+The measurements isolate synchronous dispatch and subscription management. They exclude OS event creation, scheduling, I/O, painting and startup. Timing varies with machine load and listener work.
+
 ## Short and Unicode filename search
 
 The [grouped filename probe](#grouped-filename-search) below now includes more short queries. On Windows x64, the same extended Native AOT probe ran against `6bd0bf8` and the new index using local ReactiveDB snapshot `940f6e062`. Each value is the median of three alternating run medians, with 21 timed samples after two warm-ups. Every query checked the first 24 results against an independent ordered scan.
