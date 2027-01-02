@@ -46,7 +46,7 @@ public static partial class DriveScan
     /// <returns>Accessible file paths.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static IEnumerable<string> Files(string root, Action gap, CancellationToken token) =>
-        Files(root, OpenDirectory, File.GetAttributes, gap, token);
+        StreamFiles(root, gap, null, token);
 
     /// <summary>Streams a live change while pruning superseded directories.</summary>
     /// <param name="root">Directory to traverse.</param>
@@ -55,7 +55,7 @@ public static partial class DriveScan
     /// <returns>Remaining file paths.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static IEnumerable<string> LiveFiles(string root, Func<string, bool> obsolete, CancellationToken token) =>
-        Files(root, OpenDirectory, File.GetAttributes, static () => { }, token, obsolete);
+        StreamFiles(root, static () => { }, obsolete, token);
 
     /// <summary>Isolates failures while probing the supplied volumes.</summary>
     /// <param name="getVolumes">The operating-system volume provider.</param>
@@ -153,6 +153,16 @@ public static partial class DriveScan
     /// <returns>The cloud state or an invalid state for arbitrary reparse points.</returns>
     internal static uint PlaceholderState(uint attributes, uint tag) =>
         (tag & 0xFFFF0FFF) == 0x9000001A ? NativeMethods.CfGetPlaceholderStateFromAttributeTag(attributes, tag) : uint.MaxValue;
+
+    /// <summary>Shares the native directory and attribute delegates between full and live scans.</summary>
+    /// <param name="root">Directory to traverse.</param>
+    /// <param name="gap">Incomplete traversal notification.</param>
+    /// <param name="obsolete">Optional watcher check.</param>
+    /// <param name="token">Scan lifetime.</param>
+    /// <returns>Files observed by this traversal.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static IEnumerable<string> StreamFiles(string root, Action gap, Func<string, bool>? obsolete, CancellationToken token) =>
+        Files(root, OpenDirectory, File.GetAttributes, gap, token, obsolete);
 
     /// <summary>Traverses using the supplied metadata providers with gap reporting.</summary>
     /// <param name="root">Directory to traverse.</param>
