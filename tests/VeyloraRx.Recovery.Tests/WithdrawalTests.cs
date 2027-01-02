@@ -21,10 +21,10 @@ public partial class PrivateDesktopTests
     public async Task WithdrawalAcknowledgement(int polls, bool success)
     {
         using var scenario = new GuardScenario { VisiblePolls = polls };
-        using var completed = new EventWaitHandle(false, EventResetMode.ManualReset, scenario.Journal.CompletionName);
+        scenario.OnWait = scenario.ObserveCompletion;
         var status = RecoveryGuard.Run(Environment.ProcessId, 1, 0x8001, scenario.Token, scenario.Operations);
         await Assert.That(status).IsEqualTo(success ? 0 : 1);
-        await Assert.That(completed.WaitOne(0)).IsEqualTo(success);
+        await Assert.That(scenario.Completion!.WaitOne(0)).IsEqualTo(success);
         await Assert.That(scenario.Released).IsTrue();
         await Assert.That(scenario.Withdrawals).IsEqualTo(1);
         await Assert.That(scenario.Unregistrations).IsEqualTo(1);

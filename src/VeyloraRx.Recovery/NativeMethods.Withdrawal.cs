@@ -84,8 +84,18 @@ internal static partial class NativeMethods
     private static partial nint GetAncestor(nint window, uint flags);
 
     /// <summary>Captures the trusted root, its owner and the requested operation.</summary>
-    /// <param name="Host">Primary bar handle.</param>
-    /// <param name="Process">Verified owner.</param>
-    /// <param name="Hide">Whether to request withdrawal.</param>
-    private readonly record struct SurfaceInspection(long Host, int Process, bool Hide);
+    /// <param name="host">Primary bar handle.</param>
+    /// <param name="process">Verified owner.</param>
+    /// <param name="hide">Whether to request withdrawal.</param>
+    private readonly struct SurfaceInspection(nint host, int process, bool hide)
+    {
+        /// <summary>Gets the primary bar handle.</summary>
+        internal nint Host { get; } = host;
+
+        /// <summary>Gets the verified owner process ID.</summary>
+        internal int Process { get; } = process;
+
+        /// <summary>Gets whether to request withdrawal.</summary>
+        internal bool Hide { get; } = hide;
+    }
 }

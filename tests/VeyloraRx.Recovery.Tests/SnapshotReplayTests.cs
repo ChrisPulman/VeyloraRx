@@ -42,10 +42,10 @@ public sealed class SnapshotReplayTests
         scenario.Platform.OwnerAlive = true;
         scenario.Platform.Match = match;
         await Assert.That(scenario.Journal.Prepare(owner, [new(1, owner, false)])).IsTrue();
-        using var acknowledged = new EventWaitHandle(false, EventResetMode.ManualReset, scenario.Journal.CompletionName);
+        scenario.OnWait = scenario.ObserveCompletion;
         var status = RecoveryGuard.Run(Environment.ProcessId, 1, 0x8001, scenario.Token, scenario.Operations);
         await Assert.That(status).IsEqualTo(1);
-        await Assert.That(acknowledged.WaitOne(0)).IsFalse();
+        await Assert.That(scenario.Completion!.WaitOne(0)).IsFalse();
         await Assert.That(scenario.Fallbacks).IsEqualTo(expectedFallbacks);
         await Assert.That(File.Exists(scenario.Path)).IsTrue();
         await Assert.That(scenario.Unregistrations).IsEqualTo(1);
