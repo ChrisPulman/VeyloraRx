@@ -8,7 +8,7 @@ using System.Runtime.InteropServices;
 
 namespace VeyloraRx.Events;
 
-/// <summary>Receives application inventory changes from the Shell's AppsFolder.</summary>
+/// <summary>Receives changes from a single virtual Shell folder.</summary>
 /// <remarks>
 /// Construct, consume messages, and dispose on the destination window's COM-initialized thread.
 /// The thread must run a Windows message loop. Shell notifications may be coalesced; the host
@@ -18,6 +18,12 @@ namespace VeyloraRx.Events;
 [DebuggerDisplay("Registered = {IsRegistered}")]
 public sealed partial class PackageEvents : IDisposable
 {
+    /// <summary>The virtual Applications folder.</summary>
+    private static readonly Guid AppsFolder = new("1e87508d-89c2-42f0-8a7e-645a0f50ca58");
+
+    /// <summary>The current user's virtual Recycle Bin.</summary>
+    private static readonly Guid RecycleBin = new("b7534046-3ecb-4c18-be4e-64cd4cb7d6ac");
+
     /// <summary>The native operations.</summary>
     private readonly IPackageEventNative _native;
 
@@ -37,10 +43,20 @@ public sealed partial class PackageEvents : IDisposable
     /// <param name="message">The notification message.</param>
     /// <param name="native">The native operations.</param>
     internal PackageEvents(nint window, uint message, IPackageEventNative native)
+        : this(window, message, native, AppsFolder)
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="PackageEvents"/> class for a virtual folder.</summary>
+    /// <param name="window">Destination window.</param>
+    /// <param name="message">Dedicated notification message.</param>
+    /// <param name="native">Shell operations.</param>
+    /// <param name="id">Known folder identifier.</param>
+    private PackageEvents(nint window, uint message, IPackageEventNative native, in Guid id)
     {
         ArgumentOutOfRangeException.ThrowIfZero(window);
         _native = native;
-        var result = native.GetAppsFolder(out var folder);
+        var result = native.GetFolder(in id, out var folder);
         try
         {
             if (result >= 0 && folder != 0)
@@ -57,10 +73,17 @@ public sealed partial class PackageEvents : IDisposable
     /// <summary>Gets whether Shell notification registration succeeded and has not been disposed.</summary>
     public bool IsRegistered => Volatile.Read(ref _registration) != 0;
 
+    /// <summary>Watches the session Recycle Bin without enumerating its contents.</summary>
+    /// <param name="window">Destination window.</param>
+    /// <param name="message">Dedicated notification message.</param>
+    /// <returns>One registration owned by the desktop thread.</returns>
+    public static PackageEvents WatchRecycleBin(nint window, uint message) =>
+        new(window, message, NativeMethods.Instance, RecycleBin);
+
     /// <summary>Consumes and releases the shared notification supplied with the registered message.</summary>
     /// <param name="word">The notification message's unmodified wParam.</param>
     /// <param name="data">The notification message's unmodified lParam.</param>
-    /// <returns>Whether the host should schedule an application inventory refresh.</returns>
+    /// <returns>Whether the host should schedule a refresh.</returns>
     /// <remarks>Call only for this registration's message, including messages queued before disposal.</remarks>
     public bool Consume(nuint word, nint data)
     {
@@ -93,15 +116,12 @@ public sealed partial class PackageEvents : IDisposable
     /// <summary>Direct, Native AOT-compatible Shell entry points.</summary>
     internal sealed partial class NativeMethods : IPackageEventNative
     {
-        /// <summary>The virtual Applications folder.</summary>
-        private static readonly Guid AppsFolder = new("1e87508d-89c2-42f0-8a7e-645a0f50ca58");
-
         /// <summary>Gets the shared native implementation.</summary>
         internal static NativeMethods Instance { get; } = new();
 
         /// <inheritdoc/>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public int GetAppsFolder(out nint folder) => SHGetKnownFolderIDList(in AppsFolder, 0, 0, out folder);
+        public int GetFolder(in Guid id, out nint folder) => SHGetKnownFolderIDList(in id, 0, 0, out folder);
 
         /// <inheritdoc/>
         public unsafe uint Register(nint window, uint message, nint folder)

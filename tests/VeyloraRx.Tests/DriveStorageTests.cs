@@ -97,6 +97,40 @@ public sealed class DriveStorageTests
             : $"8 GiB free of 1 TiB   ·   Recycle Bin: {expected}");
     }
 
+    /// <summary>Notification bursts invalidate once and never duplicate a pending worker.</summary>
+    /// <returns>Assertions after the stale and fresh reads.</returns>
+    [Test]
+    public async Task CoalescesChangesUntilNextVisibleRead()
+    {
+        const int Burst = 1024;
+        const int ExpectedReads = 2;
+        const int ExpectedPaints = 4;
+        var inbox = Channel.CreateUnbounded<Action>();
+        var reads = 0;
+        var paints = 0;
+        var storage = new DriveStorage(
+            _ => new(Available, Capacity, Interlocked.Increment(ref reads), 0),
+            action => inbox.Writer.TryWrite(action),
+            () => paints++);
+        var pending = storage.Get(Root);
+        var first = await inbox.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds));
+        for (var i = 0; i < Burst; i++)
+        {
+            storage.Invalidate();
+        }
+
+        await Assert.That(paints).IsEqualTo(1);
+        await Assert.That(storage.Get(Root)).IsEqualTo(pending);
+        first();
+        await Assert.That(storage.Get(Root)).IsEqualTo(pending);
+        var second = await inbox.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(TimeoutSeconds));
+        second();
+        await Assert.That(storage.Get(Root).Bin).IsEqualTo("2 items · 0 B");
+        await Assert.That(reads).IsEqualTo(ExpectedReads);
+        storage.Invalidate();
+        await Assert.That(paints).IsEqualTo(ExpectedPaints);
+    }
+
     /// <summary>Discarding a stale result must permit a new read without concurrent duplicate calls.</summary>
     /// <returns>Assertions after two dispatches.</returns>
     [Test]

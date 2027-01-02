@@ -22,6 +22,21 @@ internal sealed class DriveStorage(Func<string, DriveSpace> read, Action<Action>
     /// <summary>Identifies the drive discovery that scheduled a read.</summary>
     private long _generation;
 
+    /// <summary>A redraw has already been requested since the last demand read.</summary>
+    private int _invalidated;
+
+    /// <summary>Coalesces storage changes until a visible row requests the latest totals.</summary>
+    internal void Invalidate()
+    {
+        if (Interlocked.Exchange(ref _invalidated, 1) != 0)
+        {
+            return;
+        }
+
+        Reset();
+        ready();
+    }
+
     /// <summary>Invalidates completed and in-flight totals when drive identities can change.</summary>
     internal void Reset()
     {
@@ -34,6 +49,7 @@ internal sealed class DriveStorage(Func<string, DriveSpace> read, Action<Action>
     /// <returns>Current display text.</returns>
     internal Display Get(string root)
     {
+        Volatile.Write(ref _invalidated, 0);
         if (_rows.TryGetValue(root, out var value))
         {
             return value;
