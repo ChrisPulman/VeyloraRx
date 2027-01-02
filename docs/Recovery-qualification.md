@@ -8,9 +8,11 @@ The release checks include simulated taskbars, a separate Native AOT guard proce
 
 The probe records each visible Explorer taskbar and starts the packaged desktop normally. It requires takeover status, hidden original handles and both journal copies identifying the exact host and captured taskbars. A second launch with `--safe` and an independent `--restore` must each reveal Windows, retire the journal and leave the first host available for explicit Resume. The probe checks ownership again after each Resume.
 
-The probe then terminates only the host it started. The separate guard must exit successfully and restore visibility of the same Explorer windows without assistance. The elapsed sample includes process exit and verification. A subsequent independent repair must succeed with no remaining journal. A repair attempted during failure cleanup cannot turn a failed check into a pass.
+The probe retains a process handle and checks the [Windows parent process ID](https://learn.microsoft.com/en-us/windows/win32/api/tlhelp32/ns-tlhelp32-processentry32w), session, start time and executable path. Exactly one guard child must match. After terminating that child, the probe requires the original taskbars to reappear and the journal to retire. The host must report `revealed` and keep Windows visible across a further 1.2 seconds before explicit Resume. The guard-loss sample ends at taskbar recovery and journal retirement, before checking the UI's latched state.
 
-This checks the runner's actual shell session. Windows 11 hardware, physical emergency shortcuts, Explorer restart, guard loss and interrupted startup require separate evidence. Never run the takeover probe on a working desktop.
+After Resume, the same host must hold a new journal and hide the original taskbars. The probe verifies the replacement guard's identity and terminates the host it started. The replacement guard must exit successfully and restore visibility of the same Explorer windows without assistance. The elapsed sample includes process exit and verification. A subsequent independent repair must succeed with no remaining journal. A repair attempted during failure cleanup cannot turn a failed check into a pass.
+
+This checks the runner's actual shell session. Windows 11 hardware, physical emergency shortcuts, Explorer restart and interrupted startup require separate evidence. Never run the takeover probe on a working desktop.
 
 ## Automated coverage
 
