@@ -78,6 +78,17 @@ internal sealed partial class Desktop
     /// <summary>Human-readable label updated with the active monitor.</summary>
     private string _displayLabel = string.Empty;
 
+    /// <summary>Writes a native frame attribute.</summary>
+    /// <param name="window">Owned window.</param>
+    /// <param name="attribute">DWM attribute.</param>
+    /// <param name="value">Attribute value.</param>
+    /// <param name="size">Size in bytes.</param>
+    /// <returns>Native status code.</returns>
+    internal delegate int FrameWriter(nint window, uint attribute, in uint value, uint size);
+
+    /// <summary>Gets the compositor boundary for native frame styling.</summary>
+    internal FrameWriter SetFrameAttribute { get; init; } = DwmSetWindowAttribute;
+
     /// <summary>Creates a popup and installs the message callback.</summary>
     /// <param name="title">The title.</param>
     /// <param name="strip">The strip.</param>
@@ -302,10 +313,10 @@ internal sealed partial class Desktop
         const uint TitleColor = 35;
         const uint TextColor = 36;
         const uint SetIcon = 0x0080;
-        _ = DwmSetWindowAttribute(window, CornerPreference, Rounded, sizeof(uint));
-        _ = DwmSetWindowAttribute(window, BorderColor, _palette.Line, sizeof(uint));
-        _ = DwmSetWindowAttribute(window, TitleColor, _palette.Background, sizeof(uint));
-        _ = DwmSetWindowAttribute(window, TextColor, _palette.Foreground, sizeof(uint));
+        _ = SetFrameAttribute(window, CornerPreference, Rounded, sizeof(uint));
+        _ = SetFrameAttribute(window, BorderColor, _palette.Line, sizeof(uint));
+        _ = SetFrameAttribute(window, TitleColor, _palette.Background, sizeof(uint));
+        _ = SetFrameAttribute(window, TextColor, _palette.Foreground, sizeof(uint));
         _ = SendMessage(window, SetIcon, 0, _palette.Icon);
     }
 

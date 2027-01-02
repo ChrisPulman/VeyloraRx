@@ -99,7 +99,7 @@ public sealed partial class DesktopTests
             };
             _ = SendMessage(browser.Window, Desktop.FileContextMessage, (nuint)list, -1);
             WaitBrowser(fixture, browser, 1);
-            catalog.Stop();
+            fixture.StopIndex();
             return [active.ToString()];
         });
         await Assert.That(trace).IsEqualTo("True");

@@ -238,6 +238,30 @@ public sealed class AudioEndpointTests
         }
     }
 
+    /// <summary>Checks identity lookup independently of successful volume activation.</summary>
+    /// <returns>The assertion task.</returns>
+    [Test]
+    public async Task UnmatchedEndpointIdentity()
+    {
+        var matched = false;
+        Win32Exception? failure = null;
+        var worker = new Thread(() =>
+        {
+            try
+            {
+                matched = AudioEndpoint.IsCurrent(string.Empty);
+            }
+            catch (Win32Exception error)
+            {
+                failure = error;
+            }
+        });
+        worker.Start();
+        worker.Join();
+        await Assert.That(matched).IsFalse();
+        await Assert.That(failure is null || failure.NativeErrorCode < 0).IsTrue();
+    }
+
     /// <summary>Opens and reads the real endpoint solely on an isolated MTA worker.</summary>
     /// <returns>The assertion task.</returns>
     [Test]
@@ -385,7 +409,7 @@ public sealed class AudioEndpointTests
         public void Free(nint pointer)
         {
             Frees++;
-            Marshal.FreeCoTaskMem(pointer);
+            AudioComRuntime.Instance.Free(pointer);
         }
 
         /// <inheritdoc/>

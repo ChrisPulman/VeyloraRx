@@ -37,6 +37,9 @@ public sealed class WindowPreviewTests
     /// <summary>Fixture value 25.</summary>
     private const int Value25 = 25;
 
+    /// <summary>Fixture value 50.</summary>
+    private const int Value50 = 50;
+
     /// <summary>Fixture value 75.</summary>
     private const int Value75 = 75;
 
@@ -45,6 +48,9 @@ public sealed class WindowPreviewTests
 
     /// <summary>Fixture value 150.</summary>
     private const int Value150 = 150;
+
+    /// <summary>Fixture value 200.</summary>
+    private const int Value200 = 200;
 
     /// <summary>Fixture value 250.</summary>
     private const int Value250 = 250;
@@ -80,6 +86,59 @@ public sealed class WindowPreviewTests
         preview.Dispose();
         preview.Dispose();
         await Assert.That(() => preview.Show(1, Value2, new(0, 0, Value100, Value100))).Throws<ObjectDisposedException>();
+    }
+
+    /// <summary>Fits an overlay into its parent and updates the popup in its own coordinates.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task OverlayPlacementAndOwnership()
+    {
+        var native = new FakeNative();
+        var preview = new WindowPreview(native);
+        var area = new DisplayBounds(0, 0, Value400, Value400);
+        var fitted = new DisplayBounds(Value100, Value150, Value300, Value250);
+        var popup = new DisplayBounds(0, 0, Value200, Value100);
+
+        await Assert.That(preview.ShowOverlay(1, Value2, area)).IsEqualTo(fitted);
+        await Assert.That(native.Properties.Destination).IsEqualTo(popup);
+        await Assert.That(preview.ShowOverlay(1, Value2, area)).IsEqualTo(fitted);
+        await Assert.That(native.RegisterCount).IsEqualTo(1);
+        await Assert.That(native.UpdateCount).IsEqualTo(1);
+
+        await Assert.That(preview.Show(1, Value2, area)).IsTrue();
+        await Assert.That(native.Properties.Destination).IsEqualTo(fitted);
+        await Assert.That(preview.ShowOverlay(1, Value2, area)).IsEqualTo(fitted);
+        await Assert.That(native.Properties.Destination).IsEqualTo(popup);
+        await Assert.That(native.UpdateCount).IsEqualTo(Value3);
+
+        var small = new DisplayBounds(0, 0, Value100, Value100);
+        await Assert.That(preview.ShowOverlay(Value2, Value2, small)).IsEqualTo(new(0, Value25, Value100, Value75));
+        await Assert.That(native.Properties.Destination).IsEqualTo(new(0, 0, Value100, Value50));
+        await Assert.That(native.RegisterCount).IsEqualTo(Value2);
+        await Assert.That(native.RemoveCount).IsEqualTo(1);
+        preview.Hide();
+        await Assert.That(native.RemoveCount).IsEqualTo(Value2);
+        preview.Dispose();
+        await Assert.That(() => preview.ShowOverlay(1, Value2, area)).Throws<ObjectDisposedException>();
+    }
+
+    /// <summary>Rejects each failed native operation and releases any allocated thumbnail.</summary>
+    /// <param name="stage">Native failure to simulate.</param>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    [Arguments(Value4)]
+    [Arguments(Value5)]
+    [Arguments(Value6)]
+    [Arguments(Value7)]
+    [Arguments(Value8)]
+    [Arguments(Value9)]
+    public async Task OverlayNativeFailures(int stage)
+    {
+        var native = new FakeNative { Stage = stage };
+        using var preview = new WindowPreview(native);
+        var area = new DisplayBounds(0, 0, Value100, Value100);
+        await Assert.That(preview.ShowOverlay(1, Value2, area)).IsEqualTo(default(DisplayBounds));
+        await Assert.That(native.RemoveCount).IsEqualTo(stage == Value5 ? 0 : 1);
     }
 
     /// <summary>Repeated selection skips redundant property updates but still validates the size and registration.</summary>
@@ -182,9 +241,6 @@ public sealed class WindowPreviewTests
     [System.Diagnostics.DebuggerDisplay("Fake preview adapter")]
     private sealed class FakeNative : IWindowPreviewNative
     {
-        /// <summary>Source width fixture.</summary>
-        private const int Value200 = 200;
-
         /// <summary>Gets or sets failure stage.</summary>
         public int Stage { get; set; } = -1;
 

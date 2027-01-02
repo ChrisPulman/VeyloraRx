@@ -56,6 +56,7 @@ public sealed partial class DesktopTests
             trace.Add((IsWindowVisible(button) != 0 && IsWindowVisible(GetDlgItem(second.Window, Button)) != 0).ToString());
             _ = UpdateWindow(first.Window);
             _ = UpdateWindow(button);
+            trace.Add(PaintTransferCancel(first, button).ToString());
             _ = SendMessage(first.Window, CommandMessage, Button, button);
             trace.Add((host.TransferLabel == "Cancelling file operation…").ToString());
             fixture.Complete();
@@ -65,7 +66,7 @@ public sealed partial class DesktopTests
             _ = SendMessage(first.Window, CommandMessage, Button, button);
             return trace;
         });
-        await Assert.That(trace).IsEqualTo("True|True|True|True|True|True|True|True|True");
+        await Assert.That(trace).IsEqualTo("True|True|True|True|True|True|True|True|True|True");
     }
 
     /// <summary>Checks counter retention when a progress target closes before notification.</summary>
@@ -85,6 +86,25 @@ public sealed partial class DesktopTests
             return [(meter.Read().Completed == 1).ToString(), (silent.Read().Bytes == long.MaxValue).ToString()];
         });
         await Assert.That(trace).IsEqualTo("True|True");
+    }
+
+    /// <summary>Draws the visible cancel command even when Windows coalesces the paint message.</summary>
+    /// <param name="browser">Receiving Explorer window.</param>
+    /// <param name="button">Cancel command handle.</param>
+    /// <returns>Whether the control had a drawing surface and positive extent.</returns>
+    private static bool PaintTransferCancel(Desktop.ExplorerWindow browser, nint button)
+    {
+        var context = NativeMethods.GetDC(button);
+        try
+        {
+            _ = GetClientRect(button, out var bounds);
+            browser.Draw(new DrawRequest { Id = Desktop.ExplorerWindow.CancelTransferButton, Window = button, Context = context, Bounds = bounds });
+            return context != 0 && bounds.Right > 0 && bounds.Bottom > 0;
+        }
+        finally
+        {
+            _ = NativeMethods.ReleaseDC(button, context);
+        }
     }
 
     /// <summary>Dispatches a single transfer wakeup on the private thread.</summary>

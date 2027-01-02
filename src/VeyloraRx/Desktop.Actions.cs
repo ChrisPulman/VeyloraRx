@@ -155,7 +155,7 @@ internal sealed partial class Desktop
         _ = SetWindowText(Panel, $"VeyloraRx  /  {page}");
         _ = SendText(Edit, 0x1501, 1, page == ShellPage.Search ? "Search apps, files and commands" : $"Filter {page}");
         Refresh();
-        ShowPanel();
+        ShowPanel(IsWindowVisible(Panel) == 0 && MotionAllowed());
     }
 
     /// <summary>Replaces the search input and moves the caret to its end.</summary>

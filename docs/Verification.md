@@ -1,5 +1,19 @@
 # Windows x64 preview verification
 
+## Isolated Windows verification
+
+The [pull request workflow](../.github/workflows/verify.yml) runs `dotnet run tools\Verify.cs` on a GitHub-hosted Windows runner. The verifier builds Release, runs all TUnit suites, checks the production source inventory and combined line and branch coverage, then publishes the two Native AOT executables and rejects DLLs. A timeout fails the step. The workflow retains available Cobertura reports for seven days, including partial reports when a suite fails. A partial report cannot establish full coverage.
+
+Use an isolated Windows runner for the full gate and live thumbnail probes. During one workstation session, a native failure test waited in `DwmQueryThumbnailSourceSize` and a hidden-window probe waited in `DwmRegisterThumbnail`. File Explorer and Search also waited on Desktop Window Manager. The cause of the compositor stall is unknown. A private Win32 desktop in the same session still shares the compositor.
+
+## Preview recovery
+
+The UI thread owns a hidden, disabled popup attached to the panel. A single [worker](../src/VeyloraRx/PreviewWorker.cs) serializes native registration, sizing, updates and release. It keeps only the latest pending request and at most one queued UI notification. Changing the selection, closing the panel or losing session access conceals the popup immediately. The UI checks the selected item, its process and thread identity, session availability and virtual desktop again before showing the fitted image. Animation moves the popup with the panel.
+
+The owner never waits for a thumbnail call during teardown. A blocked native operation can still hold a worker until Windows returns. These changes cannot recover a stalled system compositor. The earlier visible preview and latency measurements below predate this presentation path. Qualify cross-thread registration, live rendering and mixed DPI on a disposable interactive Windows installation.
+
+The [worker tests](../tests/VeyloraRx.Tests/PreviewWorkerTests.cs) simulated blocked native operations, supersession, disposal and delayed delivery. A Release run measured zero managed bytes on the requesting thread across 4,096 replacements while one request was blocked. This excludes setup, actual native calls and painting. [Panel tests](../tests/VeyloraRx.Tests/WindowCardTests.cs) use private windows and substitute both frame attributes and thumbnail presentation. [Layout tests](../tests/VeyloraRx.Layout.Tests/WindowPreviewTests.cs) exercise popup-local coordinates and simulated failures.
+
 ## Long icon scans and watcher updates
 
 Release run `fc14fc7b649b4473b3d9ef38dbffc204` on the changes based on `a3a92da` passed all 1,787 TUnit tests in 16 suites with zero skips. Combined coverage reached 100% of lines and branches across 309 production files without exclusions.

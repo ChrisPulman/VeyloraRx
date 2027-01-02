@@ -64,7 +64,7 @@ public sealed partial class DesktopTests
         browser.Activate(FilePart.Address);
         trace.Add(browser.Key(press).ToString());
         trace.Add((fixture.FileWrites.Count == 0 && fixture.FileReads.Count == 0).ToString());
-        catalog.Stop();
+        fixture.StopIndex();
         return trace;
     }
 }

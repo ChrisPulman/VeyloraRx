@@ -91,7 +91,7 @@ public sealed partial class DesktopTests
         WaitCompactFilter(fixture, revision, InitialFileCount);
         trace.Add((fixture.Model.State.Query.Length == 0).ToString());
         trace.Add((fixture.Host.ResultAt(1).Target == fixture.File).ToString());
-        catalog.Stop();
+        fixture.StopIndex();
         return trace;
     }
 

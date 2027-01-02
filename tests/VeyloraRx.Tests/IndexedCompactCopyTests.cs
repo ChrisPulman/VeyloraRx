@@ -64,7 +64,7 @@ public sealed partial class DesktopTests
         _ = CompactKey(fixture, 'C');
         host.FileToolbar(Desktop.FilesButton);
         trace.Add(((writes.Count, host.ResultAt(0).Target == "copy-file", HasIndexedWrite(fixture)) == (ExpectedCopies, false, false)).ToString());
-        catalog.Stop();
+        fixture.StopIndex();
         return trace;
     }
 
