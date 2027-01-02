@@ -649,7 +649,7 @@ internal sealed partial class Desktop : IDisposable
         UpdateDock();
         if (State.Page == ShellPage.Windows || (State.Page == ShellPage.Search && State.Query.StartsWith('@')))
         {
-            Refresh();
+            RefreshWindowRows();
         }
     }
 

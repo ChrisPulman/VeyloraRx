@@ -2,6 +2,8 @@
 
 [Everyday use](../README.md#everyday-use) · [Windows destinations](Windows-access.md#explorer-destinations) · [Measurements](Native-AOT-evidence.md#drive-search-and-folder-views)
 
+Hover over an Explorer toolbar or navigation button to see its current name. You can keep a right-click menu open while the folder refreshes. VeyloraRx checks that the same files or folders are still selected before running your command.
+
 ## Open another window
 
 Press **Ctrl+Alt+E** or select **File Explorer** in the wide launcher header. You can also type **File Explorer** and press **Enter**. The first result opens a VeyloraRx window. **Win+E** and **Windows File Explorer** open the Windows browser. If another application owns the shortcut, use the launcher.

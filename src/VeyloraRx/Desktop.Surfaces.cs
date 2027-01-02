@@ -219,6 +219,7 @@ internal sealed partial class Desktop
         _ = Child(ResumeWindow, ResumeButton, "Resume VeyloraRx");
         _ = Child(ResumeWindow, QuitButton, "Quit");
         _ = Child(Panel, CloseButton, "Close");
+        _ = Child(Panel, CloseViewButton, "Close view");
         _ = Child(Panel, ActionButton, "Open");
         _ = Child(Panel, FileWindowButton, "File Explorer");
         _ = Child(Panel, DesktopsButton, "Task View");
@@ -337,6 +338,7 @@ internal sealed partial class Desktop
         MoveControl(GetDlgItem(Panel, DisplayButton), _grid.Layout);
         MoveControl(GetDlgItem(Panel, FileWindowButton), _grid.Explorer);
         MoveControl(GetDlgItem(Panel, CloseButton), _grid.Close);
+        ArrangeViewClose();
         MoveControl(GetDlgItem(Panel, ActionButton), _grid.Action);
         _ = SendMessage(Edit, SetFont, (nuint)_palette.SearchFont, 1);
         _ = SendMessage(ListWindow, SetFont, (nuint)_palette.Font, 1);

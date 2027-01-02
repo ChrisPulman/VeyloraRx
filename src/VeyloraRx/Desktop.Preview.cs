@@ -22,6 +22,9 @@ internal sealed partial class Desktop
     /// <summary>Window identity validated when scheduling the most recent preview.</summary>
     private Windows.WindowItem? _previewTask;
 
+    /// <summary>Destination requested for the current source, independent of its changing caption.</summary>
+    private DisplayBounds _previewBounds;
+
     /// <summary>Fitted popup placement relative to the moving panel.</summary>
     private DisplayBounds _placement;
 
@@ -46,6 +49,15 @@ internal sealed partial class Desktop
         const uint DisabledPopup = 0x88000000;
         return CreateWindowEx(NoActivateTool, "Static", string.Empty, DisabledPopup, 0, 0, 0, 0, panel, 0, 0, 0);
     }
+
+    /// <summary>Compares native lifetimes independently of title, activation and minimization.</summary>
+    /// <param name="previous">Earlier snapshot.</param>
+    /// <param name="current">Latest snapshot.</param>
+    /// <returns>Whether the compositor source is unchanged.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static bool SamePreview(Windows.WindowItem previous, Windows.WindowItem current) =>
+        (previous.Handle, previous.ProcessId, previous.ProcessStartTime, previous.ThreadId).Equals(
+            (current.Handle, current.ProcessId, current.ProcessStartTime, current.ThreadId));
 
     /// <summary>Uses only verified current-desktop windows and an observed unlocked session.</summary>
     private void UpdatePreview()
@@ -72,7 +84,14 @@ internal sealed partial class Desktop
             _previewWorker = new(window, ShowThumbnail, _preview.Dispose, Enqueue, PresentPreview);
         }
 
+        if (_previewTask is { } previous && SamePreview(previous, task) && _previewBounds == bounds)
+        {
+            _previewTask = task;
+            return;
+        }
+
         ConcealPreview();
+        _previewBounds = bounds;
         _previewTask = task;
         _previewWorker.Request((nint)task.Handle, bounds);
     }

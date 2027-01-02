@@ -298,7 +298,7 @@ internal sealed partial class Desktop
     /// <param name="view">Displayed folder snapshot.</param>
     /// <param name="browser">Standalone window for view and sort options.</param>
     /// <returns>Chosen command or zero.</returns>
-    private int FilePopup(nint owner, nint list, nint data, FolderView view, ExplorerWindow? browser = null)
+    private int FilePopup(nint owner, nint list, nint data, ref FolderView view, ExplorerWindow? browser = null)
     {
         if (!CanTrackContext())
         {
@@ -325,13 +325,34 @@ internal sealed partial class Desktop
             }
 
             Span<int> after = stackalloc int[Math.Clamp(selected, 0, MaximumItems)];
-            return selected == SelectedFileCount(list) && captured.SequenceEqual(ReadIndexes(list, after)) ? command : 0;
+            var current = browser?.MenuView ?? _files;
+            if (!MenuTargetsSurvive(view, current, before, captured.Length))
+            {
+                return 0;
+            }
+
+            if (selected != SelectedFileCount(list) || !captured.SequenceEqual(ReadIndexes(list, after)))
+            {
+                return 0;
+            }
+
+            view = current;
+            return command;
         }
         finally
         {
             _ = DestroyMenu(menu);
         }
     }
+
+    /// <summary>Maps the original selection onto a refresh of the same location.</summary>
+    /// <param name="previous">Projection when the menu opened.</param>
+    /// <param name="current">Projection on return from native tracking.</param>
+    /// <param name="rows">Selected indexes, remapped in place.</param>
+    /// <param name="count">Captured selection length.</param>
+    /// <returns>Whether every selected target remains available.</returns>
+    private bool MenuTargetsSurvive(FolderView previous, FolderView current, Span<int> rows, int count) =>
+        ReferenceEquals(previous, current) || (current.IsRefreshOf(previous, false) && current.Remap(previous, rows, count, _selectionKeys) == count);
 
     /// <summary>Tracks one native popup and discards commands after emergency reveal or cancellation.</summary>
     /// <param name="menu">Popup handle.</param>
@@ -534,7 +555,7 @@ internal sealed partial class Desktop
         }
 
         var view = _files;
-        var command = FilePopup(Panel, ListWindow, data, view);
+        var command = FilePopup(Panel, ListWindow, data, ref view);
         if (!CompactMenuReady || !ReferenceEquals(view, _files))
         {
             return;
@@ -649,6 +670,9 @@ internal sealed partial class Desktop
     /// <summary>Standalone list routing.</summary>
     internal sealed partial class ExplorerWindow
     {
+        /// <summary>Gets the projection currently owning native list indexes after menu tracking.</summary>
+        internal FolderView MenuView => _view;
+
         /// <summary>Gets a value indicating whether the current tab can accept list commands.</summary>
         private bool BrowserMenuReady => !_owner.IsClosed && !_pending && _mode.Length == 0;
 
@@ -662,7 +686,7 @@ internal sealed partial class Desktop
             }
 
             var view = _view;
-            var command = _host.FilePopup(Window, _list, data, view, this);
+            var command = _host.FilePopup(Window, _list, data, ref view, this);
             if (!BrowserMenuReady || !ReferenceEquals(view, _view))
             {
                 return;

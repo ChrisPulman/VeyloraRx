@@ -625,7 +625,7 @@ internal sealed partial class Desktop
                 break;
             }
 
-            case CloseButton:
+            case CloseButton or CloseViewButton:
             {
                 State.Close();
                 break;
