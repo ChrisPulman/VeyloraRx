@@ -56,6 +56,14 @@ Release run `0d629c9ea7004fb7962f870fb966f894` on the changes based on `25363b2`
 
 Four [recovery cases](Recovery-qualification.md#automated-coverage) use isolated windows and simulated taskbar ownership. During shutdown each of four throwing removal callbacks sends a layout message. The checks require four original registrations, four reported errors and no remaining claims. Real desktop crash qualification remains open.
 
+## Extended icon scans
+
+Search the Windows verification log for `Explorer icons`. Each case records the initial pass and four warm passes. The scrolling view requests 320 to 8,192 distinct paths. A second view either stays idle or requests one of eight frequently used icons between each pair of scrolling requests. The TUnit test uses a synthetic loader and waits for each miss. It checks that at least 96 scrolling requests hit per warm pass, every warmed peer request hits, at most 128 owned icons remain live and every loaded handle is released exactly once.
+
+The current cache replaces the original 2,048 short fingerprints with two rotating 2 KiB bit arrays. Every eviction marks two positions derived from the identity hash. After 8,192 evictions the next generation reuses the older array. A possible match only influences which entry to evict. The full identity still determines which artwork can be displayed. A false positive can change hit rates.
+
+When a browser closes or refreshes, reusable entries lose their paths, window references, shortcut targets and disposed handles. Their storage stays within the existing 128-entry limit. The worker keeps exclusive ownership of any lookup already in progress until it discards the detached result. The reopen test holds one worker request and repeatedly queues and retires the other 127 slots for 16 cycles. Its allocation check covers only warmed UI queue and retirement work.
+
 ## Explorer window retention
 
 Path-specific artwork can occupy up to 128 entries during a scan. Closing the last file view releases entries used exclusively by file browsers and detaches outstanding lookups. A late result is destroyed by the worker. The next browser session can reload individual previews. Stock folder and shared type icons remain available, as do icons requested by another surface such as the dock.

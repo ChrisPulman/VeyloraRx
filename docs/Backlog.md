@@ -237,7 +237,8 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F17, F28. Reuse warmed file paths and tile details for compact context menu lookups. Publish [scroll measurements](Verification.md#explorer-scroll-measurements) for two windows in each hosted verification run.
 - [x] F17, F28. Bound the UI backlog to one pending full folder snapshot per feed. Drop pending snapshots on close and [sample window teardown](Verification.md#explorer-window-retention) in a separate test process.
 - [x] F17, F28. Release browser-only path icons and pending lookups when the last standalone or compact file view closes. Keep shared artwork and shortcuts available to other surfaces.
-- [ ] F17, F28. Measure sustained multi-window scrolling with physical input, external folder churn and compositor timing. Evaluate workloads beyond the bounded scan history.
+- [x] F17, F28. Reuse cleared icon cache entries on browser reopen and [exercise repeated scans beyond the original 2,048 hints](Verification.md#extended-icon-scans) with up to 8,192 paths per pass and a second active view.
+- [ ] F17, F28. Measure sustained multi-window scrolling with physical input, external folder churn and compositor timing. Evaluate on-device workloads exceeding the rotating history.
 - [x] F17, F28. [Reduce folder scan allocations](Native-AOT-evidence.md#folder-read-staging) with bounded reusable pages, clear borrowed references on failure and measure warm scan time, private memory and working set in Windows x64 Native AOT.
 - [x] F17, F28. [Avoid per-row path allocations](Files.md#folder-path-filters) for folder path filters and rejected content candidates. Verify extensionless searches across folder snapshots and indexed drives.
 - [x] F17, F28. [Halve wide filter mapping storage](Native-AOT-evidence.md#wide-folder-filters) across the 100,000-entry snapshot and verify direct row and reverse selection lookup.

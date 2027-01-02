@@ -101,6 +101,11 @@ try
                     VeyloraRx.Tools.Verify.Log($"Explorer isolated {sample}");
                 }
 
+                foreach (var report in Directory.EnumerateFiles(resultDir, "scan-*.txt").Order(StringComparer.Ordinal))
+                {
+                    VeyloraRx.Tools.Verify.Log($"Explorer icons {File.ReadAllText(report).TrimEnd()}");
+                }
+
                 foreach (var suffix in new[] { ".txt", ".veytest" })
                 {
                     foreach (var churn in new[] { false, true })
