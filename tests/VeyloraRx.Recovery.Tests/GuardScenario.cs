@@ -64,6 +64,7 @@ internal sealed class GuardScenario : IDisposable
             HideHost = (_, _) => Withdrawals++,
             HostWithdrawn = CheckVisibility,
             RaiseTaskbar = Raised.Add,
+            ReleaseAppBars = (window, process) => ReleasedBars.Add((window, process)),
             Journal = Journal,
             JournalPlatform = Platform,
             Native = new()
@@ -162,6 +163,9 @@ internal sealed class GuardScenario : IDisposable
 
     /// <summary>Gets whether the real revocation event was signalled.</summary>
     public bool Released => _release.WaitOne(0);
+
+    /// <summary>Gets the host windows submitted for appbar release.</summary>
+    internal List<(nint Window, int Process)> ReleasedBars { get; } = [];
 
     /// <summary>Gets placement requests in original capture order.</summary>
     internal List<nint> Raised { get; } = [];

@@ -150,7 +150,21 @@ public static class RecoveryGuard
 
         // A hung bar can still cover Explorer. Placement is best effort and cannot acknowledge withdrawal.
         PrioritizeTaskbars(snapshot, operations);
+        ReleaseReservations(snapshot, operations, hostWindow);
+
         return false;
+    }
+
+    /// <summary>Revalidates an expired lease before releasing screen space on the guard worker.</summary>
+    /// <param name="snapshot">Pre-mutation guard identities.</param>
+    /// <param name="operations">Recovery boundaries.</param>
+    /// <param name="hostWindow">Primary bar for this takeover.</param>
+    internal static void ReleaseReservations(GuardSnapshot? snapshot, GuardOperations operations, nint hostWindow)
+    {
+        if (snapshot is { Generation: not 0 } && operations.Journal.PeerRetired(snapshot) && operations.ValidateOwner(snapshot.Owner.ProcessId, hostWindow))
+        {
+            operations.ReleaseAppBars(hostWindow, snapshot.Owner.ProcessId);
+        }
     }
 
     /// <summary>Raises only the visible originals of a completed, still-current takeover.</summary>
