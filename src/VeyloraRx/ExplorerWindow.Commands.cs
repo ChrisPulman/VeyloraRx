@@ -13,9 +13,6 @@ internal sealed partial class Desktop
     /// <summary>Manages one modeless browser on the desktop thread.</summary>
     internal sealed partial class ExplorerWindow
     {
-        /// <summary>Alt and Shift toggle the Details pane with this key.</summary>
-        private const string DetailsPaneKey = "P";
-
         /// <summary>Gets the number of selected rows in this window.</summary>
         private int SelectionCount => SelectedFileCount(_list);
 
@@ -111,29 +108,6 @@ internal sealed partial class Desktop
             return new(buffer, 0, count);
         }
 
-        /// <summary>Resolves an Alt gesture in the focused browser.</summary>
-        /// <param name="key">Virtual key.</param>
-        /// <param name="shift">Whether Shift is down.</param>
-        /// <param name="list">Whether Properties has a list target.</param>
-        /// <returns>The action, if assigned.</returns>
-        private static FilePart? AltAction(int key, bool shift, bool list)
-        {
-            if (shift)
-            {
-                return key == DetailsPaneKey[0] ? FilePart.Details : null;
-            }
-
-            return key switch
-            {
-                EnterKey when list => FilePart.Properties,
-                'D' => FilePart.Address,
-                LeftKey => FilePart.Back,
-                RightKey => FilePart.Forward,
-                PreviousKey => FilePart.Up,
-                _ => null,
-            };
-        }
-
         /// <summary>Handles keyboard and list input after routing wheel gestures.</summary>
         /// <param name="message">Original window message.</param>
         /// <returns>Whether the browser handled it.</returns>
@@ -144,8 +118,7 @@ internal sealed partial class Desktop
                 return true;
             }
 
-            const int AltDown = 0x104;
-            if (message.Message == AltDown)
+            if (message.Message == SystemKeyDown)
             {
                 return AltShortcut(message);
             }
@@ -170,19 +143,7 @@ internal sealed partial class Desktop
         /// <returns>Whether the window owns the shortcut.</returns>
         private bool AltShortcut(in NativeMessage message)
         {
-            const int Shift = 0x10;
-            const int LeftWindows = 0x5B;
-            const int RightWindows = 0x5C;
-            ReadOnlySpan<int> modifiers = [ControlKey, LeftWindows, RightWindows];
-            foreach (var modifier in modifiers)
-            {
-                if (_host.KeyState(modifier) < 0)
-                {
-                    return false;
-                }
-            }
-
-            var part = AltAction((int)message.Word, _host.KeyState(Shift) < 0, message.Window == _list);
+            var part = _host.FileAltAction(message, _list);
             if (part is null)
             {
                 return false;

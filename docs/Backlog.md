@@ -125,6 +125,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F22–F24. Open [eleven registered management and diagnostic tools](Windows-access.md#administration-and-diagnostics) by ID through `tool`. Keep the searchable `access native:` preview and reject cross-category requests before launch.
 - [x] F22, F23, F24. [Discover Windows destinations offline](Windows-access.md#find-a-windows-command) with category and text filters. Check every advertised command against the host catalogue and wire rules and reject invalid arguments in the packaged client.
 - [x] F17, F22. Share six [tab commands](Files.md) between the Explorer context menu and keyboard. Support adjacent duplication with independent history, clickable reopen and navigation, and the existing cancellation and tab limits.
+- [x] F17, F22. Share Alt navigation and Properties routing across Explorer and compact Files. Pair system and ordinary key releases, preserve Windows and AltGr chords and defer to pending Reveal before a compact handoff.
 - [ ] F22: consolidate remaining gesture, CLI and keyboard command definitions and qualify physical key handling across input methods. Keep a clickable route to every essential panel.
 
 ## Everyday desktop

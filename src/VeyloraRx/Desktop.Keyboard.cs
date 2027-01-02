@@ -9,6 +9,15 @@ namespace VeyloraRx;
 /// <summary>Pairs consumed local keys and leaves system shortcuts with Windows.</summary>
 internal sealed partial class Desktop
 {
+    /// <summary>Windows system key press.</summary>
+    private const uint SystemKeyDown = 0x104;
+
+    /// <summary>Windows system key release.</summary>
+    private const uint SystemKeyUp = 0x105;
+
+    /// <summary>Alt and Shift toggle the Details pane with this key.</summary>
+    private const string DetailsPaneKey = "P";
+
     /// <summary>The standard key release notification.</summary>
     private const uint KeyUp = 0x101;
 
@@ -31,6 +40,12 @@ internal sealed partial class Desktop
             return explorer.Key(message);
         }
 
+        if (message.Message is SystemKeyDown or SystemKeyUp && message.Word is EnterKey or PreviousKey)
+        {
+            passThrough = true;
+            return RouteCompactAlt(message);
+        }
+
         return message.Message == MouseWheel ? ScrollResults(in message) : RouteKeyboard(in message, out passThrough);
     }
 
@@ -38,6 +53,99 @@ internal sealed partial class Desktop
     /// <param name="command">The recognized file shortcut.</param>
     /// <returns>Whether shift belongs to this command.</returns>
     private static bool AllowsShift(FileGesture command) => command is not (FileGesture.None or FileGesture.Cut);
+
+    /// <summary>Resolves an Alt gesture in a focused file surface.</summary>
+    /// <param name="key">Virtual key.</param>
+    /// <param name="shift">Whether Shift is down.</param>
+    /// <param name="list">Whether Properties has a list target.</param>
+    /// <returns>The action, if assigned.</returns>
+    private static FilePart? AltAction(int key, bool shift, bool list)
+    {
+        if (shift)
+        {
+            return key == DetailsPaneKey[0] ? FilePart.Details : null;
+        }
+
+        return key switch
+        {
+            EnterKey when list => FilePart.Properties,
+            'D' => FilePart.Address,
+            LeftKey => FilePart.Back,
+            RightKey => FilePart.Forward,
+            PreviousKey => FilePart.Up,
+            _ => null,
+        };
+    }
+
+    /// <summary>Leaves Windows and AltGr combinations available on both file surfaces.</summary>
+    /// <param name="message">System key press.</param>
+    /// <param name="list">File list eligible for Properties.</param>
+    /// <returns>Requested file command, or null for a protected chord.</returns>
+    private FilePart? FileAltAction(in NativeMessage message, nint list)
+    {
+        const int Shift = 0x10;
+        const int LeftWindows = 0x5B;
+        const int RightWindows = 0x5C;
+        ReadOnlySpan<int> modifiers = [ControlKey, LeftWindows, RightWindows];
+        foreach (var modifier in modifiers)
+        {
+            if (KeyState(modifier) < 0)
+            {
+                return null;
+            }
+        }
+
+        return AltAction((int)message.Word, KeyState(Shift) < 0, message.Window == list);
+    }
+
+    /// <summary>Pairs compact Alt shortcuts across panel closure and dispatches once per press.</summary>
+    /// <param name="message">System Enter or Up press or release.</param>
+    /// <returns>Whether the compact list owns the key.</returns>
+    private bool RouteCompactAlt(in NativeMessage message)
+    {
+        const int Alt = 0x12;
+        var bit = (UInt128)1 << (int)message.Word;
+        var consumed = (_consumed & bit) != 0;
+        if (message.Message == SystemKeyUp)
+        {
+            _consumed &= ~bit;
+            return consumed;
+        }
+
+        if ((message.Data & FileRepeat) != 0)
+        {
+            return consumed;
+        }
+
+        _consumed &= ~bit;
+        if (!State.IsOpen || message.Window != ListWindow || !CompactMenuReady || KeyState(Alt) >= 0 || FileAltAction(message, ListWindow) is not { } part)
+        {
+            return false;
+        }
+
+        _consumed |= bit;
+        DispatchCompactAlt(part);
+        return true;
+    }
+
+    /// <summary>Uses the same bounded selection, recovery checks and exception handling as the menu.</summary>
+    /// <param name="part">Parent folder or Properties.</param>
+    private void DispatchCompactAlt(FilePart part)
+    {
+        if (_trackingFileMenu || CheckFileReveal())
+        {
+            return;
+        }
+
+        if (part == FilePart.Up)
+        {
+            FileToolbar(UpButton);
+        }
+        else if (CanInspectSelection(SelectedFileCount(ListWindow)))
+        {
+            ApplyCompactSelection(_files, (int)FilePart.Properties);
+        }
+    }
 
     /// <summary>Pairs key presses and releases while preserving protected shortcuts.</summary>
     /// <param name="message">The native keyboard message.</param>
