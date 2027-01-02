@@ -2,8 +2,13 @@
 // Chris Pulman and contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+#:project ../src/VeyloraRx.Ipc/VeyloraRx.Ipc.csproj
+#:property TargetFramework=net11.0-windows
+
 using System.Diagnostics;
+using System.IO.Pipes;
 using System.Text.Json;
+using VeyloraRx.Ipc;
 using VeyloraRx.Verification;
 
 const int WaitMilliseconds = 15_000;
@@ -32,19 +37,13 @@ const string Error = "error";
 
 const string Unsupported = "unsupported";
 
-const string Title = "Title";
-
 const string Todo = "todo";
-
-const string Kind = "Kind";
 
 const string Alongside = "alongside";
 
 const string Success = "ok";
 
 const int UsageError = 2;
-
-const int TimerIndex = 2;
 
 if (Environment.GetEnvironmentVariable("GITHUB_ACTIONS") != "true"
     || Environment.GetEnvironmentVariable("VEYLORARX_RUNNER") != "github-hosted"
@@ -101,7 +100,7 @@ void RunSession(bool restart)
         Expect(0, Success, "Windows11Dark", Theme);
         Expect(0, Success, "Compact", Layout);
         Expect(0, Success, "Primary", Displays);
-        VerifyPlans(restart);
+        ProbeCommands.VerifyPlans(plans, restart);
         Expect(0, Success, "Ctrl+Shift+K    Explorer    Duplicate tab", "keys", "duplicate", "tab");
         Expect(0, Success, ProbeCommands.Reveal, ProbeCommands.Reveal);
         Expect(0, Success, "revealed", Status);
@@ -141,38 +140,12 @@ void VerifyRejections()
     Expect(1, Error, Unsupported, Countdown, "0", BreakTitle);
     Expect(1, Error, Unsupported, "panel", "missing-destination");
     ProbeCommands.Rejections(Expect);
+    ProbeCommands.VerifyTransportAsync().GetAwaiter().GetResult();
+    Expect(0, Success, Alongside, Status);
     Expect(UsageError, Error, ProbeCommands.InvalidUsage, "files", "window", ProbeCommands.Extra);
     if (!savedSettings.AsSpan().SequenceEqual(File.ReadAllBytes(settings)) || !savedPlans.AsSpan().SequenceEqual(File.ReadAllBytes(plans)))
     {
         throw new InvalidDataException("A rejected command modified persisted state.");
-    }
-}
-
-void VerifyPlans(bool restart)
-{
-    using var document = JsonDocument.Parse(File.ReadAllBytes(plans));
-    var rows = document.RootElement;
-    const int InitialCount = 3;
-    const int FinalCount = 4;
-    if (rows.GetArrayLength() != (restart ? FinalCount : InitialCount)
-        || rows[0].GetProperty(Title).GetString() != "Review notes" || rows[0].GetProperty(Kind).GetInt32() != 0
-        || rows[1].GetProperty(Title).GetString() != "Planning" || rows[1].GetProperty(Kind).GetInt32() != 1
-        || rows[1].GetProperty("DueAt").GetDateTimeOffset() != new DateTimeOffset(2099, 1, 1, 12, 0, 0, TimeSpan.Zero)
-        || (restart && rows[InitialCount].GetProperty(Title).GetString() != "Reloaded"))
-    {
-        throw new InvalidDataException("Unexpected persisted plans.");
-    }
-
-    VerifyTimer(rows[TimerIndex]);
-}
-
-static void VerifyTimer(JsonElement timer)
-{
-    const int TimerKind = 2;
-    if (timer.GetProperty(Title).GetString() != BreakTitle || timer.GetProperty(Kind).GetInt32() != TimerKind
-        || timer.GetProperty("Duration").GetString() != "00:15:00")
-    {
-        throw new InvalidDataException("Unexpected persisted timer.");
     }
 }
 
@@ -258,6 +231,15 @@ namespace VeyloraRx.Verification
         /// <summary>CLI input error code.</summary>
         internal const string InvalidUsage = "invalid_usage";
 
+        /// <summary>Persisted plan title.</summary>
+        private const string Title = "Title";
+
+        /// <summary>Persisted plan kind.</summary>
+        private const string Kind = "Kind";
+
+        /// <summary>Host status command.</summary>
+        private const string StatusTopic = "status";
+
         /// <summary>CLI input error status.</summary>
         private const int UsageError = 2;
 
@@ -290,10 +272,12 @@ namespace VeyloraRx.Verification
             expect(0, "ok", string.Empty, [Shortcuts, .. Enumerable.Repeat("zzzz", ArgumentLimit)]);
             expect(UsageError, Error, InvalidUsage, ["keys", .. Enumerable.Repeat("x", ArgumentLimit + 1)]);
             expect(UsageError, Error, InvalidUsage, ["notify"]);
+            expect(UsageError, Error, InvalidUsage, ["STATUS"]);
+            expect(UsageError, Error, InvalidUsage, ["unknown-topic"]);
             expect(UsageError, Error, InvalidUsage, ["files", "Window"]);
             foreach (var topic in new[]
             {
-                "help", "--help", "-h", "version", "--version", "status", "stop", "settings", "dock", "controls",
+                "help", "--help", "-h", "version", "--version", StatusTopic, "stop", "settings", "dock", "controls",
                 "notifications", "switch", "windows", "apps", "power", Reveal, Resume, "restore", "diagnose",
                 "quit", "layouts", "clipboard", "shelf", "calendar", "help-panel", "performance", "plans", "pins",
             })
@@ -307,7 +291,46 @@ namespace VeyloraRx.Verification
                 expect(UsageError, Error, InvalidUsage, [topic, limit, string.Empty]);
                 expect(UsageError, Error, InvalidUsage, [topic, " ", "\t"]);
                 expect(UsageError, Error, InvalidUsage, [topic, "a\nb"]);
+                expect(UsageError, Error, InvalidUsage, [topic, "a\rb"]);
             }
+        }
+
+        /// <summary>Exercises the packaged listener independently of client argument validation.</summary>
+        /// <returns>Completion after all listener lanes have been reclaimed.</returns>
+        /// <exception cref="InvalidDataException">A request returned an unexpected response.</exception>
+        internal static async Task VerifyTransportAsync()
+        {
+            const int Lanes = 8;
+            const int TimeoutSeconds = 20;
+            const int ExcessiveArguments = 129;
+            using var lifetime = new CancellationTokenSource(TimeSpan.FromSeconds(TimeoutSeconds));
+            var token = lifetime.Token;
+            var name = Endpoint.ForCurrentSession;
+            var invalid = new IpcRequest(1, "excess", "todo", new string[ExcessiveArguments]);
+            Array.Fill(invalid.Arguments, "ignored");
+            var reply = await IpcClient.SendAsync(invalid, token);
+            if (reply.Error?.Code != "invalid_request")
+            {
+                throw new InvalidDataException("The host accepted an excessive argument list.");
+            }
+
+            await CheckDisconnectAsync(name, IpcProtocol.MaximumFrameLength + 1, token);
+            await CheckDisconnectAsync(name, 0, token);
+            await CheckDisconnectAsync(name, -1, token);
+            var stalled = new Task[Lanes];
+            for (var i = 0; i < stalled.Length; i++)
+            {
+                stalled[i] = CheckDisconnectAsync(name, 1, token);
+            }
+
+            await Task.WhenAll(stalled);
+            var status = await IpcClient.SendAsync(new(1, "recovered", StatusTopic, []), token);
+            if (status.Status != "ok")
+            {
+                throw new InvalidDataException("The packaged listener did not recover.");
+            }
+
+            await Console.Out.WriteLineAsync("Verified packaged command limits, invalid frame lengths and eight incomplete exchanges.").ConfigureAwait(false);
         }
 
         /// <summary>Distinguishes local validation from rejection by the host catalogue.</summary>
@@ -323,7 +346,7 @@ namespace VeyloraRx.Verification
                 expect(1, Error, "unsupported", [topic, topic == SettingsPage ? "folder-options" : "display"]);
                 expect(UsageError, Error, InvalidUsage, [topic]);
                 expect(UsageError, Error, InvalidUsage, [topic, string.Empty]);
-                foreach (var id in new[] { "bad--id", "-leading", "trailing-", "Uppercase" })
+                foreach (var id in new[] { "bad--id", "-leading", "trailing-", "Uppercase", "id1", "a_b", "a.b", "café" })
                 {
                     expect(UsageError, Error, InvalidUsage, [topic, id]);
                 }
@@ -331,7 +354,65 @@ namespace VeyloraRx.Verification
                 expect(UsageError, Error, InvalidUsage, [topic, "display", Extra]);
                 expect(UsageError, Error, InvalidUsage, [topic, @"C:\Windows"]);
                 expect(UsageError, Error, InvalidUsage, [topic, new string('a', topic == SettingsPage ? ExcessPage : ExcessId)]);
-                expect(0, "ok", "alongside", ["status"]);
+                expect(0, "ok", "alongside", [StatusTopic]);
+            }
+        }
+
+        /// <summary>Checks saved plan rows before and after restarting the shell.</summary>
+        /// <param name="plans">Plan file.</param>
+        /// <param name="restart">Whether to expect the additional row.</param>
+        /// <exception cref="InvalidDataException">Persisted rows differ.</exception>
+        internal static void VerifyPlans(string plans, bool restart)
+        {
+            const int TimerIndex = 2;
+            using var document = JsonDocument.Parse(File.ReadAllBytes(plans));
+            var rows = document.RootElement;
+            const int InitialCount = 3;
+            const int FinalCount = 4;
+            if (rows.GetArrayLength() != (restart ? FinalCount : InitialCount)
+                || rows[0].GetProperty(Title).GetString() != "Review notes" || rows[0].GetProperty(Kind).GetInt32() != 0
+                || rows[1].GetProperty(Title).GetString() != "Planning" || rows[1].GetProperty(Kind).GetInt32() != 1
+                || rows[1].GetProperty("DueAt").GetDateTimeOffset() != new DateTimeOffset(2099, 1, 1, 12, 0, 0, TimeSpan.Zero)
+                || (restart && rows[InitialCount].GetProperty(Title).GetString() != "Reloaded"))
+            {
+                throw new InvalidDataException("Unexpected persisted plans.");
+            }
+
+            VerifyTimer(rows[TimerIndex]);
+        }
+
+        /// <summary>Checks saved timer details.</summary>
+        /// <param name="timer">Timer row.</param>
+        /// <exception cref="InvalidDataException">Unexpected timer.</exception>
+        private static void VerifyTimer(JsonElement timer)
+        {
+            const int TimerKind = 2;
+            if (timer.GetProperty(Title).GetString() != "Break" || timer.GetProperty(Kind).GetInt32() != TimerKind
+                || timer.GetProperty("Duration").GetString() != "00:15:00")
+            {
+                throw new InvalidDataException("Unexpected persisted timer.");
+            }
+        }
+
+        /// <summary>Checks that the server closes invalid frames and expires incomplete requests.</summary>
+        /// <param name="name">Current logon endpoint.</param>
+        /// <param name="length">Declared frame length with no following payload.</param>
+        /// <param name="token">Overall probe deadline.</param>
+        /// <returns>Completion on disconnect.</returns>
+        /// <exception cref="InvalidDataException">Unexpected payload or deadline.</exception>
+        private static async Task CheckDisconnectAsync(string name, int length, CancellationToken token)
+        {
+            const int MinimumSeconds = 4;
+            const int MaximumSeconds = 10;
+            await using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous, System.Security.Principal.TokenImpersonationLevel.Identification);
+            await pipe.ConnectAsync(token);
+            var start = Stopwatch.GetTimestamp();
+            await pipe.WriteAsync(BitConverter.GetBytes(length), token);
+            var count = await pipe.ReadAsync(new byte[1], token);
+            var elapsed = Stopwatch.GetElapsedTime(start).TotalSeconds;
+            if (count != 0 || elapsed > MaximumSeconds || (length == 1 ? elapsed < MinimumSeconds : elapsed >= MinimumSeconds))
+            {
+                throw new InvalidDataException($"Unexpected disconnect for frame length {length} after {elapsed:F2}s.");
             }
         }
     }

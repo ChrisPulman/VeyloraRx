@@ -67,18 +67,18 @@ public sealed class TransportRecoveryTests
         var token = lifetime.Token;
         var name = $"VeyloraRx.Tests.{Guid.NewGuid():N}";
         var large = new string('日', EscapedLength);
-        var delivered = new TaskCompletionSource<IpcResponse>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var delivered = System.Threading.Channels.Channel.CreateBounded<IpcResponse>(1);
         var server = new IpcServer(
             (request, _) => new(new IpcResponse(request.RequestId, "handed_off", Result: request.Command == Status ? Status : large)),
-            response => delivered.TrySetResult(response)) { IsolatedEndpoint = name };
+            response => delivered.Writer.TryWrite(response)) { IsolatedEndpoint = name };
         var serving = server.RunAsync(token);
         try
         {
             for (var i = 0; i <= IpcServer.ClientLimit; i++)
             {
-                var response = await IpcClient.SendAsync(new(1, "oversize", "large", []), name, Endpoint.ProcessSessionId, token);
+                var response = await IpcClient.SendAsync(new(1, $"oversize-{i}", "large", []), name, Endpoint.ProcessSessionId, token);
                 await Assert.That(response.Error?.Code).IsEqualTo("response_too_large");
-                await Assert.That(await delivered.Task.WaitAsync(token)).IsEqualTo(response);
+                await Assert.That(await delivered.Reader.ReadAsync(token)).IsEqualTo(response);
             }
 
             await using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);

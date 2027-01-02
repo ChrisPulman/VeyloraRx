@@ -125,6 +125,22 @@ public sealed class JsonTests
         await Assert.That(static () => new IpcServer(null!)).Throws<ArgumentNullException>();
     }
 
+    /// <summary>Retains correlation but never materializes an excessive argument list.</summary>
+    /// <returns>Envelope assertions at both sides of the protocol limit.</returns>
+    [Test]
+    public async Task ArgumentLimitBeforeDecoding()
+    {
+        const string Identifier = "boundary";
+        var maximum = new string[CommandTopics.MaximumArguments];
+        Array.Fill(maximum, "x");
+        var request = new IpcRequest(1, Identifier, "keys", maximum);
+        var accepted = IpcJson.ParseRequest(IpcJson.SerializeRequest(request));
+        await Assert.That(accepted!.Arguments.Length).IsEqualTo(CommandTopics.MaximumArguments);
+        var rejected = IpcJson.ParseRequest(IpcJson.SerializeRequest(request with { Arguments = [.. maximum, "excess"] }));
+        await Assert.That(rejected!.RequestId).IsEqualTo(Identifier);
+        await Assert.That(rejected.Arguments).IsNull();
+    }
+
     /// <summary>Rejects malformed, ambiguous and incorrectly typed envelopes.</summary>
     /// <param name="json">The invalid JSON.</param>
     /// <returns>The verification task.</returns>
@@ -134,6 +150,7 @@ public sealed class JsonTests
     [Arguments("true")]
     [Arguments("{\"unknown\":0}")]
     [Arguments("{\"requestId\":\"a\",\"requestId\":\"b\"}")]
+    [Arguments("{\"requestId\":\"a\",\"request\\u0049d\":\"b\"}")]
     [Arguments("{\"requestId\":7}")]
     public async Task RejectsInvalidCommonFields(string json)
     {
