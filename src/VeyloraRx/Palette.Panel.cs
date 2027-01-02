@@ -102,7 +102,7 @@ internal sealed partial class Palette
         var full = Box(0, 0, grid.Width, grid.Height);
         _ = FillRect(dc, in full, Brush);
         var left = grid.Search.Left;
-        var caption = Box(left, grid.Close.Top, grid.Desktops.Left, grid.Close.Bottom);
+        var caption = Box(left, grid.Close.Top, grid.Explorer.Left > 0 ? grid.Explorer.Left : grid.Desktops.Left, grid.Close.Bottom);
         Wordmark(dc, caption, HeadingSize, Heading, Foreground, BrandLetters);
         caption.Left += Scale(BrandWidth);
         Text(dc, PageTitle(page), caption, Font, Muted, SingleLine);

@@ -9,6 +9,26 @@ namespace VeyloraRx.Tests;
 /// <summary>Checks the shared contextual shortcut guide.</summary>
 public sealed partial class ShellModelTests
 {
+    /// <summary>Leading question marks can match one filename character without losing prefix help.</summary>
+    /// <returns>File-only and help projections.</returns>
+    [Test]
+    public async Task LauncherQuestionPattern()
+    {
+        using var fixture = new Fixture();
+        var model = fixture.Model;
+        const string Pattern = "?otes.md";
+        var requested = false;
+        model.Rank = (query, files) =>
+        {
+            requested = files && query == Pattern;
+            return [];
+        };
+        Project(model, ShellPage.Search, Pattern);
+        await Assert.That(requested).IsTrue();
+        Project(model, ShellPage.Search, "? Ctrl+Alt+E");
+        await Assert.That(model.Rows[0].Verb).IsEqualTo(ShortcutGuide.BrowserVerb);
+    }
+
     /// <summary>Verifies live menu hints and allocation-free guide filtering.</summary>
     /// <returns>Projection and formatting checks.</returns>
     [Test]

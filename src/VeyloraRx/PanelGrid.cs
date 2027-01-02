@@ -62,6 +62,7 @@ internal readonly partial record struct PanelGrid
         PreviousPage = Box(NextPage.Left - arrowWidth, Search.Bottom, NextPage.Left, Results.Top);
         Close = Box(right - Px(CloseWidth), Px(HeaderTop), right, Px(HeaderBottom));
         Desktops = Box(Close.Left - Px(ChipWidth), Close.Top, Close.Left, Close.Bottom);
+        Explorer = wide ? Box(Desktops.Left - Px(ChipWidth + ChipWidth), Close.Top, Desktops.Left - Px(ChipWidth), Close.Bottom) : default;
         Layout = wide ? Box(Desktops.Left - Px(ChipWidth), Close.Top, Desktops.Left, Close.Bottom) : default;
     }
 
@@ -97,6 +98,9 @@ internal readonly partial record struct PanelGrid
 
     /// <summary>Gets the desktops.</summary>
     internal NativeRect Desktops { get; }
+
+    /// <summary>Gets the direct file window button.</summary>
+    internal NativeRect Explorer { get; }
 
     /// <summary>Gets the layout.</summary>
     internal NativeRect Layout { get; }

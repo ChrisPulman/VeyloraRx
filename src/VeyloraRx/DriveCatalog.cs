@@ -263,8 +263,9 @@ internal sealed partial class DriveCatalog
     /// <param name="local">Ranked personal files.</param>
     /// <param name="obsolete">Whether a newer query is pending.</param>
     /// <param name="token">Ranking lifetime.</param>
+    /// <param name="maximum">Requested result count including any continuation probe.</param>
     /// <returns>Bounded results.</returns>
-    internal IReadOnlyList<SearchResult> Search(string term, IReadOnlyList<SearchResult> local, Func<bool> obsolete, CancellationToken token)
+    internal IReadOnlyList<SearchResult> Search(string term, IReadOnlyList<SearchResult> local, Func<bool> obsolete, CancellationToken token, int maximum = Limit)
     {
         if (term.Length == 0)
         {
@@ -283,6 +284,7 @@ internal sealed partial class DriveCatalog
         }
 
         ranking ??= new();
+        ranking.Maximum = maximum;
         try
         {
             if (FileQuery.Parse(term) is { } query)
@@ -302,7 +304,7 @@ internal sealed partial class DriveCatalog
             ranking.Clear();
             lock (_snapshotGate)
             {
-                if (_idle.Count < RetainedRankings)
+                if (maximum <= Limit + 1 && _idle.Count < RetainedRankings)
                 {
                     _idle.Push(ranking);
                 }
@@ -439,24 +441,6 @@ internal sealed partial class DriveCatalog
         catch (Exception error) when (Recoverable(error))
         {
             return false;
-        }
-    }
-
-    /// <summary>Visits only as many pages as the current ranking needs.</summary>
-    /// <param name="page">Packed names.</param>
-    /// <param name="term">Search term.</param>
-    /// <param name="live">Changes since the last snapshot.</param>
-    /// <param name="matches">Scratch buffer.</param>
-    /// <param name="seen">Already ranked results.</param>
-    /// <param name="results">Target list.</param>
-    /// <param name="token">Lifetime of the current search.</param>
-    private static void Append(DrivePage page, string term, DriveUpdates? live, List<string> matches, HashSet<string> seen, List<SearchResult> results, CancellationToken token)
-    {
-        matches.Clear();
-        page.Search(term, matches, Limit - results.Count, seen, live, token);
-        foreach (var path in matches)
-        {
-            results.Add(new(Path.GetFileName(path), path, SearchResultKind.File));
         }
     }
 

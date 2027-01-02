@@ -70,6 +70,7 @@ internal static class ShortcutGuide
         List<Tile> rows =
         [
             new("Ctrl+Alt+Space    Search", Open, Search),
+            new("Ctrl+Alt+E    File Explorer", BrowserVerb, string.Empty),
             new("Ctrl+Shift+F11    Show Windows controls during takeover", "reveal", string.Empty),
             new("Page Up / Page Down    Move between result pages", Open, Search),
             new($"Ctrl+{Pin}    Pin or unpin a selected app", Open, Search),

@@ -56,7 +56,8 @@ Press **Ctrl+Alt+Space** or click **VeyloraRx Search**. Use the arrow keys to ch
 | --- | --- |
 | Open an installed app | `calculator` |
 | Switch to a window by title | `@ report` |
-| Find files across connected drives | `/invoice` |
+| Open VeyloraRx File Explorer | `file explorer` or press **Ctrl+Alt+E** |
+| Find files across connected drives | `*.md`, `report?.pdf` or `/invoice` |
 | Find a Windows control | `, bluetooth` |
 | Copy the result of a calculation | `= (6+2)*5` |
 | Find a VeyloraRx command | `> settings` |
@@ -71,7 +72,7 @@ Type `?` for shortcut help. If a new app or folder is missing, choose **Refresh 
 
 ## Browse and search files
 
-Choose **VeyloraRx File Explorer** in the launcher for a quick look at a folder. Select **Window** to keep that folder open while you work. Press **Ctrl+T** for a new tab or **Ctrl+N** for another window.
+Press **Ctrl+Alt+E** or click **File Explorer** in the launcher header to open a VeyloraRx window. Press **Ctrl+T** for a new tab or **Ctrl+N** for another window. For a quick look inside the launcher, search for **Compact Files panel**. **Win+E** still opens Windows File Explorer.
 
 ![VeyloraRx File Explorer showing application icons, tabs and selection details](docs/FileExplorer.png)
 
@@ -79,6 +80,7 @@ Choose **VeyloraRx File Explorer** in the launcher for a quick look at a folder.
 - **Organise tabs.** Move the current tab with **Ctrl+Shift+Page Up** or **Ctrl+Shift+Page Down**. Right-click the file list and choose **Tabs** to close other tabs. **Ctrl+Shift+T** reopens the last closed tab with its search and history.
 - **Work with files.** Right-click the file list to create a folder, text document or [blank bitmap](docs/Files.md#new-bitmap-image). Drop files onto a folder tab to copy them without switching tabs. Select files and choose **ZIP** to [create an archive](docs/Files.md#zip-archives).
 - **Search one folder** with **Ctrl+F**. Try `*.pdf` or `ext:txt content:"project plan"` to look inside text files.
+- **Find files by name.** Type `*.md` directly in the launcher. Press **Page Down** to browse, then choose **Show more files** for another 60 matches. The option appears only when the index has more matches.
 - **Search across drives** from **This PC** or type `/ext:md content:"release notes"` in the launcher. The first drive search starts a background scan. All windows share the index, so you can keep browsing while results arrive.
 - **Check sync status** for available OneDrive accounts, synced libraries and Work Folders. [Status icons](docs/Files.md#onedrive-and-work-folders) indicate availability, pending transfers and errors. Press **F5** after an account change.
 - **Choose Windows Explorer** for the full Windows context menu, shell extensions and provider-specific cloud actions.

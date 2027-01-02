@@ -19,6 +19,12 @@ namespace VeyloraRx;
 /// <summary>Session data and projections shared by the dock, launcher and command client.</summary>
 internal sealed partial class ShellModel : IDisposable
 {
+    /// <summary>Extends an indexed launcher search on demand.</summary>
+    internal const string MoreFiles = "more-files";
+
+    /// <summary>Number of file matches revealed per request.</summary>
+    internal const int FileBatch = 60;
+
     /// <summary>Verb for monitor-local window arrangements.</summary>
     internal const string ArrangeVerb = "arrange";
 
@@ -38,7 +44,7 @@ internal sealed partial class ShellModel : IDisposable
     private const string ControlAction = "control";
 
     /// <summary>Defines the maximum results.</summary>
-    private const int MaximumResults = 60;
+    private const int MaximumResults = FileBatch;
 
     /// <summary>Shared search cache action for Settings and the command list.</summary>
     private static readonly Tile RebuildDrives = new("Rebuild drive cache", RebuildVerb, string.Empty);
@@ -63,6 +69,7 @@ internal sealed partial class ShellModel : IDisposable
     private static readonly Tile[] Pages =
     [
         new("Show Windows controls", "reveal", string.Empty),
+        new("VeyloraRx File Explorer", ShortcutGuide.BrowserVerb, string.Empty),
         new("Windows shortcuts and settings", "open", "Access"),
         new("Switch windows", "open", "Windows"),
         new("Control centre", "open", "Controls"),
@@ -82,7 +89,7 @@ internal sealed partial class ShellModel : IDisposable
         new("Previous desktop", "workspace", "previous"),
         new("Next desktop", "workspace", "next"),
         new("Show desktop", "desktop", string.Empty),
-        new("VeyloraRx File Explorer", "open", "Files"),
+        new("Compact Files panel", "open", "Files"),
         new("Search connected drives", "prefix", "/"),
         new("Windows File Explorer", "explorer", string.Empty),
         RebuildDrives,
@@ -174,6 +181,9 @@ internal sealed partial class ShellModel : IDisposable
 
     /// <summary>Gets or sets progress of on-demand connected drive indexing.</summary>
     internal string? DriveStatus { get; set; }
+
+    /// <summary>Gets or sets the visible file budget for the current query.</summary>
+    internal int VisibleFiles { get; set; } = FileBatch;
 
     /// <summary>Gets or sets the asynchronous ranking adapter used by the desktop.</summary>
     internal Func<string, bool, IReadOnlyList<SearchResult>>? Rank { get; set; }
@@ -306,6 +316,17 @@ internal sealed partial class ShellModel : IDisposable
         Alerts.Add(message);
     }
 
+    /// <summary>Recognizes bare filename patterns while preserving calculator expressions and help searches.</summary>
+    /// <param name="mode">Explicit launcher mode.</param>
+    /// <param name="query">Trimmed input.</param>
+    /// <returns>Whether to search drives without stripping the first character.</returns>
+    private static bool IsFilePattern(LauncherMode mode, string query) => mode switch
+    {
+        LauncherMode.Applications => query.AsSpan().ContainsAny('*', '?') && !Calculator.TryEvaluate(query, out _),
+        LauncherMode.Help => query.AsSpan().ContainsAny('.', '*'),
+        _ => false,
+    };
+
     /// <summary>Builds the rows for the selected utility.</summary>
     /// <param name="query">The query.</param>
     private void ProjectTools(string query)
@@ -380,6 +401,12 @@ internal sealed partial class ShellModel : IDisposable
     private void Search(string query)
     {
         var mode = LauncherPrefix.Classify(query);
+        if (IsFilePattern(mode, query))
+        {
+            AddResults(query, true);
+            return;
+        }
+
         if (mode == LauncherMode.Help)
         {
             AddHelp(query.AsSpan(1).Trim());
@@ -500,14 +527,28 @@ internal sealed partial class ShellModel : IDisposable
         }
 
         var results = Rank?.Invoke(query, filesOnly) ?? Index!.Search(query, MaximumResults, filesOnly, CancellationToken.None);
-        foreach (var result in results)
-        {
-            Rows.Add(new(result.Title, LaunchAction, result.Target) { Metadata = filesOnly ? result.Target : null });
-        }
-
+        AddRankedRows(results, query, filesOnly);
         if (filesOnly && DriveStatus is not null)
         {
             Rows.Add(new(DriveStatus, "open", "Files"));
+        }
+    }
+
+    /// <summary>Uses the extra match as evidence that more results are available.</summary>
+    /// <param name="results">Worker snapshot.</param>
+    /// <param name="query">File search expression.</param>
+    /// <param name="filesOnly">Whether to show paths and continuation.</param>
+    private void AddRankedRows(IReadOnlyList<SearchResult> results, string query, bool filesOnly)
+    {
+        foreach (var result in results)
+        {
+            if (filesOnly && Rows.Count == VisibleFiles)
+            {
+                Rows.Add(new("Show more files", MoreFiles, query));
+                break;
+            }
+
+            Rows.Add(new(result.Title, LaunchAction, result.Target) { Metadata = filesOnly ? result.Target : null });
         }
     }
 

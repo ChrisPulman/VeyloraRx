@@ -4,6 +4,8 @@
 
 ## Open another window
 
+Press **Ctrl+Alt+E** or select **File Explorer** in the wide launcher header. You can also type **File Explorer** and press **Enter**. The first result opens a VeyloraRx window. **Win+E** and **Windows File Explorer** open the Windows browser. If another application owns the shortcut, use the launcher.
+
 With VeyloraRx running, use `VeyloraRxCtl files window` for a separate, resizable File Explorer. Repeat the command for another window. From the launcher’s **Files** panel, choose **Window** or press **Ctrl+N** to open its folder in a new window. Reopen the compact panel whenever you want to use it alongside the windows.
 
 ![VeyloraRx File Explorer with tabs, a folder list and a details pane](FileExplorer.png)
@@ -312,7 +314,7 @@ The folder worker watches the directory before reading it and reuses the snapsho
 
 Type `/invoice` in the launcher or compact Files panel, type `invoice` in a window at **This PC**, or use `VeyloraRxCtl search /invoice`. The first files-only search in a session starts a worker for ready fixed, removable and mapped drives. Ordinary launcher startup and opening the browser do not start that scan. A first scan takes time and may contact mapped network storage. Cached filenames can appear before the scan completes. Select the index status row to open Files.
 
-Ordinary filename searches do not read file contents. The windows and compact panel combine live changes and drive matches. Ordinary launcher filename search also includes the local launcher inventory. Each query returns up to 60 distinct targets. The drive scan skips inaccessible directories and hidden, system, offline and recall-on-access entries. Reparse points are skipped unless Windows identifies a fully available [cloud placeholder](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfgetplaceholderstatefromattributetag). The browser's visibility option applies to that folder view only. The scan has a 48 MiB packed page budget divided across ready drives. This does not cap total process memory. The active snapshot, a replacement under construction, database serialization and the separate launcher index can coexist. **Partial index** can indicate a budget limit, watcher failure or cache error. A completed scan cannot guarantee access to every file.
+Ordinary filename searches do not read file contents. The windows and compact panel combine live changes and drive matches. Ordinary launcher filename search also includes the local launcher inventory. The launcher initially shows up to 60 distinct file matches. Select **Show more files** at the bottom of the list to extend the search by another 60. Repeat until no continuation appears. The worker reruns the query against the latest index, so files can move if the index changes. A new search resets the batch size. Indexed searches inside the compact panel and independent windows still show up to 60 targets. The drive scan skips inaccessible directories and hidden, system, offline and recall-on-access entries. Reparse points are skipped unless Windows identifies a fully available [cloud placeholder](https://learn.microsoft.com/en-us/windows/win32/api/cfapi/nf-cfapi-cfgetplaceholderstatefromattributetag). The browser's visibility option applies to that folder view only. The scan has a 48 MiB packed page budget divided across ready drives. This does not cap total process memory. The active snapshot, a replacement under construction, database serialization and the separate launcher index can coexist. **Partial index** can indicate a budget limit, watcher failure or cache error. A completed scan cannot guarantee access to every file.
 
 ### Search metadata and text
 
@@ -331,7 +333,7 @@ In a folder, type an expression into the search box to filter that folder. At **
 | `attr:readonly attr:archive` | Files with both attributes set |
 | `/ext:md content:"release notes"` | Markdown files on indexed drives containing the phrase, from the launcher |
 
-Use `*` for zero or more characters and `?` for one UTF-16 code unit. A wildcard term matches the whole filename, including its extension. Quote a pattern containing spaces. Use `glob:README` for an exact name, `name:read` for a literal fragment and `path:` for a separate path condition. A pattern of `*` includes extensionless names. A pattern of `*.*` requires a dot. The launcher needs the shared drive index and the leading `/` for wildcard searches.
+Use `*` for zero or more characters and `?` for one UTF-16 code unit. A wildcard term matches the whole filename, including its extension. Quote a pattern containing spaces. Use `glob:README` for an exact name, `name:read` for a literal fragment and `path:` for a separate path condition. A pattern of `*` includes extensionless names. A pattern of `*.*` requires a dot. Type `*.md`, `report?.pdf` or `?otes.md` directly in the launcher. Keep the leading `/` for literal drive searches, filters, or patterns that could be interpreted as calculations, help or other launcher commands.
 
 Size accepts bytes, KB and MB in powers of 1,024. Use `<`, `<=`, `=`, `>=` or `>`. A date without a time means midnight UTC. An unqualified word alongside an operator is another filename condition.
 

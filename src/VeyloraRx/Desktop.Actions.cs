@@ -290,7 +290,7 @@ internal sealed partial class Desktop
                 break;
             }
 
-            case ExplorerButton:
+            case ExplorerButton or FileWindowButton:
             {
                 ExpandFiles();
                 break;
@@ -585,6 +585,12 @@ internal sealed partial class Desktop
     {
         switch (row.Verb)
         {
+            case ShellModel.MoreFiles:
+            {
+                MoreFileResults();
+                break;
+            }
+
             case "workspace":
             {
                 Workspace(row.Target);
