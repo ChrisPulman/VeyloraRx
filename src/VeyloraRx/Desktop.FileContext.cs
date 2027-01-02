@@ -646,7 +646,7 @@ internal sealed partial class Desktop
                 return;
             }
 
-            if (command is >= ExplorerTabBindings.New and <= ExplorerTabBindings.Close)
+            if (command is >= ExplorerTabBindings.New and <= ExplorerTabBindings.CloseOthers)
             {
                 RunTabCommand(command);
                 return;

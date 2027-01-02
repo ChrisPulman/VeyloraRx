@@ -301,6 +301,25 @@ internal sealed class ExplorerLayout
         Columns(order, reverse, drives);
     }
 
+    /// <summary>Reflows only the tabs and their adjacent buttons.</summary>
+    /// <param name="tabs">Open histories in display order.</param>
+    internal void UpdateTabs(ExplorerTabs tabs)
+    {
+        const int MaxTab = 222;
+        const int TabSpace = 156;
+        var left = Px(Gap);
+        var width = Math.Min(Px(MaxTab), (_width - Px(TabSpace)) / tabs.Count);
+        for (var index = 0; index < tabs.Count; index++)
+        {
+            _cells[FilePart.Tab1 - FilePart.Back + index] = new(tabs.Caption(index), "\uE8B7", Box(left, Px(TabTop), left + width - Px(TabGap), Px(TabBottom)), index == tabs.Selected);
+            left += width;
+        }
+
+        Array.Clear(_cells, FilePart.Tab1 - FilePart.Back + tabs.Count, ExplorerTabs.TabLimit - tabs.Count);
+        _cells[FilePart.NewTab - FilePart.Back] = new("New tab", "\uE710", Box(left, Px(ButtonTop), left + Px(Step), Px(ButtonBottom)), false, true);
+        _cells[FilePart.CloseTab - FilePart.Back] = new("Close tab", "\uE8BB", Box(left + Px(Step), Px(ButtonTop), left + Px(Step + Step), Px(ButtonBottom)), false, true);
+    }
+
     /// <summary>Gets a redirected folder without checking the network or disk.</summary>
     /// <param name="id">Special folder.</param>
     /// <returns>Configured path.</returns>
@@ -365,19 +384,8 @@ internal sealed class ExplorerLayout
     /// <param name="tabs">Active history.</param>
     private void Navigation(ExplorerTabs tabs)
     {
-        const int MaxTab = 222;
-        const int TabSpace = 156;
-        var left = Px(Gap);
-        var width = Math.Min(Px(MaxTab), (_width - Px(TabSpace)) / tabs.Count);
-        for (var index = 0; index < tabs.Count; index++)
-        {
-            _cells[FilePart.Tab1 - FilePart.Back + index] = new(Caption(tabs[index]), "\uE8B7", Box(left, Px(TabTop), left + width - Px(TabGap), Px(TabBottom)), index == tabs.Selected);
-            left += width;
-        }
-
-        Array.Clear(_cells, FilePart.Tab1 - FilePart.Back + tabs.Count, FilePart.End - FilePart.Tab1 - tabs.Count);
-        _cells[FilePart.NewTab - FilePart.Back] = new("New tab", "\uE710", Box(left, Px(ButtonTop), left + Px(Step), Px(ButtonBottom)), false, true);
-        _cells[FilePart.CloseTab - FilePart.Back] = new("Close tab", "\uE8BB", Box(left + Px(Step), Px(ButtonTop), left + Px(Step + Step), Px(ButtonBottom)), false, true);
+        UpdateTabs(tabs);
+        Array.Clear(_cells, FilePart.Network - FilePart.Back, FilePart.End - FilePart.Network);
         var address = tabs.Path.Length == 0 ? ComputerLabel : tabs.Path;
         _cells[FilePart.Address - FilePart.Back] = new(address, "\uE8B7", Box(Px(AddressLeft), Search.Top, Search.Left - Px(AddressGap), Search.Bottom));
         Arrow(FilePart.Back, "Back", "\uE72B", Gap);

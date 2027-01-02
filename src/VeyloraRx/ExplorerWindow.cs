@@ -401,7 +401,18 @@ internal sealed partial class Desktop
         private void Arrange()
         {
             _layout.Update(_tabs, _order, _reverse, _places, ShowStatusColumn, _view.FirstDrive.HasValue);
-            for (var part = FilePart.Back; part < FilePart.End; part++)
+            ArrangeButtons(FilePart.Back, FilePart.End);
+            UpdateNavigation();
+            ArrangeEntry();
+            Repaint();
+        }
+
+        /// <summary>Positions the requested range of native buttons.</summary>
+        /// <param name="first">First control to update.</param>
+        /// <param name="end">Exclusive control bound.</param>
+        private void ArrangeButtons(FilePart first, FilePart end)
+        {
+            for (var part = first; part < end; part++)
             {
                 var cell = _layout[part];
                 ref var button = ref _buttons[part - FilePart.Back];
@@ -431,10 +442,6 @@ internal sealed partial class Desktop
 
                 _ = InvalidateRect(button.Handle, 0, 0);
             }
-
-            UpdateNavigation();
-            ArrangeEntry();
-            Repaint();
         }
 
         /// <summary>Updates navigation and disables sorting on the fixed drive list.</summary>

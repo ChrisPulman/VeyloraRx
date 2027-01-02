@@ -76,6 +76,7 @@ Choose **VeyloraRx File Explorer** in the launcher for a quick look at a folder.
 ![VeyloraRx File Explorer showing application icons, tabs and selection details](docs/FileExplorer.png)
 
 - **Choose a view.** Press **Ctrl+L** to enter a path. Use **Ctrl+Shift+1** through **4** for four icon sizes, **5** for List, **6** for Details, **7** for Tiles or **8** for Content. Keep **Ctrl+Shift** held for each [view shortcut](docs/Files.md#view-shortcuts).
+- **Organise tabs.** Move the current tab with **Ctrl+Shift+Page Up** or **Ctrl+Shift+Page Down**. Right-click the file list and choose **Tabs** to close other tabs. **Ctrl+Shift+T** reopens the last closed tab with its search and history.
 - **Work with files.** Right-click the file list to create a folder, text document or [blank bitmap](docs/Files.md#new-bitmap-image). Drop files onto a folder tab to copy them without switching tabs. Select files and choose **ZIP** to [create an archive](docs/Files.md#zip-archives).
 - **Search one folder** with **Ctrl+F**. Try `*.pdf` or `ext:txt content:"project plan"` to look inside text files.
 - **Search across drives** from **This PC** or type `/ext:md content:"release notes"` in the launcher. The first drive search starts a background scan. All windows share the index, so you can keep browsing while results arrive.
