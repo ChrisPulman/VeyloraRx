@@ -719,11 +719,6 @@ internal sealed partial class Desktop
         commands.Add(new("New folder", FileAction, "new"));
         commands.Add(new("New text file", FileAction, NewTextAction));
         AddArchiveAction(commands);
-        if (_folderPending || _files.Directory.Length == 0)
-        {
-            return;
-        }
-
         commands.Add(new("New bitmap image", FileAction, NewBitmapAction));
         commands.Add(new("Copy from Windows clipboard   ·   Ctrl+Shift+V", FileAction, WindowsPaste));
     }

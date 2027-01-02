@@ -15,7 +15,7 @@ public sealed partial class DesktopTests
     public async Task BitmapMenuCreation()
     {
         var trace = await SessionTrace(CreateBitmapDocuments);
-        await Assert.That(trace).IsEqualTo("True|True|True|True");
+        await Assert.That(trace).IsEqualTo("True|True|True|True|True");
     }
 
     /// <summary>Creates two images in an isolated folder and retries the first name.</summary>
@@ -28,18 +28,15 @@ public sealed partial class DesktopTests
         fixture.Host.Navigate(fixture.Child);
         fixture.Wait(0);
         fixture.Host.FileToolbar(Desktop.FilesButton);
-        var index = 0;
-        while (index < fixture.Count && fixture.Host.ResultAt(index).Target != "new-bitmap")
-        {
-            index++;
-        }
-
-        fixture.Choose(index);
+        var options = fixture.Count;
+        fixture.Host.FileToolbar(Desktop.FilesButton);
+        var stable = options == fixture.Count;
+        fixture.ChooseAction("new-bitmap");
         fixture.Model.State.SetQuery("Canvas");
         fixture.Choose(0);
         fixture.Complete();
         var first = Path.Join(fixture.Child, "Canvas.bmp");
-        var trace = new List<string> { File.Exists(first).ToString() };
+        var trace = new List<string> { stable.ToString(), File.Exists(first).ToString() };
         File.WriteAllText(first, Original);
         using var browser = fixture.Host.OpenExplorer(fixture.Child);
         WaitBrowser(fixture, browser, 1);

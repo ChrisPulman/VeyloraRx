@@ -563,6 +563,25 @@ public sealed partial class DesktopTests
             Wait(count);
         }
 
+        /// <summary>Activates a compact file command independently of its menu position.</summary>
+        /// <param name="command">Action identifier.</param>
+        /// <exception cref="InvalidOperationException">The action was not offered.</exception>
+        internal void ChooseAction(string command)
+        {
+            for (var index = 0; index < Count; index++)
+            {
+                if (Host.ResultAt(index).Target != command)
+                {
+                    continue;
+                }
+
+                Choose(index);
+                return;
+            }
+
+            throw new InvalidOperationException($"Missing file command {command}.");
+        }
+
         /// <summary>Activates one owner-data list position.</summary>
         /// <param name="index">Selected position.</param>
         internal void Choose(int index)
