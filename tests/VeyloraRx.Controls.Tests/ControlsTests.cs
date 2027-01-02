@@ -14,7 +14,7 @@ public sealed class ControlsTests
     private const string Display = "display";
 
     /// <summary>The expected catalogue size.</summary>
-    private const int ControlCount = 305;
+    private const int ControlCount = 327;
 
     /// <summary>The successful shell result.</summary>
     private const int Success = 33;
@@ -23,7 +23,7 @@ public sealed class ControlsTests
     private const int Failure = 32;
 
     /// <summary>The expected URI launches.</summary>
-    private const int UriCount = 207;
+    private const int UriCount = 229;
 
     /// <summary>The expected keyboard events.</summary>
     private const int KeyCount = 506;
@@ -161,6 +161,14 @@ public sealed class ControlsTests
     {
         string[] ids =
         [
+            "regionlanguage-jpnime", "regionlanguage-korime", "regionlanguage-bpmfime",
+            "regionlanguage-cangjieime", "regionlanguage-quickime", "regionlanguage-chsime-pinyin",
+            "regionlanguage-chsime-pinyin-domainlexicon", "regionlanguage-chsime-pinyin-keyconfig", "regionlanguage-chsime-pinyin-udp",
+            "regionlanguage-chsime-wubi", "regionlanguage-chsime-wubi-udp", "connecteddevices",
+            "deviceusage", "wheel", "personalization-textinput-copilot-hardwarekey",
+            "privacy-general", "presence", "signinoptions-dynamiclock",
+            "workplace-provisioning", "windowsdefender", "windowsinsider",
+            "gaming-fullscreen",
             "savelocations", "storagepolicies", "storagerecommendations", "disksandvolumes", "deviceencryption",
             "autoplay", "camera", "pen", "devices-touch", "sync",
             "easeofaccess-audio", "easeofaccess-closedcaptioning", "easeofaccess-colorfilter", "easeofaccess-eyecontrol",
@@ -190,27 +198,20 @@ public sealed class ControlsTests
         ];
         foreach (var id in ids)
         {
-            var count = 0;
-            foreach (var item in SystemControls.Items)
-            {
-                if (item.Id != id)
-                {
-                    continue;
-                }
-
-                count++;
-                await Assert.That(item.Target).IsEqualTo($"ms-settings:{id}");
-                await Assert.That(SystemControls.RequiresNativeDesktop(item)).IsFalse();
-            }
-
-            await Assert.That(count).IsEqualTo(1);
-            var found = false;
+            var route = SystemControls.FindById(id);
+            await Assert.That(route).IsNotNull();
+            await Assert.That(route!.Target).IsEqualTo($"ms-settings:{id}");
+            await Assert.That(SystemControls.RequiresNativeDesktop(route)).IsFalse();
+            var matches = 0;
             foreach (var item in SystemControls.Search(id))
             {
-                found |= item.Id == id;
+                if (item.Id == id)
+                {
+                    matches++;
+                }
             }
 
-            await Assert.That(found).IsTrue();
+            await Assert.That(matches).IsEqualTo(1);
         }
     }
 

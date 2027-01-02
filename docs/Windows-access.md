@@ -70,7 +70,7 @@ Select **Windows shortcuts and settings** in the launcher or open it with `Veylo
 | `privacy-voiceactivation`, `privacy-broadfilesystemaccess` | Voice activation or file system privacy |
 | `windowsupdate-history`, `windowsupdate-options` | Update history or advanced update options |
 
-The catalogue includes 305 actions. VeyloraRx uses application icons where available and [Segoe Fluent Icons](https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font) for the remaining commands. The [accessibility results](Accessibility.png) show the distinct symbols for this group.
+The catalogue includes 327 actions. VeyloraRx uses application icons where available and [Segoe Fluent Icons](https://learn.microsoft.com/en-us/windows/apps/design/style/segoe-fluent-icons-font) for the remaining commands. The [accessibility results](Accessibility.png) show the distinct symbols for this group.
 
 Windows resolves the [documented Settings destinations](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings) according to operating system version, policy and device capabilities. Shortcuts beginning with the Windows key release VeyloraRx takeover first. Start and tray behaviour remains subject to the OS and its policies. Volume and media keys leave takeover unchanged. A held modifier prevents a synthetic chord. **Show Windows controls** remains the fallback for direct interaction, including tray overflow and original notification actions. These routes still require the matrix checks below.
 
@@ -134,6 +134,16 @@ Type a filter in **Windows shortcuts and settings** or prefix it with a comma in
 | `search-permissions`, `search-moredetails` | Windows Search permissions and indexing settings |
 | `windowsupdate-`, `delivery-optimization` | Active hours, optional updates, restart options and update bandwidth |
 | `activation`, `developers` | Activation and developer settings |
+| `connecteddevices`, `deviceusage`, `wheel`, `presence` | Connected devices, device usage, Surface Dial and presence sensing |
+| `personalization-textinput-copilot-hardwarekey` | Choose what the Copilot key opens |
+| `signinoptions-dynamiclock`, `workplace-provisioning` | Dynamic Lock and workplace provisioning packages |
+| `privacy-general`, `windowsdefender`, `windowsinsider` | General privacy options, Windows Security settings and Windows Insider Program |
+| `gaming-fullscreen` | Xbox full-screen mode |
+| `regionlanguage-` | Japanese, Korean and Chinese input method settings, including Pinyin key assignments and custom phrases |
+
+Type `,Pinyin` to see the Pinyin pages. To open key assignments directly, run `VeyloraRxCtl settings-page regionlanguage-chsime-pinyin-keyconfig`. To browse input methods without launching Windows Settings, run `VeyloraRxCtl destinations settings-page regionlanguage-`. The [Windows Settings URI reference](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-settings) describes prerequisites. For example, an IME must be installed, the wheel page needs a paired Surface Dial and the Insider page depends on enrolment.
+
+**Power and system tools** brings together battery usage, energy recommendations, Control Panel power options, Windows Update, restart options, Windows Security and Recovery. Type `battery` to narrow the list. Selecting **Windows Update restart options** opens the Windows page without scheduling a restart. **Power user menu** reveals Windows before sending **Win+X**.
 
 Opening a page leaves the decision to change a setting with the user. Windows may redirect or omit a page on some builds or devices. Tests verify the registered URI and handoff with a recording adapter. The live destination still needs the build and device checks below.
 

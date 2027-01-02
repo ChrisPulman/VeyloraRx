@@ -52,6 +52,13 @@ internal sealed partial class ShellModel : IDisposable
         new("Undo last arrangement", ArrangeVerb, "Undo"),
     ];
 
+    /// <summary>Power and repair destinations in display order, independent of catalogue size.</summary>
+    private static readonly string[] PowerIds =
+    [
+        "powersleep", "panel-power-options", "energyrecommendations", "batterysaver", "batterysaver-usagedetails",
+        "windowsupdate", "windowsupdate-restartoptions", "windowsdefender", "recovery", "appsfeatures", "about", "power-menu",
+    ];
+
     /// <summary>Tracks the pages.</summary>
     private static readonly Tile[] Pages =
     [
@@ -669,12 +676,10 @@ internal sealed partial class ShellModel : IDisposable
     private void AddPower(string query)
     {
         Add(Pages[0], query);
-        var controls = SystemControls.Items;
-        for (var index = 0; index < controls.Count; index++)
+        foreach (var id in PowerIds)
         {
-            var item = controls[index];
-            if (item.Id is "power-menu" or "powersleep" or "windowsupdate" or "about" or "appsfeatures" or "power"
-                && item.Title.Contains(query, StringComparison.OrdinalIgnoreCase))
+            var item = SystemControls.FindById(id)!;
+            if (item.Title.Contains(query, StringComparison.OrdinalIgnoreCase))
             {
                 AddControl(item);
             }
