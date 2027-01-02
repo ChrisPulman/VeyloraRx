@@ -18,6 +18,57 @@ public sealed partial class DesktopTests
         await Assert.That(trace).IsEqualTo("True|True|True|True|True|True|True|True|True|True");
     }
 
+    /// <summary>Verifies menu availability and shared keyboard handling from the native list.</summary>
+    /// <returns>Assertions after the desktop closes.</returns>
+    [Test]
+    public async Task ExplorerTabMenu()
+    {
+        var trace = await SessionTrace(ExerciseTabMenu);
+        await Assert.That(trace).IsEqualTo("True|True|True|True|True|True|True|True|True");
+    }
+
+    /// <summary>Uses real submenus with a recording command tracker.</summary>
+    /// <returns>Binding, availability and navigation observations.</returns>
+    private static List<string> ExerciseTabMenu()
+    {
+        const int Repeat = 1 << 30;
+        const int Single = ExplorerTabs.TabLimit - 1;
+        const int Copies = 2;
+        using var fixture = new FilesFixture { ControlDown = true };
+        var host = fixture.Host;
+        using var browser = host.OpenExplorer(fixture.Data);
+        WaitBrowser(fixture, browser, InitialFileCount);
+        var list = GetDlgItem(browser.Window, Desktop.FolderList);
+        var trace = new List<string>();
+        void Choose(int command, bool enabled)
+        {
+            fixture.Popup = (menu, _, _, _) =>
+            {
+                trace.Add((GetMenuState(menu, (uint)command, 0) == (enabled ? 0U : 1U)).ToString());
+                return command;
+            };
+            _ = SendMessage(browser.Window, Desktop.FileContextMessage, (nuint)list, -1);
+        }
+
+        Choose(ExplorerTabBindings.Reopen, false);
+        Choose(ExplorerTabBindings.Close, false);
+        Choose(ExplorerTabBindings.Duplicate, true);
+        WaitBrowser(fixture, browser, InitialFileCount);
+        trace.Add((browser.FreeTabs == Single - 1 && browser.Directory == fixture.Data).ToString());
+        Choose(ExplorerTabBindings.Close, true);
+        WaitBrowser(fixture, browser, InitialFileCount);
+        Choose(ExplorerTabBindings.Reopen, true);
+        WaitBrowser(fixture, browser, InitialFileCount);
+        var key = new NativeMessage { Window = list, Message = 0x100, Word = 'K' };
+        trace.Add((!host.RouteKey(key, out _) && browser.FreeTabs == Single - 1).ToString());
+        fixture.ShiftDown = true;
+        trace.Add((host.RouteKey(key with { Data = Repeat }, out _) && host.RouteKey(key, out _) && browser.FreeTabs == Single - Copies).ToString());
+        WaitBrowser(fixture, browser, InitialFileCount);
+        fixture.ShiftDown = false;
+        trace.Add((host.RouteKey(key with { Word = 'T' }, out _) && browser.Directory.Length == 0).ToString());
+        return trace;
+    }
+
     /// <summary>Routes keys through a window with two distinct folders.</summary>
     /// <returns>Navigation observations.</returns>
     private static List<string> ExerciseTabShortcuts()

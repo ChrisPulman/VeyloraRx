@@ -620,6 +620,12 @@ internal sealed partial class Desktop
                 return;
             }
 
+            if (command is >= ExplorerTabBindings.New and <= ExplorerTabBindings.Close)
+            {
+                RunTabCommand(command);
+                return;
+            }
+
             if (IsFileOption(command))
             {
                 _status = _host.OpenFileOptions(command, Window, view);
@@ -627,6 +633,14 @@ internal sealed partial class Desktop
                 return;
             }
 
+            ApplyListCommand(command, view);
+        }
+
+        /// <summary>Applies selection changes before running the chosen list action.</summary>
+        /// <param name="command">Validated menu result.</param>
+        /// <param name="view">Original projection retained throughout menu tracking.</param>
+        private void ApplyListCommand(int command, FolderView view)
+        {
             _host.ApplyMarks(_list, command, view);
             ReadSelection();
             Repaint();

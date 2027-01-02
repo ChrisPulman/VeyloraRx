@@ -157,6 +157,21 @@ internal sealed partial class Desktop
         /// <param name="parent">Root menu.</param>
         internal void AppendPresentationMenus(nint parent)
         {
+            var tabs = AttachSubmenu(parent, _host.CreateFileMenu(), "&Tabs");
+            if (tabs != 0)
+            {
+                foreach (ref readonly var item in ExplorerTabBindings.Commands)
+                {
+                    var disabled = item.Command switch
+                    {
+                        ExplorerTabBindings.New or ExplorerTabBindings.Duplicate => FreeTabs == 0,
+                        ExplorerTabBindings.Reopen => !_tabs.CanReopen,
+                        _ => _tabs.Count == 1,
+                    };
+                    Choice(tabs, item.Command, item.Menu, false, disabled);
+                }
+            }
+
             var view = AttachSubmenu(parent, _host.CreateFileMenu(), "&View");
             if (view != 0)
             {

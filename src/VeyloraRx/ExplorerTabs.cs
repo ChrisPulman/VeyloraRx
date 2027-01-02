@@ -28,6 +28,9 @@ internal sealed class ExplorerTabs
     /// <summary>Gets a value indicating whether the selected history can go forward.</summary>
     internal bool CanForward => _tabs[Selected].Position < _tabs[Selected].Paths.Count - 1;
 
+    /// <summary>Gets a value indicating whether a closed history fits in this window.</summary>
+    internal bool CanReopen => _closed.Count != 0 && Count < TabLimit;
+
     /// <summary>Gets the number of open tabs.</summary>
     internal int Count => _tabs.Count;
 
@@ -99,6 +102,22 @@ internal sealed class ExplorerTabs
         return true;
     }
 
+    /// <summary>Copies the active history and cursor into an independent adjacent tab.</summary>
+    /// <returns>Whether a slot was available.</returns>
+    internal bool Duplicate()
+    {
+        if (Count == TabLimit)
+        {
+            return false;
+        }
+
+        var source = _tabs[Selected];
+        var copy = new History([.. source.Paths]) { Position = source.Position };
+        _tabs.Insert(Selected + 1, copy);
+        Selected++;
+        return true;
+    }
+
     /// <summary>Adds all selected folders in display order and activates the first without visiting intermediate locations.</summary>
     /// <param name="folders">Verified directory paths from one file list.</param>
     /// <returns>False if the entire selection cannot fit.</returns>
@@ -149,7 +168,7 @@ internal sealed class ExplorerTabs
     /// <returns>Whether a history could be restored.</returns>
     internal bool Reopen()
     {
-        if (_closed.Count == 0 || Count == TabLimit)
+        if (!CanReopen)
         {
             return false;
         }
@@ -177,10 +196,11 @@ internal sealed class ExplorerTabs
     }
 
     /// <summary>Locations and cursor for one tab.</summary>
-    private sealed class History
+    /// <param name="paths">Independent copy of a duplicated navigation history.</param>
+    private sealed class History(List<string>? paths = null)
     {
         /// <summary>Gets the locations in navigation order.</summary>
-        internal List<string> Paths { get; } = [string.Empty];
+        internal List<string> Paths { get; } = paths ?? [string.Empty];
 
         /// <summary>Gets or sets the current position.</summary>
         internal int Position { get; set; }
