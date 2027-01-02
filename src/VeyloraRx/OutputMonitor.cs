@@ -7,7 +7,7 @@ using VeyloraRx.Controls;
 
 namespace VeyloraRx;
 
-/// <summary>Serializes playback requests and callback reads on one background COM thread.</summary>
+/// <summary>Serializes playback and capture requests and callback reads on one background COM thread.</summary>
 [System.Diagnostics.DebuggerDisplay("Output monitor, closed = {_closed}")]
 internal sealed class OutputMonitor : IDisposable
 {
@@ -21,10 +21,10 @@ internal sealed class OutputMonitor : IDisposable
     private readonly AutoResetEvent _wake = new(false);
 
     /// <summary>Opens the default multimedia endpoint.</summary>
-    private readonly Func<IAudioEndpoint> _open;
+    private readonly Func<bool, IAudioEndpoint> _open;
 
     /// <summary>Verifies the current device before a write or refresh.</summary>
-    private readonly Func<string, bool> _current;
+    private readonly Func<string, bool, bool> _current;
 
     /// <summary>UI inbox.</summary>
     private readonly Action<Action> _post;
@@ -43,10 +43,10 @@ internal sealed class OutputMonitor : IDisposable
 
     /// <summary>Initializes a new instance of the <see cref="OutputMonitor"/> class.</summary>
     /// <param name="open">Device factory.</param>
-    /// <param name="current">Default output identity check.</param>
+    /// <param name="current">Default endpoint identity check.</param>
     /// <param name="post">Desktop inbox.</param>
     /// <param name="display">UI receiver.</param>
-    internal OutputMonitor(Func<IAudioEndpoint> open, Func<string, bool> current, Action<Action> post, Action<OutputReading> display)
+    internal OutputMonitor(Func<bool, IAudioEndpoint> open, Func<string, bool, bool> current, Action<Action> post, Action<OutputReading> display)
     {
         _open = open;
         _current = current;
@@ -76,9 +76,10 @@ internal sealed class OutputMonitor : IDisposable
     /// <summary>Starts observation or submits one action against the displayed device.</summary>
     /// <param name="device">Expected endpoint identity for a mutation.</param>
     /// <param name="change">Optional requested step or explicit mute state.</param>
-    internal void RequestOutput(string? device = null, AudioChange? change = null)
+    /// <param name="input">Observe the default capture device.</param>
+    internal void RequestOutput(string? device = null, AudioChange? change = null, bool input = false)
     {
-        Volatile.Write(ref _request, new(device, change));
+        Volatile.Write(ref _request, new(device, change, input));
         Wake();
     }
 
@@ -93,6 +94,17 @@ internal sealed class OutputMonitor : IDisposable
 
     /// <summary>Signals a change without waiting or invoking COM on the notification thread.</summary>
     internal void Wake() => _ = _wake.Set();
+
+    /// <summary>Reports device loss separately from an access restriction.</summary>
+    /// <param name="input">Whether the request targeted capture.</param>
+    /// <param name="code">Native HRESULT.</param>
+    /// <returns>Unavailable endpoint state.</returns>
+    private static OutputReading Unavailable(bool input, int code)
+    {
+        const int Denied = unchecked((int)0x80070005);
+        var notice = input ? "Input unavailable" : "Output unavailable";
+        return new(null, 0, false, code == Denied ? "Access denied" : notice);
+    }
 
     /// <summary>Retires a lost or hidden endpoint even if unregistration fails.</summary>
     /// <param name="endpoint">Subscription to release.</param>
@@ -163,6 +175,11 @@ internal sealed class OutputMonitor : IDisposable
                 continue;
             }
 
+            if (previous is not null && previous.Input != request.Input)
+            {
+                Disconnect(ref endpoint, signal);
+            }
+
             var fresh = !ReferenceEquals(request, previous);
             var reading = Sample(ref endpoint, signal, request, fresh);
             if (fresh || last != reading)
@@ -185,18 +202,18 @@ internal sealed class OutputMonitor : IDisposable
     {
         try
         {
-            if (endpoint is not null && !_current(endpoint.Id))
+            if (endpoint is not null && !_current(endpoint.Id, request.Input))
             {
                 Disconnect(ref endpoint, signal);
             }
 
-            endpoint ??= Connect(signal);
+            endpoint ??= Connect(signal, request.Input);
             string? notice = null;
             if (fresh && request.Change is { } change)
             {
                 if (request.Device != endpoint.Id)
                 {
-                    notice = "Output changed";
+                    notice = request.Input ? "Input changed" : "Output changed";
                 }
                 else if (ReferenceEquals(request, Volatile.Read(ref _request)))
                 {
@@ -210,16 +227,17 @@ internal sealed class OutputMonitor : IDisposable
         catch (Win32Exception error)
         {
             Disconnect(ref endpoint, signal);
-            return new(null, 0, false, error.NativeErrorCode == unchecked((int)0x80070005) ? "Access denied" : "Output unavailable");
+            return Unavailable(request.Input, error.NativeErrorCode);
         }
     }
 
     /// <summary>Acquires the subscription or releases the unregistered endpoint.</summary>
     /// <param name="signal">Borrowed notification receiver.</param>
+    /// <param name="input">Whether to subscribe to capture.</param>
     /// <returns>Subscribed endpoint.</returns>
-    private IAudioEndpoint Connect(AudioSignal signal)
+    private IAudioEndpoint Connect(AudioSignal signal, bool input)
     {
-        var endpoint = _open();
+        var endpoint = _open(input);
         try
         {
             endpoint.Subscribe(signal.Pointer);
@@ -256,7 +274,8 @@ internal sealed class OutputMonitor : IDisposable
     /// <summary>Unique generation for each user intent.</summary>
     /// <param name="Device">Observed endpoint identity.</param>
     /// <param name="Change">Optional mutation.</param>
-    private sealed record Request(string? Device, AudioChange? Change);
+    /// <param name="Input">Capture direction for this generation.</param>
+    private sealed record Request(string? Device, AudioChange? Change, bool Input);
 
     /// <summary>Latest available response.</summary>
     /// <param name="Request">Associated intent.</param>

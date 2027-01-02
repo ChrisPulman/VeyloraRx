@@ -4,7 +4,7 @@
 
 namespace VeyloraRx;
 
-/// <summary>One observed output state or a reason to use Windows Sound settings.</summary>
+/// <summary>One observed audio state or a reason to use Windows Sound settings.</summary>
 /// <param name="Device">Opaque identity used only to bind a user request.</param>
 /// <param name="Percent">Last measured master level.</param>
 /// <param name="Muted">Last measured mute flag.</param>
@@ -13,6 +13,9 @@ internal readonly record struct OutputReading(string? Device, int Percent, bool 
 {
     /// <summary>Live playback action.</summary>
     internal const string Verb = "output-level";
+
+    /// <summary>Switch the single active audio subscription.</summary>
+    internal const string Switch = "audio-device";
 
     /// <summary>Mute toggle identifier.</summary>
     internal const string Toggle = "mute";
@@ -25,22 +28,38 @@ internal readonly record struct OutputReading(string? Device, int Percent, bool 
 
     /// <summary>Creates a stable action from the last acknowledged device state.</summary>
     /// <param name="target">Audio action identifier.</param>
+    /// <param name="input">Whether capture is selected.</param>
     /// <returns>One live row.</returns>
-    internal Tile Row(string target)
+    internal Tile Row(string target, bool input)
     {
-        var action = target switch
+        if (target == Switch)
         {
-            Up => "Volume up",
-            Down => "Volume down",
-            _ => Muted ? "Unmute output" : "Mute output",
-        };
+            const string Hint = "Switch between the default microphone and playback device without changing either level.";
+            return new(input ? "Output controls" : "Microphone controls", Verb, target) { Metadata = Hint };
+        }
+
+        var action = ActionName(target, input);
         if (Device is null)
         {
-            var message = Notice is null ? "Checking output…" : $"{Notice}  ·  Open Sound settings";
-            return new($"{action}    ·    {message}", Verb, target) { Metadata = Notice };
+            var pending = input ? "Checking input…" : "Checking output…";
+            var message = Notice is null ? pending : $"{Notice}  ·  Open Sound settings";
+            return new($"{action}    ·    {message}", Verb, target) { Metadata = Notice ?? pending };
         }
 
         var status = $"{Percent}%{(Muted ? "  ·  Muted" : string.Empty)}";
-        return new($"{action}    ·    {status}", Verb, target) { Metadata = Notice };
+        var hint = input ? "Adjust the default microphone. This affects other applications." : null;
+        return new($"{action}    ·    {status}", Verb, target) { Metadata = Notice ?? hint };
     }
+
+    /// <summary>Names the target explicitly before a device change.</summary>
+    /// <param name="target">Selected control.</param>
+    /// <param name="input">Whether capture is selected.</param>
+    /// <returns>Action label.</returns>
+    private string ActionName(string target, bool input) => target switch
+    {
+        Up => input ? "Microphone volume up" : "Volume up",
+        Down => input ? "Microphone volume down" : "Volume down",
+        _ when input => Muted ? "Unmute microphone" : "Mute microphone",
+        _ => Muted ? "Unmute output" : "Mute output",
+    };
 }

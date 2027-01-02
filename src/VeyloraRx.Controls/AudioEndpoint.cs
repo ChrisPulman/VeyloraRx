@@ -7,7 +7,7 @@ using System.Runtime.CompilerServices;
 
 namespace VeyloraRx.Controls;
 
-/// <summary>Owns the default multimedia playback endpoint on its creating COM worker.</summary>
+/// <summary>Owns the default multimedia endpoint on its creating COM worker.</summary>
 [System.Diagnostics.DebuggerDisplay("{Id}")]
 public sealed class AudioEndpoint : IAudioEndpoint
 {
@@ -43,13 +43,26 @@ public sealed class AudioEndpoint : IAudioEndpoint
     /// <summary>Opens the current multimedia output on the calling worker, which must also dispose it.</summary>
     /// <returns>An owned endpoint.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static IAudioEndpoint Open() => Open(AudioComRuntime.Instance);
+    public static IAudioEndpoint Open() => Open(false);
+
+    /// <summary>Opens one default multimedia endpoint without creating an audio stream.</summary>
+    /// <param name="input">Use capture instead of playback.</param>
+    /// <returns>An owned endpoint.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static IAudioEndpoint Open(bool input) => Open(AudioComRuntime.Instance, input);
 
     /// <summary>Checks whether the current multimedia output still has the supplied identity.</summary>
     /// <param name="id">The previous endpoint identity.</param>
     /// <returns>Whether the endpoint is still current.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public static bool IsCurrent(string id) => IsCurrent(id, AudioComRuntime.Instance);
+    public static bool IsCurrent(string id) => IsCurrent(id, false);
+
+    /// <summary>Checks the current default for the requested direction.</summary>
+    /// <param name="id">Previously observed endpoint.</param>
+    /// <param name="input">Use capture instead of playback.</param>
+    /// <returns>Whether the device is still the default.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsCurrent(string id, bool input) => IsCurrent(id, AudioComRuntime.Instance, input);
 
     /// <inheritdoc/>
     public unsafe (int Percent, bool Muted) Read()
@@ -165,13 +178,14 @@ public sealed class AudioEndpoint : IAudioEndpoint
 
     /// <summary>Opens through an injectable native activation boundary.</summary>
     /// <param name="runtime">The COM runtime.</param>
+    /// <param name="input">Use capture instead of playback.</param>
     /// <returns>An owned endpoint.</returns>
-    internal static unsafe AudioEndpoint Open(IAudioComRuntime runtime)
+    internal static unsafe AudioEndpoint Open(IAudioComRuntime runtime, bool input = false)
     {
         Check(runtime.Initialize());
         try
         {
-            var device = DefaultDevice(runtime);
+            var device = DefaultDevice(runtime, input);
             try
             {
                 var id = ReadId(device, runtime);
@@ -203,13 +217,14 @@ public sealed class AudioEndpoint : IAudioEndpoint
     /// <summary>Checks identity through a native boundary.</summary>
     /// <param name="id">The previous endpoint identity.</param>
     /// <param name="runtime">The COM runtime.</param>
+    /// <param name="input">Use capture instead of playback.</param>
     /// <returns>Whether the endpoint is current.</returns>
-    internal static bool IsCurrent(string id, IAudioComRuntime runtime)
+    internal static bool IsCurrent(string id, IAudioComRuntime runtime, bool input = false)
     {
         Check(runtime.Initialize());
         try
         {
-            var device = DefaultDevice(runtime);
+            var device = DefaultDevice(runtime, input);
             try
             {
                 return string.Equals(id, ReadId(device, runtime), StringComparison.Ordinal);
@@ -246,10 +261,11 @@ public sealed class AudioEndpoint : IAudioEndpoint
         }
     }
 
-    /// <summary>Gets the current render/multimedia device.</summary>
+    /// <summary>Gets the current multimedia device.</summary>
     /// <param name="runtime">The COM runtime.</param>
+    /// <param name="input">Use capture instead of playback.</param>
     /// <returns>An owned IMMDevice.</returns>
-    private static unsafe nint DefaultDevice(IAudioComRuntime runtime)
+    private static unsafe nint DefaultDevice(IAudioComRuntime runtime, bool input)
     {
         var enumerator = nint.Zero;
         try
@@ -257,8 +273,8 @@ public sealed class AudioEndpoint : IAudioEndpoint
             Check(runtime.CreateEnumerator(out enumerator));
             var device = nint.Zero;
 
-            // mmdeviceapi.h: GetDefaultAudioEndpoint slot 4, eRender=0, eMultimedia=1.
-            var result = ((delegate* unmanaged[Stdcall]<nint, int, int, nint*, int>)Table(enumerator)[4])(enumerator, 0, 1, &device);
+            // mmdeviceapi.h: GetDefaultAudioEndpoint slot 4, eRender=0, eCapture=1, eMultimedia=1.
+            var result = ((delegate* unmanaged[Stdcall]<nint, int, int, nint*, int>)Table(enumerator)[4])(enumerator, input ? 1 : 0, 1, &device);
             if (result < 0)
             {
                 Release(device);

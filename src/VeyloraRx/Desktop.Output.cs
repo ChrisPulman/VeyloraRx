@@ -8,22 +8,23 @@ using static VeyloraRx.NativeMethods;
 
 namespace VeyloraRx;
 
-/// <summary>Observes the default output only while the Control centre is visible.</summary>
+/// <summary>Observes the selected audio device only while the Control centre is visible.</summary>
 internal sealed partial class Desktop
 {
     /// <summary>Owns the source thread and callback subscription.</summary>
     private OutputMonitor? _output;
 
-    /// <summary>Gets the playback endpoint factory.</summary>
-    internal Func<IAudioEndpoint> OpenOutput { get; init; } = AudioEndpoint.Open;
+    /// <summary>Gets the audio endpoint factory.</summary>
+    internal Func<bool, IAudioEndpoint> OpenOutput { get; init; } = AudioEndpoint.Open;
 
-    /// <summary>Gets the default output identity check.</summary>
-    internal Func<string, bool> CurrentOutput { get; init; } = AudioEndpoint.IsCurrent;
+    /// <summary>Gets the default audio identity check.</summary>
+    internal Func<string, bool, bool> CurrentOutput { get; init; } = AudioEndpoint.IsCurrent;
 
     /// <summary>Invalidates stale readings on navigation.</summary>
     /// <param name="page">Selected launcher page.</param>
     private void OutputPage(ShellPage page)
     {
+        _model.InputSelected = false;
         _model.Output = default;
         if (page == ShellPage.Controls)
         {
@@ -40,6 +41,16 @@ internal sealed partial class Desktop
     /// <param name="target">Selected playback action.</param>
     private void AdjustOutput(string target)
     {
+        if (target == OutputReading.Switch)
+        {
+            _model.InputSelected = !_model.InputSelected;
+            _model.Output = default;
+            _output!.RequestOutput(input: _model.InputSelected);
+            Refresh();
+            State.Select(_model.Rows.FindIndex(static row => row.Target == OutputReading.Switch));
+            return;
+        }
+
         var reading = _model.Output;
         if (reading.Device is null)
         {
@@ -58,7 +69,7 @@ internal sealed partial class Desktop
             OutputReading.Down => AudioChange.Quieter,
             _ => reading.Muted ? AudioChange.Unmute : AudioChange.Mute,
         };
-        _output!.RequestOutput(reading.Device, change);
+        _output!.RequestOutput(reading.Device, change, _model.InputSelected);
         DisplayOutput(default);
     }
 
@@ -81,7 +92,7 @@ internal sealed partial class Desktop
         _ = SendMessage(ListWindow, SetRedraw, 0, 0);
         for (var index = 0; index < rows.Count && rows[index].Verb == OutputReading.Verb; index++)
         {
-            var row = reading.Row(rows[index].Target);
+            var row = reading.Row(rows[index].Target, _model.InputSelected);
             rows[index] = row;
             _ = SendMessage(ListWindow, DeleteString, (nuint)index, 0);
             _ = SendText(ListWindow, InsertString, (nuint)index, row.Title);

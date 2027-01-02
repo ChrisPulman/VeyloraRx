@@ -73,12 +73,15 @@ public sealed class AudioEndpointTests
     }
 
     /// <summary>Verifies the SDK slots and command arguments without changing a physical device.</summary>
+    /// <param name="input">Use the capture flow.</param>
     /// <returns>The assertion task.</returns>
     [Test]
-    public async Task NativeSlotsAndOwnership()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task NativeSlotsAndOwnership(bool input)
     {
-        using var native = new FakeAudioCom();
-        var endpoint = AudioEndpoint.Open(native);
+        using var native = new FakeAudioCom { ExpectedFlow = input ? 1 : 0 };
+        var endpoint = AudioEndpoint.Open(native, input);
         var id = endpoint.Id;
         var first = endpoint.Read();
         native.Scalar = -1;
@@ -207,13 +210,16 @@ public sealed class AudioEndpointTests
     }
 
     /// <summary>Verifies replacement checks balance the COM apartment on every outcome.</summary>
+    /// <param name="input">Use the capture flow.</param>
     /// <returns>The assertion task.</returns>
     [Test]
-    public async Task ReplacementIdentityAndFailures()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task ReplacementIdentityAndFailures(bool input)
     {
-        using var native = new FakeAudioCom();
-        var same = AudioEndpoint.IsCurrent(Identity, native);
-        var different = AudioEndpoint.IsCurrent("other", native);
+        using var native = new FakeAudioCom { ExpectedFlow = input ? 1 : 0 };
+        var same = AudioEndpoint.IsCurrent(Identity, native, input);
+        var different = AudioEndpoint.IsCurrent("other", native, input);
         var failures = new List<(Exception? Error, int Uninitialized)>();
         foreach (var fault in new[] { Fault.Initialize, Fault.Create, Fault.Default, Fault.Id })
         {
@@ -221,6 +227,7 @@ public sealed class AudioEndpointTests
             failures.Add((Capture(() => AudioEndpoint.IsCurrent(Identity, failed)), failed.Uninitializes));
         }
 
+        await Assert.That(native.ValidArguments).IsTrue();
         await Assert.That(same).IsTrue();
         await Assert.That(different).IsFalse();
         await Assert.That(native.Releases).IsEqualTo(FourReferences);
@@ -354,6 +361,9 @@ public sealed class AudioEndpointTests
         /// <summary>Gets or sets the injected error.</summary>
         internal Fault Failure { get; set; }
 
+        /// <summary>Gets the expected direction requested by the native caller.</summary>
+        internal int ExpectedFlow { get; init; }
+
         /// <summary>Gets or sets whether errors return a partial pointer.</summary>
         internal bool PartialFailure { get; set; }
 
@@ -454,7 +464,7 @@ public sealed class AudioEndpointTests
         private static int Default(nint self, int flow, int role, nint* device)
         {
             var state = State(self);
-            state.ValidArguments &= flow == 0 && role == 1;
+            state.ValidArguments &= flow == state.ExpectedFlow && role == 1;
             *device = state.Pointer(Fault.Default, state._device);
             return state.Result(Fault.Default);
         }

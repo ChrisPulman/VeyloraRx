@@ -274,6 +274,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 ## Controls and optional tools
 
 - [x] F09/F10: [default output controls](Windows-access.md#default-output-controls) with confirmed level and mute, device checks, callback updates and a Windows Sound fallback. See `OutputTests`, `AudioSignalTests` and `AudioEndpointTests`.
+- [x] F09–F10. [Switch live audio controls to the default microphone](Windows-access.md#default-microphone-controls). Reuse one worker and callback, confirm level and mute after explicit changes and discard requests for replaced devices.
 - [ ] F09–F13: add direct supported device providers only where observed state, availability, cancellation and failures can be reported correctly. Preserve current Windows Settings/media handoffs.
 - [ ] F14–F15: implement consent-based notification mirroring and island prioritization; preserve original notification actions, lock redaction and independent privacy indicators.
 - [x] F16. [Reject stale clipboard reads](Clipboard-privacy.md) after clearing or a session transition. Confirm unlock, check producer opt-outs before and after rendering, skip file selections and self-writes, and test with simulated data.
