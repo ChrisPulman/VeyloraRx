@@ -27,6 +27,12 @@ internal static unsafe partial class CachedThumbnail
          ".dng", ".cr2", ".cr3", ".nef", ".arw", ".orf", ".rw2", ".raf", ".heif", ".jxl"],
         StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Returns the shared association key for a known preview format without allocating.</summary>
+    /// <param name="extension">File suffix including its dot.</param>
+    /// <returns>The canonical suffix or null for an item requiring its own icon.</returns>
+    internal static string? Association(ReadOnlySpan<char> extension) =>
+        Formats.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(extension, out var key) ? key : null;
+
     /// <summary>Rejects small requests, cloud recall and unsupported targets before entering COM.</summary>
     /// <param name="extension">File suffix including the dot.</param>
     /// <param name="attributes">Verified local entry attributes.</param>

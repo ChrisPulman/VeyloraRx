@@ -66,6 +66,17 @@ public sealed partial class ThumbnailBitmapTests
         await Assert.That(icon.IsInvalid).IsFalse();
     }
 
+    /// <summary>Resolves an association key without requiring a backing file.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task AssociationIconUsesOnlyKnownSuffixes()
+    {
+        var api = new ApplicationIconApi();
+        using var icon = new ApplicationIcon(api.FileIcon(".png", Pixels), api.Release);
+        await Assert.That(icon.IsInvalid).IsFalse();
+        await Assert.That(api.FileIcon(".unknown", Pixels)).IsEqualTo((nint)0);
+    }
+
     /// <summary>Limits cache requests to supported local media without cloud recall.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
