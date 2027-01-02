@@ -136,8 +136,42 @@ public static class RecoveryGuard
     /// <param name="hostWindow">The host window.</param>
     /// <param name="operations">The guard boundaries.</param>
     /// <returns>Whether all recovery postconditions passed.</returns>
-    internal static bool RestoreGuardTransaction(RecoveryOwner owner, GuardSnapshot? snapshot, nint hostWindow, GuardOperations operations) =>
-        RestoreShell(owner, snapshot, hostWindow, operations) && WaitForWithdrawal(hostWindow, owner.ProcessId, operations);
+    internal static bool RestoreGuardTransaction(RecoveryOwner owner, GuardSnapshot? snapshot, nint hostWindow, GuardOperations operations)
+    {
+        if (!RestoreShell(owner, snapshot, hostWindow, operations))
+        {
+            return false;
+        }
+
+        if (WaitForWithdrawal(hostWindow, owner.ProcessId, operations))
+        {
+            return true;
+        }
+
+        // A hung bar can still cover Explorer. Placement is best effort and cannot acknowledge withdrawal.
+        PrioritizeTaskbars(snapshot, operations);
+        return false;
+    }
+
+    /// <summary>Raises only the visible originals of a completed, still-current takeover.</summary>
+    /// <param name="snapshot">Guard-owned pre-mutation identities.</param>
+    /// <param name="operations">Session and placement operations.</param>
+    internal static void PrioritizeTaskbars(GuardSnapshot? snapshot, GuardOperations operations)
+    {
+        if (snapshot is not { Generation: not 0 })
+        {
+            return;
+        }
+
+        var platform = operations.JournalPlatform;
+        foreach (var window in snapshot.Windows)
+        {
+            if (window.Explorer.SessionId == platform.SessionId && platform.Matches(window) && operations.Journal.PeerRetired(snapshot))
+            {
+                operations.RaiseTaskbar((nint)window.Handle);
+            }
+        }
+    }
 
     /// <summary>Monitors process loss, emergency input and sustained UI stalls independently.</summary>
     /// <param name="parent">Host process.</param>

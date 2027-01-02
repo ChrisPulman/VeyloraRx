@@ -21,6 +21,21 @@ internal static partial class NativeMethods
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal static bool HostWithdrawn(nint host, int process) => InspectSurfaces(host, process, false);
 
+    /// <summary>Requests the front of the existing Z-order band without changing visibility or focus.</summary>
+    /// <param name="window">Revalidated original Explorer taskbar.</param>
+    internal static void RaiseVisible(nint window)
+    {
+        const uint NoSize = 0x0001;
+        const uint NoMove = 0x0002;
+        const uint NoActivate = 0x0010;
+        const uint NoOwnerChange = 0x0200;
+        const uint Asynchronous = 0x4000;
+        if (IsWindowVisible(window))
+        {
+            _ = SetWindowPos(window, 0, 0, 0, 0, 0, NoSize | NoMove | NoActivate | NoOwnerChange | Asynchronous);
+        }
+    }
+
     /// <summary>Passes a stack context only for the synchronous enumeration lifetime.</summary>
     /// <param name="host">Primary shell bar.</param>
     /// <param name="process">Validated host process.</param>
@@ -67,6 +82,18 @@ internal static partial class NativeMethods
         HideOwnedWindow(window, state->Process);
         return 1;
     }
+
+    /// <summary>Requests an asynchronous change to taskbar stacking order.</summary>
+    /// <param name="window">Original taskbar.</param>
+    /// <param name="after">Zero for HWND_TOP in the existing band.</param>
+    /// <param name="x">Unused position.</param>
+    /// <param name="y">Unused vertical coordinate.</param>
+    /// <param name="width">Unused width.</param>
+    /// <param name="height">Unused height.</param>
+    /// <param name="flags">Asynchronous placement flags.</param>
+    /// <returns>Nonzero if Windows accepted the request.</returns>
+    [LibraryImport("user32.dll")]
+    private static partial int SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
 
     /// <summary>Enumerates top-level windows of the verified host thread.</summary>
     /// <param name="thread">Host thread identifier.</param>

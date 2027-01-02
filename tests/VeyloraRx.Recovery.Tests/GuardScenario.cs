@@ -60,13 +60,10 @@ internal sealed class GuardScenario : IDisposable
             },
             Responds = _ => Responsive,
             EmergencyRequested = () => Emergency,
-            PostMessage = (_, _, _, _) =>
-            {
-                Notifications++;
-                return true;
-            },
+            PostMessage = (_, _, _, _) => RecordNotification(),
             HideHost = (_, _) => Withdrawals++,
             HostWithdrawn = CheckVisibility,
+            RaiseTaskbar = Raised.Add,
             Journal = Journal,
             JournalPlatform = Platform,
             Native = new()
@@ -166,6 +163,9 @@ internal sealed class GuardScenario : IDisposable
     /// <summary>Gets whether the real revocation event was signalled.</summary>
     public bool Released => _release.WaitOne(0);
 
+    /// <summary>Gets placement requests in original capture order.</summary>
+    internal List<nint> Raised { get; } = [];
+
     /// <summary>Gets or sets how many checks still observe a visible shell.</summary>
     internal int VisiblePolls { get; init; }
 
@@ -231,6 +231,14 @@ internal sealed class GuardScenario : IDisposable
     {
         VisibilityChecks++;
         return VisibilityChecks > VisiblePolls;
+    }
+
+    /// <summary>Records delivery without posting to the real desktop.</summary>
+    /// <returns>Successful delivery.</returns>
+    private bool RecordNotification()
+    {
+        Notifications++;
+        return true;
     }
 
     /// <summary>Runs the simulated launch without starting a Windows process.</summary>
