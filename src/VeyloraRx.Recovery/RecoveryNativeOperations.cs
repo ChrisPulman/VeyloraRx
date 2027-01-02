@@ -55,6 +55,9 @@ public sealed class RecoveryNativeOperations
         init => _confirmReady = value;
     }
 
+    /// <summary>Gets the host signal that asks the independent guard to release ownership.</summary>
+    internal Action<EventWaitHandle> ReleaseGuard { get; init; } = static release => _ = release.Set();
+
     /// <summary>Gets a caller-owned handle for an independent guard signal, if present.</summary>
     internal Func<string, EventWaitHandle?> OpenEvent { get; init; } = static name =>
         EventWaitHandle.TryOpenExisting(name, out var handle) ? handle : null;
