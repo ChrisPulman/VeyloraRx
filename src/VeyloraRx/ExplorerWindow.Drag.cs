@@ -10,11 +10,14 @@ namespace VeyloraRx;
 internal sealed partial class Desktop
 {
     /// <summary>Gets the shell drop operation for file icons.</summary>
-    internal Func<string[], bool, string> DragFiles { get; init; } = FileDrag.Start;
+    internal Func<string[], bool, FileDragSource, string> DragFiles { get; init; } = FileDrag.Start;
 
     /// <summary>Tracks a press in the icon gutter without changing native range gestures.</summary>
     internal sealed partial class ExplorerWindow
     {
+        /// <summary>Modal operation owned by this window, independent of the pressed row.</summary>
+        private FileDragSource? _activeDrag;
+
         /// <summary>Row held until drag, click or loss of capture.</summary>
         private int _dragRow = -1;
 
@@ -23,6 +26,13 @@ internal sealed partial class Desktop
 
         /// <summary>Origin in frame coordinates.</summary>
         private long _dragOrigin;
+
+        /// <summary>Stops pending and modal drags on shutdown, session change or Reveal.</summary>
+        internal void InterruptDrag()
+        {
+            _activeDrag?.Cancel();
+            CancelDrag();
+        }
 
         /// <summary>Releases only capture held for this file gesture.</summary>
         internal void CancelDrag()
@@ -46,6 +56,11 @@ internal sealed partial class Desktop
             return (uint)(int)(short)data | ((long)(short)(data >> WordBits) << CoordinateBits);
         }
 
+        /// <summary>Rejects other controls and nested drags during the OLE loop.</summary>
+        /// <param name="window">Input target.</param>
+        /// <returns>Whether the file list accepts a new press.</returns>
+        private bool CanStartDrag(nint window) => window == _list && _activeDrag is null && _canDrag;
+
         /// <summary>Preserves a batch when pressing one of its icons.</summary>
         /// <param name="message">Left button press in client coordinates.</param>
         /// <returns>Whether the browser owns the gesture.</returns>
@@ -54,7 +69,7 @@ internal sealed partial class Desktop
             const int Alt = 0x12;
             const uint GetSelected = 0x187;
             const nuint LeftControlShift = 0x0001 | 0x0008 | 0x0004;
-            if (message.Window != _list || message.Word is not (1 or LeftControlShift) || !_canDrag)
+            if (!CanStartDrag(message.Window) || message.Word is not (1 or LeftControlShift))
             {
                 return false;
             }
@@ -153,7 +168,20 @@ internal sealed partial class Desktop
             }
 
             var paths = CapturePaths(_list, _view, SelectionCount, _view.IsIndexed);
-            var status = _host.DragFiles(paths, _dragLink);
+            var source = new FileDragSource(_host.RevealRequest);
+            _activeDrag = source;
+            string status;
+            try
+            {
+                status = _host.DragFiles(paths, _dragLink, source);
+            }
+            finally
+            {
+                source.Cancel();
+                _activeDrag = null;
+            }
+
+            _ = _host.CheckFileReveal();
             if (_owner.IsClosed)
             {
                 return;

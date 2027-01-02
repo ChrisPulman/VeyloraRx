@@ -35,7 +35,7 @@ public sealed partial class DesktopTests
         File.WriteAllText(second, string.Empty);
         var catalog = new DriveCatalog(Path.Join(root.Path, "cache")) { Roots = () => [volume], Serial = static _ => 1 };
         var offers = new List<(string[] Paths, bool Link)>();
-        using var fixture = new FilesFixture(catalog, drag: (paths, link) =>
+        using var fixture = new FilesFixture(catalog, drag: (paths, link, _) =>
         {
             offers.Add((paths, link));
             return "Accepted";

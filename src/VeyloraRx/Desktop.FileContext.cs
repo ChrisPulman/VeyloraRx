@@ -220,7 +220,7 @@ internal sealed partial class Desktop
     {
         foreach (var browser in _explorers.Values)
         {
-            browser.CancelDrag();
+            browser.InterruptDrag();
         }
 
         if (!_trackingFileMenu || _fileMenuCancelled)

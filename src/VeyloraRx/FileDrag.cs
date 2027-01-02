@@ -4,6 +4,7 @@
 
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.ComTypes;
+using System.Runtime.InteropServices.Marshalling;
 using VeyloraRx.Clipboard;
 using static VeyloraRx.NativeMethods;
 
@@ -24,16 +25,18 @@ internal static class FileDrag
     /// <summary>Offers an Explorer selection to Windows.</summary>
     /// <param name="paths">Frozen file references.</param>
     /// <param name="link">Offer only shortcut creation.</param>
+    /// <param name="source">Cancellation policy for this drag.</param>
     /// <returns>Footer feedback.</returns>
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    internal static string Start(string[] paths, bool link) => Start(paths, link, SHDoDragDrop);
+    internal static string Start(string[] paths, bool link, FileDragSource source) => Start(paths, link, source, SHDoDragDrop);
 
     /// <summary>Runs the native drag loop while the bounded selection is owned by OLE.</summary>
     /// <param name="paths">Frozen paths in display order.</param>
     /// <param name="link">Offer only shortcut creation.</param>
+    /// <param name="source">Cancellation policy for this drag.</param>
     /// <param name="loop">Windows drag operation.</param>
     /// <returns>Feedback for the Explorer footer.</returns>
-    internal static string Start(string[] paths, bool link, DragLoop loop)
+    internal static string Start(string[] paths, bool link, FileDragSource source, DragLoop loop)
     {
         const int Dropped = 0x40100;
         const int Cancelled = 0x40101;
@@ -60,7 +63,7 @@ internal static class FileDrag
             OleUninitialize();
         }
 
-        int Present(nint target, uint _)
+        unsafe int Present(nint target, uint _)
         {
             const uint Copy = 1;
             const uint Link = 4;
@@ -70,8 +73,16 @@ internal static class FileDrag
             }
 
             var allowed = link ? Link : Copy;
-            var result = loop(0, target, 0, allowed, out var accepted);
-            return result == Dropped && accepted != allowed ? Cancelled : result;
+            var pointer = ComInterfaceMarshaller<IDropSource>.ConvertToUnmanaged(source);
+            try
+            {
+                var result = loop(0, target, (nint)pointer, allowed, out var accepted);
+                return result == Dropped && accepted != allowed ? Cancelled : result;
+            }
+            finally
+            {
+                ComInterfaceMarshaller<IDropSource>.Free(pointer);
+            }
         }
     }
 
