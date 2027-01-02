@@ -85,7 +85,7 @@ public sealed class TransportRecoveryTests
             await using var pipe = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
             await pipe.ConnectAsync(token);
             var raw = System.Text.Encoding.UTF8.GetBytes($"{{\"requestId\":\"{large}\"}}");
-            await IpcProtocol.WriteFrameAsync(pipe, raw, token);
+            await IpcProtocol.WriteFrameAsync(pipe, new byte[sizeof(int)], raw, token);
             await Assert.That(await pipe.ReadAsync(new byte[1], token)).IsEqualTo(0);
             var next = await IpcClient.SendAsync(new(1, "next", Status, []), name, Endpoint.ProcessSessionId, token);
             await Assert.That(next.Result).IsEqualTo(Status);
@@ -175,11 +175,11 @@ public sealed class TransportRecoveryTests
         var connected = server.WaitForConnectionAsync(lifetime.Token);
         var sending = IpcClient.SendAsync(new(1, "silent", Status, []), name, Endpoint.ProcessSessionId, lifetime.Token).AsTask();
         await connected;
-        var payload = await IpcProtocol.ReadFrameAsync(server, lifetime.Token);
-        await Assert.That(IpcJson.ParseRequest(payload)?.RequestId).IsEqualTo("silent");
+        var payload = await IpcProtocol.ReadFrameAsync(server, new byte[sizeof(int)], IpcJson.ParseRequest, lifetime.Token);
+        await Assert.That(payload?.RequestId).IsEqualTo("silent");
         await Assert.That(async () => await sending).Throws<OperationCanceledException>();
         await Assert.That(lifetime.IsCancellationRequested).IsFalse();
-        await Assert.That(await server.ReadAsync(payload, lifetime.Token)).IsEqualTo(0);
+        await Assert.That(await server.ReadAsync(new byte[1], lifetime.Token)).IsEqualTo(0);
     }
 
     /// <summary>Incomplete frames expire without reaching the command handler.</summary>
@@ -223,7 +223,7 @@ public sealed class TransportRecoveryTests
             var client = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
             clients[index] = client;
             await client.ConnectAsync(token);
-            await IpcProtocol.WriteFrameAsync(client, frame, token);
+            await IpcProtocol.WriteFrameAsync(client, new byte[sizeof(int)], frame, token);
         }
     }
 

@@ -151,10 +151,11 @@ public sealed partial class IpcServer
     /// <returns>The operation result.</returns>
     internal async Task ProcessRequestAsync(Stream pipe, CancellationToken cancellationToken)
     {
-        byte[] payload;
+        var header = new byte[sizeof(int)];
+        IpcRequest? request;
         try
         {
-            payload = await IpcProtocol.ReadFrameAsync(pipe, cancellationToken).ConfigureAwait(false);
+            request = await IpcProtocol.ReadFrameAsync(pipe, header, IpcJson.ParseRequest, cancellationToken).ConfigureAwait(false);
         }
         catch (InvalidDataException)
         {
@@ -162,7 +163,6 @@ public sealed partial class IpcServer
             return;
         }
 
-        var request = IpcJson.ParseRequest(payload);
         var id = request?.RequestId ?? string.Empty;
         var response = IsValid(request)
             ? await DispatchAsync(request!, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false)
@@ -179,11 +179,11 @@ public sealed partial class IpcServer
             encoded = IpcJson.SerializeResponse(response);
         }
 
-        await IpcProtocol.WriteFrameAsync(pipe, encoded, cancellationToken).ConfigureAwait(false);
+        await IpcProtocol.WriteFrameAsync(pipe, header, encoded, cancellationToken).ConfigureAwait(false);
 
         // DisconnectNamedPipe discards unread bytes. Wait for the one-request client
         // to close its end after reading the response, bounded by the original deadline.
-        if (await pipe.ReadAsync(payload.AsMemory(0, 1), cancellationToken).ConfigureAwait(false) == 0)
+        if (await pipe.ReadAsync(header.AsMemory(0, 1), cancellationToken).ConfigureAwait(false) == 0)
         {
             try
             {

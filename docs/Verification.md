@@ -245,6 +245,10 @@ Private desktop tests verified that opening an indexed result selects the correc
 
 ## Named pipe deadlines and recovery
 
+Each exchange reuses a four-byte header for both directions. The reader validates the length before renting storage, decodes only the declared bytes and clears that range before returning the buffer. The server releases the request buffer before dispatch. TUnit checks successful parsing, malformed JSON, truncated reads and cancellation after header validation with an oversized buffer and an out-of-frame sentinel.
+
+The packaged probe sends six malformed status requests to the safe-mode host. It checks duplicate commands, an escaped duplicate request ID, an unknown member, an object in place of the argument array, a version outside the signed 32-bit range and a second top-level JSON value. Each connection must close without a reply. A subsequent status request must succeed and the saved settings and plans must remain byte-for-byte unchanged.
+
 The [packaged command probe](../tools/ProbeCommands.cs) bypasses CLI validation to submit 129 arguments to the safe host and checks the correlated `invalid_request` reply. It checks immediate disconnects for negative, zero and oversized lengths, then starts eight concurrent exchanges with missing payloads. Each must disconnect without data between four and ten seconds after connection for the five-second server deadline. A subsequent protocol request and a packaged CLI status query must both succeed. Settings and plan bytes must remain unchanged. This checks recovery in one Windows logon. Cross-session isolation needs separate evidence.
 
 The integrated Release run passed 1,488 TUnit tests across 16 projects with zero skips. The verifier confirmed 100% line and branch coverage across all 281 VeyloraRx production files, including automatic properties. Raw reports include the external ReactiveDB dependency, which is only partially covered by these tests. The search and desktop tests used identical copies of local ReactiveDB revision `940f6e062`. Both win-x64 Native AOT publishes passed the zero-DLL check.
