@@ -48,6 +48,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F07. Show a single live DWM thumbnail for a verified current-desktop window in the detail card. Release it on dismissal, page changes or loss of eligibility. Keep the application icon fallback.
 - [x] F07–F08. Select one window, preview ten zones and snap on that window’s monitor. Validate the target before placement, support one-step undo and keep native Snap available.
 - [x] F22–F23. Add mouse, wheel and keyboard paging to the launcher and Windows access lists. Honour the Windows wheel preference and combine high-resolution wheel deltas.
+- [x] F25. Attach the [unsigned test ZIP](Alpha-Testing.md) from the same Windows pull request run that passed the coverage and Native AOT checks.
 - [x] F26. Build a [portable x64 ZIP](../tools/Package.cs) from explicit publish directories, validate native headers, reject sidecar DLLs and verify the archive before replacement.
 - [x] F02. Require agreement on host and Explorer process lifetimes, session, taskbar handles and roles before takeover. Check the guard before each hide. Recover a missing journal from an armed guard's verified snapshot while either process survives.
 - [x] F06, F17. Watch directory moves and visibility attributes, invalidate stale descendants and scan incoming subtrees on a worker. Filter stale and duplicate entries before applying the per-query limit.

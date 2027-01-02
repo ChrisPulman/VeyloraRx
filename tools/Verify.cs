@@ -9,10 +9,12 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Xml.Linq;
 
-// Run from the repository: dotnet run tools/Verify.cs [-- --coverage-only|--publish-only]
+// Run from the repository: dotnet run tools/Verify.cs [-- --coverage-only|--publish-only|--package]
 const string coverageOnly = "--coverage-only";
 
 const string publishOnly = "--publish-only";
+
+const string package = "--package";
 
 const string release = "Release";
 
@@ -20,13 +22,13 @@ var options = new HashSet<string>(args, StringComparer.Ordinal);
 
 if (options.Contains("--help") || options.Contains("-h"))
 {
-    VeyloraRx.Tools.Verify.Log("Usage: dotnet run tools/Verify.cs [-- --coverage-only|--publish-only]");
+    VeyloraRx.Tools.Verify.Log("Usage: dotnet run tools/Verify.cs [-- --coverage-only|--publish-only|--package]");
     return 0;
 }
 
-if ((options.Count > 0 && !options.SetEquals([coverageOnly]) && !options.SetEquals([publishOnly])))
+if (args.Length > 1 || (args.Length == 1 && args[0] is not (coverageOnly or publishOnly or package)))
 {
-    VeyloraRx.Tools.Verify.Log("Choose at most one of --coverage-only and --publish-only.", true);
+    VeyloraRx.Tools.Verify.Log("Choose at most one of --coverage-only, --publish-only or --package.", true);
     return 1;
 }
 
@@ -38,6 +40,7 @@ try
         root = Directory.GetParent(root)?.FullName ?? throw new InvalidOperationException("Cannot find VeyloraRx.slnx above the current directory.");
     }
 
+    var runId = Guid.NewGuid().ToString("N");
     if (!options.Contains(publishOnly))
     {
         Run(root, "build", "VeyloraRx.slnx", "-c", release);
@@ -54,7 +57,6 @@ try
             throw new InvalidOperationException("No test projects found under tests/*/*.csproj.");
         }
 
-        var runId = Guid.NewGuid().ToString("N");
         var reports = new List<string>();
         foreach (var project in projects)
         {
@@ -90,17 +92,16 @@ try
 
     if (!options.Contains(coverageOnly))
     {
-        foreach (var name in new[] { "VeyloraRx", "VeyloraRxCtl" })
+        var desktop = Publish(root, "VeyloraRx", runId);
+        var client = Publish(root, "VeyloraRxCtl", runId);
+        if (options.Contains(package))
         {
-            var output = Path.Combine(root, "artifacts", "publish", name, Guid.NewGuid().ToString("N"));
-            Run(root, "publish", Path.Combine("src", name, $"{name}.csproj"), "-c", release, "-r", "win-x64", "-o", output);
-            var dlls = Directory.GetFiles(output, "*.dll", SearchOption.AllDirectories);
-            if (dlls.Length != 0)
+            var folder = $"artifacts/verified/{runId}";
+            Run(root, "run", "tools/Package.cs", "--", desktop, client, folder);
+            if (Environment.GetEnvironmentVariable("GITHUB_OUTPUT") is { Length: > 0 } outputFile)
             {
-                throw new InvalidOperationException($"Publish output for {name} contains DLLs:\n{string.Join('\n', dlls)}");
+                File.AppendAllText(outputFile, $"archive={folder}/VeyloraRx-win-x64.zip{Environment.NewLine}");
             }
-
-            VeyloraRx.Tools.Verify.Log($"Verified zero DLLs in {output}");
         }
     }
 
@@ -110,6 +111,20 @@ catch (Exception exception)
 {
     VeyloraRx.Tools.Verify.Log(exception.Message, true);
     return 1;
+}
+
+static string Publish(string root, string name, string runId)
+{
+    var output = Path.Combine(root, "artifacts", "publish", name, runId);
+    Run(root, "publish", Path.Combine("src", name, $"{name}.csproj"), "-c", release, "-r", "win-x64", "-o", output);
+    var dlls = Directory.GetFiles(output, "*.dll", SearchOption.AllDirectories);
+    if (dlls.Length != 0)
+    {
+        throw new InvalidOperationException($"Publish output for {name} contains DLLs:\n{string.Join('\n', dlls)}");
+    }
+
+    VeyloraRx.Tools.Verify.Log($"Verified zero DLLs in {output}");
+    return output;
 }
 
 static void Run(string root, params string[] arguments)
