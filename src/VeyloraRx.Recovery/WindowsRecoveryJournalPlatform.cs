@@ -88,7 +88,19 @@ public sealed class WindowsRecoveryJournalPlatform : IRecoveryJournalPlatform, I
     {
         var handle = (nint)window.Handle;
         _ = NativeMethods.GetWindowThreadProcessId(handle, out var current);
-        return (current != 0 && current != (uint)window.Explorer.ProcessId) || !NativeMethods.IsWindow(handle) || !IsAlive(window.Explorer);
+        if ((current != 0 && current != (uint)window.Explorer.ProcessId) || !NativeMethods.IsWindow(handle))
+        {
+            return true;
+        }
+
+        // A handle may be reused by another window in the same surviving Explorer process.
+        // Only a successful class lookup can prove that the original taskbar is gone.
+        return CheckLifetime(window.Explorer) switch
+        {
+            false => true,
+            true when _verify is null => NativeMethods.TaskbarClassMatches(window) == false,
+            _ => false,
+        };
     }
 
     /// <inheritdoc/>

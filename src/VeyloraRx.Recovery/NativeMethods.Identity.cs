@@ -14,7 +14,7 @@ internal static partial class NativeMethods
     /// <summary>Checks the role and shell identity before accepting a taskbar.</summary>
     /// <param name="window">The original taskbar identity.</param>
     /// <returns>Whether this surface still belongs to the original Explorer lifetime.</returns>
-    internal static unsafe bool MatchesTaskbar(in RecoveryWindowIdentity window)
+    internal static bool MatchesTaskbar(in RecoveryWindowIdentity window)
     {
         var handle = (nint)window.Handle;
         var pid = (uint)window.Explorer.ProcessId;
@@ -24,16 +24,30 @@ internal static partial class NativeMethods
             return false;
         }
 
-        char* buffer = stackalloc char[RecoveryConstants.ClassNameCharacters];
-        var length = GetClassName(handle, buffer, RecoveryConstants.ClassNameCharacters);
-        var expected = window.Secondary ? SecondaryTaskbarClass : "Shell_TrayWnd";
-        if (!new ReadOnlySpan<char>(buffer, length).SequenceEqual(expected) || !MatchesShellProcess(window.Explorer))
+        if (TaskbarClassMatches(window) != true || !MatchesShellProcess(window.Explorer))
         {
             return false;
         }
 
         _ = GetWindowThreadProcessId(handle, out var current);
         return current == pid;
+    }
+
+    /// <summary>Distinguishes a recycled handle from an unavailable class lookup.</summary>
+    /// <param name="window">The originally captured taskbar role.</param>
+    /// <param name="query">Optional class reader for simulated handles.</param>
+    /// <returns>True for the original class, false for another class or null for an unknown class.</returns>
+    internal static unsafe bool? TaskbarClassMatches(in RecoveryWindowIdentity window, WindowClassQuery? query = null)
+    {
+        char* buffer = stackalloc char[RecoveryConstants.ClassNameCharacters];
+        var length = (query ?? ClassQuery)((nint)window.Handle, buffer, RecoveryConstants.ClassNameCharacters);
+        if (length == 0)
+        {
+            return null;
+        }
+
+        var expected = window.Secondary ? SecondaryTaskbarClass : PrimaryTaskbarClass;
+        return new ReadOnlySpan<char>(buffer, length).SequenceEqual(expected);
     }
 
     /// <summary>Checks the actual guard wait handle against the verified host lifetime.</summary>

@@ -347,6 +347,12 @@ The guard captures taskbars visible at activation. Both the guard and standalone
 
 The guard monitors parent process exit and its emergency key. It also uses [bounded window messages](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendmessagetimeoutw) to check the UI about every 1.5 seconds. Three successive failures request recovery. Timing varies with load. A hung thread may delay hiding its windows or showing Resume. The guard-exit worker can restore taskbar visibility independently. Appbar removal and displaying Resume require the desktop thread to run. Explorer, hotkey registration, Windows permissions and taskbar identity are external prerequisites. This matrix establishes no result until performed on the target Windows builds and display configurations.
 
+## Reused taskbar handles
+
+When a captured handle still belongs to the original Explorer process, recovery checks the window class before retiring the original taskbar. A different class confirms handle reuse. A failed class query or uncertain process lifetime leaves the journal pending. Recovery never shows an unrelated window. A retired primary still requires a verified visible replacement before the journal can be removed.
+
+The [private window test](../tests/VeyloraRx.Recovery.Tests/PrivateWindowTests.cs) uses an invisible standard window in the same process as the recorded identity to model a reused handle. It checks journal retention while the replacement primary is absent and retirement after a simulated replacement appears. [Native policy tests](../tests/VeyloraRx.Recovery.Tests/NativeRecoveryPolicyTests.cs) cover both taskbar classes, a changed role and a failed class query. Actual handle reuse during an Explorer restart remains a live Windows qualification case.
+
 ## Host release failures
 
 Reveal and the guard exit callback revoke the host's local permission to hide taskbars before signalling the shared release event. If Windows rejects the signal, the host records a warning and continues journal replay, host withdrawal and Explorer checks. Resume retries the signal if the previous guard is still alive. A new handshake must wait for that guard to exit. If the event remains unusable and the guard stays alive, Windows retains control.

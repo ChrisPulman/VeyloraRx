@@ -9,6 +9,9 @@ namespace VeyloraRx.Recovery.Tests;
 /// <summary>Uses only an invisible, test-owned HWND to exercise native identity and responsiveness.</summary>
 public partial class PrivateWindowTests
 {
+    /// <summary>Standard window class used for private, non-taskbar handles.</summary>
+    private const string WindowClass = "STATIC";
+
     /// <summary>Checks the real guard send against a test-owned thread without a message pump.</summary>
     /// <returns>The asynchronous assertions.</returns>
     [Test]
@@ -22,7 +25,7 @@ public partial class PrivateWindowTests
         var ready = new TaskCompletionSource<nint>(TaskCreationOptions.RunContinuationsAsynchronously);
         bool RunWindow()
         {
-            var handle = NativeMethods.CreateWindowEx(0, "STATIC", string.Empty, Popup, 0, 0, 1, 1, 0, 0, 0, 0);
+            var handle = NativeMethods.CreateWindowEx(0, WindowClass, string.Empty, Popup, 0, 0, 1, 1, 0, 0, 0, 0);
             ready.SetResult(handle);
             _ = resume.Wait(timeout);
             return NativeMethods.DestroyWindow(handle);
@@ -71,13 +74,51 @@ public partial class PrivateWindowTests
         await Assert.That(posts).IsEqualTo(1);
     }
 
+    /// <summary>Exercises a non-taskbar class in the original live process without showing the window.</summary>
+    /// <returns>Asynchronous journal assertions.</returns>
+    [Test]
+    public async Task ReusedHandleRequiresReplacementPrimary()
+    {
+        const uint Popup = 0x80000000;
+        using var scenario = new GuardScenario();
+        var platform = new WindowsRecoveryJournalPlatform();
+        var window = NativeMethods.CreateWindowEx(0, WindowClass, string.Empty, Popup, 0, 0, 1, 1, 0, 0, 0, 0);
+        var prepared = false;
+        var retained = false;
+        var destroyed = false;
+        var visible = false;
+        var shell = new RecoveryNativeOperations { ShellWindow = static () => 1, PrimaryVisible = () => visible };
+        ReplayResult missing;
+        ReplayResult replaced;
+        try
+        {
+            var captured = WindowsRecoveryJournalPlatform.Capture(window);
+            prepared = scenario.Journal.Prepare(captured.Explorer, [captured]);
+            missing = scenario.Journal.Restore(platform, captured.Explorer, native: shell);
+            retained = File.Exists(scenario.Path);
+            visible = true;
+            replaced = scenario.Journal.Restore(platform, captured.Explorer, native: shell);
+        }
+        finally
+        {
+            destroyed = NativeMethods.DestroyWindow(window);
+        }
+
+        await Assert.That(prepared).IsTrue();
+        await Assert.That(missing).IsEqualTo(ReplayResult.AwaitingPrimary);
+        await Assert.That(retained).IsTrue();
+        await Assert.That(replaced).IsEqualTo(ReplayResult.Complete);
+        await Assert.That(File.Exists(scenario.Path)).IsFalse();
+        await Assert.That(destroyed).IsTrue();
+    }
+
     /// <summary>Rejects another window class even when its exact process lifetime is known.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task PrivateWindowIsNeverMistakenForExplorer()
     {
         const uint Popup = 0x80000000;
-        var window = NativeMethods.CreateWindowEx(0, "STATIC", string.Empty, Popup, 0, 0, 1, 1, 0, 0, 0, 0);
+        var window = NativeMethods.CreateWindowEx(0, WindowClass, string.Empty, Popup, 0, 0, 1, 1, 0, 0, 0, 0);
         var responsive = false;
         var secondary = true;
         var matches = true;
@@ -99,7 +140,7 @@ public partial class PrivateWindowTests
             captured = WindowsRecoveryJournalPlatform.Capture(window);
             matches = new WindowsRecoveryJournalPlatform().Matches(captured);
             var isolated = new WindowsRecoveryJournalPlatform(System.Diagnostics.Process.GetProcessById, static _ => true, static (_, _) => true);
-            injectedMatches = isolated.Matches(captured);
+            injectedMatches = isolated.Matches(captured) && !isolated.IsGone(captured);
             var denied = new WindowsRecoveryJournalPlatform(
                 static _ => throw new System.ComponentModel.Win32Exception(),
                 static _ => true,
