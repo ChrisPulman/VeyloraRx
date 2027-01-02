@@ -90,7 +90,7 @@ void RunSession(bool restart)
             Expect(0, Success, Appointment, Appointment, "Planning", "2099-01-01", "12:00", "tz:UTC");
             Expect(0, Success, Countdown, Countdown, "15", BreakTitle);
             VerifyRejections();
-            Expect(0, Success, "access", "access", "id:task-manager");
+            Expect(0, Success, ProbeCommands.Access, ProbeCommands.Access, "id:task-manager");
         }
         else
         {
@@ -103,9 +103,9 @@ void RunSession(bool restart)
         Expect(0, Success, "Primary", Displays);
         VerifyPlans(restart);
         Expect(0, Success, "Ctrl+Shift+K    Explorer    Duplicate tab", "keys", "duplicate", "tab");
-        Expect(0, Success, "reveal", "reveal");
+        Expect(0, Success, ProbeCommands.Reveal, ProbeCommands.Reveal);
         Expect(0, Success, "revealed", Status);
-        Expect(0, Success, "resume", "resume");
+        Expect(0, Success, ProbeCommands.Resume, ProbeCommands.Resume);
         Expect(0, Success, Alongside, Status);
         var shutdown = restart ? "stop" : "quit";
         Expect(0, "handed_off", shutdown, shutdown);
@@ -132,7 +132,7 @@ void VerifyRejections()
     foreach (var topic in new[] { Theme, Layout, Displays })
     {
         Expect(1, Error, "failed", topic, "InvalidValue");
-        Expect(UsageError, Error, "invalid_usage", topic, "extra", "value");
+        ProbeCommands.Preference(Expect, topic);
     }
 
     Expect(1, Error, Unsupported, Appointment, "Undated");
@@ -141,7 +141,7 @@ void VerifyRejections()
     Expect(1, Error, Unsupported, Countdown, "0", BreakTitle);
     Expect(1, Error, Unsupported, "panel", "missing-destination");
     ProbeCommands.Rejections(Expect);
-    Expect(UsageError, Error, "invalid_usage", "files", "window", "extra");
+    Expect(UsageError, Error, ProbeCommands.InvalidUsage, "files", "window", ProbeCommands.Extra);
     if (!savedSettings.AsSpan().SequenceEqual(File.ReadAllBytes(settings)) || !savedPlans.AsSpan().SequenceEqual(File.ReadAllBytes(plans)))
     {
         throw new InvalidDataException("A rejected command modified persisted state.");
@@ -240,19 +240,74 @@ namespace VeyloraRx.Verification
     /// <summary>Exercises local discovery and input rejection on the packaged client.</summary>
     internal static class ProbeCommands
     {
+        /// <summary>Shared access argument.</summary>
+        internal const string Access = "access";
+
+        /// <summary>Shared reveal argument.</summary>
+        internal const string Reveal = "reveal";
+
+        /// <summary>Shared resume argument.</summary>
+        internal const string Resume = "resume";
+
+        /// <summary>Shared shortcuts argument.</summary>
+        internal const string Shortcuts = "shortcuts";
+
+        /// <summary>Shared extra argument.</summary>
+        internal const string Extra = "extra";
+
+        /// <summary>CLI input error code.</summary>
+        internal const string InvalidUsage = "invalid_usage";
+
         /// <summary>CLI input error status.</summary>
         private const int UsageError = 2;
 
-        /// <summary>CLI input error code.</summary>
-        private const string InvalidUsage = "invalid_usage";
+        /// <summary>Checks preference syntax before the host validates known names.</summary>
+        /// <param name="expect">Packaged client assertion.</param>
+        /// <param name="topic">Preference command.</param>
+        internal static void Preference(Action<int, string, string, string[]> expect, string topic)
+        {
+            const int OverLimit = 1025;
+            const string Failure = "error";
+            foreach (var input in new[] { string.Empty, " ", "a\rb", new string('x', OverLimit) })
+            {
+                expect(UsageError, Failure, InvalidUsage, [topic, input]);
+            }
+
+            expect(UsageError, Failure, InvalidUsage, [topic, Extra, "value"]);
+        }
 
         /// <summary>Checks offline lookup before the desktop process exists.</summary>
         /// <param name="expect">Packaged client assertion.</param>
         internal static void Offline(Action<int, string, string, string[]> expect)
         {
-            const int ExcessFilter = 1025;
-            expect(0, "ok", "access id:task-manager\tCtrl + Shift + Esc\tTask Manager", ["shortcuts", "Ctrl+Shift+Esc"]);
-            expect(UsageError, "error", InvalidUsage, ["shortcuts", new string('a', ExcessFilter)]);
+            const int Maximum = 1024;
+            const int ArgumentLimit = 128;
+            const string Error = "error";
+            var limit = new string('a', Maximum);
+            var excess = $"{limit}a";
+            expect(0, "ok", "access id:task-manager\tCtrl + Shift + Esc\tTask Manager", [Shortcuts, "Ctrl+Shift+Esc"]);
+            expect(0, "ok", string.Empty, [Shortcuts, limit]);
+            expect(0, "ok", string.Empty, [Shortcuts, .. Enumerable.Repeat("zzzz", ArgumentLimit)]);
+            expect(UsageError, Error, InvalidUsage, ["keys", .. Enumerable.Repeat("x", ArgumentLimit + 1)]);
+            expect(UsageError, Error, InvalidUsage, ["notify"]);
+            expect(UsageError, Error, InvalidUsage, ["files", "Window"]);
+            foreach (var topic in new[]
+            {
+                "help", "--help", "-h", "version", "--version", "status", "stop", "settings", "dock", "controls",
+                "notifications", "switch", "windows", "apps", "power", Reveal, Resume, "restore", "diagnose",
+                "quit", "layouts", "clipboard", "shelf", "calendar", "help-panel", "performance", "plans", "pins",
+            })
+            {
+                expect(UsageError, Error, InvalidUsage, [topic, Extra]);
+            }
+
+            foreach (var topic in new[] { Shortcuts, "destinations", "keys", "search", "run", Access, "timer", "todo", "event", "notify" })
+            {
+                expect(UsageError, Error, InvalidUsage, [topic, excess]);
+                expect(UsageError, Error, InvalidUsage, [topic, limit, string.Empty]);
+                expect(UsageError, Error, InvalidUsage, [topic, " ", "\t"]);
+                expect(UsageError, Error, InvalidUsage, [topic, "a\nb"]);
+            }
         }
 
         /// <summary>Distinguishes local validation from rejection by the host catalogue.</summary>
@@ -268,7 +323,12 @@ namespace VeyloraRx.Verification
                 expect(1, Error, "unsupported", [topic, topic == SettingsPage ? "folder-options" : "display"]);
                 expect(UsageError, Error, InvalidUsage, [topic]);
                 expect(UsageError, Error, InvalidUsage, [topic, string.Empty]);
-                expect(UsageError, Error, InvalidUsage, [topic, "bad--id"]);
+                foreach (var id in new[] { "bad--id", "-leading", "trailing-", "Uppercase" })
+                {
+                    expect(UsageError, Error, InvalidUsage, [topic, id]);
+                }
+
+                expect(UsageError, Error, InvalidUsage, [topic, "display", Extra]);
                 expect(UsageError, Error, InvalidUsage, [topic, @"C:\Windows"]);
                 expect(UsageError, Error, InvalidUsage, [topic, new string('a', topic == SettingsPage ? ExcessPage : ExcessId)]);
                 expect(0, "ok", "alongside", ["status"]);

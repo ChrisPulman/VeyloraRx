@@ -9,6 +9,9 @@ namespace VeyloraRx.Ipc;
 /// <summary>Parses and validates the shared command vocabulary before dispatch.</summary>
 public static class CommandTopics
 {
+    /// <summary>Argument count accepted by the local pipe envelope.</summary>
+    internal const int MaximumArguments = 128;
+
     /// <summary>Wire name for folder handoffs.</summary>
     private const string FolderName = "folder";
 
@@ -158,13 +161,19 @@ public static class CommandTopics
     /// <param name="arguments">The original arguments.</param>
     /// <returns>Whether one value was supplied.</returns>
     private static bool IsPreference(ReadOnlySpan<string> arguments) =>
-        arguments.Length == 1 && !string.IsNullOrWhiteSpace(arguments[0]) && arguments[0].Length <= MaximumInputLength;
+        arguments.Length == 1 && IsText(arguments);
 
     /// <summary>Checks the aggregate text before allocating a joined string.</summary>
     /// <param name="arguments">The original arguments.</param>
     /// <returns>Whether the joined text fits the shell input.</returns>
     private static bool IsText(ReadOnlySpan<string> arguments)
     {
+        if (arguments.Length > MaximumArguments)
+        {
+            return false;
+        }
+
+        var hasText = false;
         var length = arguments.Length - 1;
         foreach (var argument in arguments)
         {
@@ -178,8 +187,10 @@ public static class CommandTopics
             {
                 return false;
             }
+
+            hasText = hasText || !argument.AsSpan().IsWhiteSpace();
         }
 
-        return length > 0;
+        return hasText;
     }
 }

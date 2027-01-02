@@ -242,14 +242,13 @@ public sealed partial class IpcServer
     private static bool IsValid(IpcRequest? request)
     {
         const int MaximumCommand = 64;
-        const int MaximumArguments = 128;
         const int MaximumArgumentLength = 8_192;
         if (request is null || request.Version != 1 || string.IsNullOrWhiteSpace(request.RequestId) || request.RequestId.Length > MaximumRequestId)
         {
             return false;
         }
 
-        if (string.IsNullOrWhiteSpace(request.Command) || request.Command.Length > MaximumCommand || request.Arguments is null || request.Arguments.Length > MaximumArguments)
+        if (string.IsNullOrWhiteSpace(request.Command) || request.Command.Length > MaximumCommand || request.Arguments is null || request.Arguments.Length > CommandTopics.MaximumArguments)
         {
             return false;
         }

@@ -71,6 +71,9 @@ public sealed class CommandTopicTests
         foreach (var topic in new[] { CommandTopic.Theme, CommandTopic.Layout, CommandTopic.Displays })
         {
             await Assert.That(CommandTopics.Validate(topic, ["value"])).IsTrue();
+            await Assert.That(CommandTopics.Validate(topic, ["value\r"])).IsFalse();
+            await Assert.That(CommandTopics.Validate(topic, ["\nvalue"])).IsFalse();
+            await Assert.That(CommandTopics.Validate(topic, ["a\0b"])).IsFalse();
             await Assert.That(CommandTopics.Validate(topic, ["value", "extra"])).IsFalse();
         }
 
@@ -78,6 +81,33 @@ public sealed class CommandTopicTests
         await Assert.That(CommandTopics.Validate(CommandTopic.Theme, [null!])).IsFalse();
         await Assert.That(CommandTopics.Validate(CommandTopic.Theme, [new string('x', MaximumInputLength)])).IsTrue();
         await Assert.That(CommandTopics.Validate(CommandTopic.Theme, [new string('x', MaximumInputLength + 1)])).IsFalse();
+    }
+
+    /// <summary>Checks the pipe argument limit independently of the joined text length.</summary>
+    /// <returns>The verification task.</returns>
+    [Test]
+    public async Task ChecksArgumentCount()
+    {
+        const int Limit = 128;
+        var words = new string[Limit + 1];
+        Array.Fill(words, "x");
+        await Assert.That(CommandTopics.Validate(CommandTopic.Notify, words.AsSpan(0, Limit))).IsTrue();
+        await Assert.That(CommandTopics.Validate(CommandTopic.Notify, words)).IsFalse();
+
+        const int Iterations = 1024;
+        var accepted = 0;
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var index = 0; index < Iterations; index++)
+        {
+            if (CommandTopics.Validate(CommandTopic.Notify, words.AsSpan(0, Limit)))
+            {
+                accepted++;
+            }
+        }
+
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        await Assert.That(accepted).IsEqualTo(Iterations);
+        await Assert.That(allocated).IsEqualTo(0L);
     }
 
     /// <summary>Checks aggregate text bounds including separators before allocation.</summary>
@@ -89,6 +119,8 @@ public sealed class CommandTopicTests
         foreach (var topic in new[] { CommandTopic.Keys, CommandTopic.Search, CommandTopic.Run, CommandTopic.Access, CommandTopic.Timer, CommandTopic.Todo, CommandTopic.Event, CommandTopic.Notify })
         {
             await Assert.That(CommandTopics.Validate(topic, ["sample", "query"])).IsTrue();
+            await Assert.That(CommandTopics.Validate(topic, [string.Empty, "\t", " "])).IsFalse();
+            await Assert.That(CommandTopics.Validate(topic, [string.Empty, "query", " "])).IsTrue();
         }
 
         await Assert.That(CommandTopics.Validate(CommandTopic.Search, [new string('x', MaximumInputLength)])).IsTrue();
