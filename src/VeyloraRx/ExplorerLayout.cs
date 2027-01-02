@@ -164,7 +164,8 @@ internal sealed class ExplorerLayout
     /// <param name="palette">Scale provider.</param>
     /// <param name="details">Show the inspector when space allows.</param>
     /// <param name="navigation">Show places when space allows.</param>
-    internal ExplorerLayout(in PanelGrid grid, Palette palette, bool details, bool navigation = true)
+    /// <param name="preview">Reserve the inspector for preview instead of details.</param>
+    internal ExplorerLayout(in PanelGrid grid, Palette palette, bool details, bool navigation = true, bool preview = false)
     {
         _palette = palette;
         _width = grid.Width;
@@ -182,7 +183,7 @@ internal sealed class ExplorerLayout
         Input = Box(Search.Left + Px(FieldInset), Px(InputTop), Search.Right - Px(InputGap), Px(InputBottom));
         Close = Box(_width - Px(CloseInset), Px(CloseTop), _width - Px(CloseMargin), Px(CloseBottom));
         Action = HasDetails ? Box(right + Px(ActionGap), bottom - Px(ActionTop), _width - Px(ActionGap), bottom - Px(ActionBottom)) : default;
-        Toolbar();
+        Toolbar(preview);
     }
 
     /// <summary>Gets the footer command bounds.</summary>
@@ -313,7 +314,8 @@ internal sealed class ExplorerLayout
     private int Px(int value) => _palette.Scale(value);
 
     /// <summary>Places the command strip.</summary>
-    private void Toolbar()
+    /// <param name="preview">Whether Preview owns the inspector.</param>
+    private void Toolbar(bool preview)
     {
         const int Top = 94;
         const int Bottom = 130;
@@ -356,7 +358,7 @@ internal sealed class ExplorerLayout
         Tool(FilePart.Properties, "Properties", "\uE946", PropertiesWidth);
         Tool(FilePart.Windows, "Windows Explorer", "\uE8B7", HandoffWidth);
         var size = dense ? symbolWidth : Px(DetailsWidth);
-        _cells[FilePart.Details - FilePart.Back] = new("Details", "\uE8A4", Box(_width - size - Px(Gap), Px(Top), _width - Px(Gap), Px(Bottom)), HasDetails, dense);
+        _cells[FilePart.Details - FilePart.Back] = new("Details", "\uE8A4", Box(_width - size - Px(Gap), Px(Top), _width - Px(Gap), Px(Bottom)), HasDetails && !preview, dense);
     }
 
     /// <summary>Places history, address and tab controls.</summary>

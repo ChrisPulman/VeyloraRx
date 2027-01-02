@@ -22,7 +22,7 @@ internal static class ShortcutGuide
     /// <summary>Control key for another browser or, with Shift, a new folder.</summary>
     internal const char Browser = 'N';
 
-    /// <summary>Alt and Shift key for the Explorer details pane.</summary>
+    /// <summary>Explorer inspector key with Alt and optional Shift.</summary>
     internal const string Details = "P";
 
     /// <summary>Opens an independent browser without applying a command to the selection.</summary>
@@ -91,6 +91,7 @@ internal static class ShortcutGuide
             new($"Ctrl+{FileGestureBindings.Cut}    Cut selected files", Open, Files),
             new($"Ctrl+{FileGestureBindings.Paste}    Paste files", Open, Files),
             new($"Ctrl+Shift+{FileGestureBindings.Paste}    Paste files from the Windows clipboard", Open, Files),
+            new($"Alt+{Details}    Explorer    Toggle preview pane", BrowserVerb, string.Empty),
             new($"Alt+Shift+{Details}    Explorer    Toggle details pane", BrowserVerb, string.Empty),
         ];
 

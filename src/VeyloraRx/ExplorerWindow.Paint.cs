@@ -72,7 +72,11 @@ internal sealed partial class Desktop
                 _colors.ExplorerFrame(dc, client, _layout, label, _view.Count, _host.TransferLabel);
                 if (_layout.HasDetails)
                 {
-                    _colors.ExplorerDetail(dc, _layout.Detail, selected, columns, Icon(selected, _selected, PreviewPixels));
+                    const int MaxThumbnail = 256;
+                    var preview = _pane == FilePart.Preview;
+                    var pixels = Math.Min(MaxThumbnail, _colors.Scale(preview ? Palette.ExplorerArt : PreviewPixels));
+                    var image = _host.FileRowIcon(selected, _view, _selected, pixels, _thumbnails);
+                    _colors.ExplorerDetail(dc, _layout.Detail, selected, columns, image, preview);
                 }
             }
             finally

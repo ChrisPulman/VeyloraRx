@@ -318,6 +318,8 @@ public sealed partial class DesktopTests
         _ = UpdateWindow(window.Window);
         rect = new() { Right = WideWidth, Bottom = WideHeight };
         _ = window.Handle(0x2E0, DefaultDpi, (nint)(&rect));
+        window.Activate(FilePart.Preview);
+        _ = UpdateWindow(window.Window);
         window.Activate(FilePart.Details);
         _ = UpdateWindow(window.Window);
         _ = SendMessage(window.Window, CommandMessage, ShowHidden, 0);

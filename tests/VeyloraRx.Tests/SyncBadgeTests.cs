@@ -54,6 +54,7 @@ public sealed partial class FolderFeedTests
 
         var tile = new Tile("File", "file", "target") { Sync = SyncMark.Syncing };
         colors.Result(default, tile, true);
+        colors.ExplorerDetail(0, default, tile, (string.Empty, string.Empty, string.Empty), null, preview: true);
         colors.ExplorerDetail(0, default, tile, (string.Empty, string.Empty, string.Empty), null);
         var online = tile with { Remote = true, Sync = SyncMark.Online };
         colors.ExplorerDetail(0, default, online, (string.Empty, string.Empty, string.Empty), null);

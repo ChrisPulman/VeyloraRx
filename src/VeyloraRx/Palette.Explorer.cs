@@ -9,6 +9,9 @@ namespace VeyloraRx;
 /// <summary>Paints the independent file browser.</summary>
 internal sealed partial class Palette
 {
+    /// <summary>Logical size of the enlarged thumbnail in the preview pane.</summary>
+    internal const int ExplorerArt = 208;
+
     /// <summary>Width of the larger content icon.</summary>
     private const int ContentIcon = 44;
 
@@ -156,14 +159,17 @@ internal sealed partial class Palette
     /// <param name="selected">Current item.</param>
     /// <param name="columns">Formatted metadata.</param>
     /// <param name="icon">Application icon.</param>
-    internal void ExplorerDetail(nint dc, NativeRect pane, in Tile selected, (string Date, string Kind, string Size) columns, Windows.ApplicationIcon? icon)
+    /// <param name="preview">Display enlarged cached artwork with a compact caption.</param>
+    internal void ExplorerDetail(nint dc, NativeRect pane, in Tile selected, (string Date, string Kind, string Size) columns, Windows.ApplicationIcon? icon, bool preview = false)
     {
         const int Hero = 164;
         const int Art = 72;
         const int Step = 32;
         Round(dc, pane, Background, Line, 0);
-        var section = pane with { Left = pane.Left + Scale(Inset), Right = pane.Right - Scale(Inset), Bottom = pane.Top + Scale(Hero) };
-        if (!DrawApplication(dc, icon, section, Art))
+        const int CaptionAndAction = 138;
+        var bottom = preview ? pane.Bottom - Scale(CaptionAndAction) : pane.Top + Scale(Hero);
+        var section = pane with { Left = pane.Left + Scale(Inset), Right = pane.Right - Scale(Inset), Bottom = Math.Max(pane.Top, bottom) };
+        if (!DrawApplication(dc, icon, section, preview ? ExplorerArt : Art))
         {
             Text(dc, selected.Remote ? "\uE753" : TileText.Icon(selected), section, Feature, Gold, Center);
         }
@@ -177,6 +183,12 @@ internal sealed partial class Palette
         LineText(selected.Title ?? "Select an item", Strong, Foreground);
         if (selected.Title is null)
         {
+            return;
+        }
+
+        if (preview)
+        {
+            LineText(columns.Kind, Small, Muted);
             return;
         }
 

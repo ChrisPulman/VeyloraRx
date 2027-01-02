@@ -113,8 +113,8 @@ internal sealed partial class Desktop
         /// <summary>Show folder shortcuts when the window is wide enough.</summary>
         private bool _navigation = true;
 
-        /// <summary>Show selected metadata.</summary>
-        private bool _details = true;
+        /// <summary>Inspector mode for this window.</summary>
+        private FilePart _pane = FilePart.Details;
 
         /// <summary>Single-use child selection for the current navigation.</summary>
         private FolderFocus? _focus;
@@ -385,7 +385,7 @@ internal sealed partial class Desktop
 
             _client = bounds;
             var grid = new PanelGrid(bounds.Right, bounds.Bottom, _colors, _host.Metrics);
-            _layout = new(grid, _colors, _details, _navigation);
+            _layout = new(grid, _colors, _pane != FilePart.None, _navigation, _pane == FilePart.Preview);
             MoveControl(_list, _layout.Results);
             MoveControl(_edit, _layout.Input);
             MoveControl(GetDlgItem(Window, ActionButton), _layout.Action);
