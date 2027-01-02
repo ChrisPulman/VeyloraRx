@@ -172,6 +172,9 @@ internal sealed class GuardScenario : IDisposable
     /// <summary>Gets the number of host visibility observations.</summary>
     internal int VisibilityChecks { get; private set; }
 
+    /// <summary>Gets the guard-created event retained by a simulated repair client.</summary>
+    internal EventWaitHandle? Completion { get; private set; }
+
     /// <summary>Gets or sets a simulated owner action after the guard becomes ready.</summary>
     internal Action? OnWait { get; set; }
 
@@ -196,12 +199,16 @@ internal sealed class GuardScenario : IDisposable
     /// <summary>Disposes only test-owned kernel handles and journal files.</summary>
     public void Dispose()
     {
+        Completion?.Dispose();
         _snapshot.Dispose();
         _ready.Dispose();
         _release.Dispose();
         File.Delete(Path);
         File.Delete($"{Path}.pending");
     }
+
+    /// <summary>Opens the live listener only after the guard has signalled readiness.</summary>
+    internal void ObserveCompletion() => Completion ??= EventWaitHandle.OpenExisting(Journal.CompletionName);
 
     /// <summary>Opens the test host's view of the guard snapshot.</summary>
     /// <param name="owner">Exact host lifetime.</param>

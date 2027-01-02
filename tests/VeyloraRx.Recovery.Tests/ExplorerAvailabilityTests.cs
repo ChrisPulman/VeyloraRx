@@ -149,7 +149,7 @@ public class ExplorerAvailabilityTests
     {
         const int LastCheck = RecoveryConstants.ExplorerPollCount + 1;
         using var scenario = new GuardScenario { SecondaryOnly = secondaryOnly };
-        using var completed = new EventWaitHandle(false, EventResetMode.ManualReset, scenario.Journal.CompletionName);
+        scenario.OnWait = scenario.ObserveCompletion;
         var queries = 0;
         var premature = false;
         scenario.PrimaryVisible = () =>
@@ -161,7 +161,7 @@ public class ExplorerAvailabilityTests
         await Assert.That(result).IsEqualTo(secondaryOnly || appears ? 0 : 1);
         await Assert.That(queries).IsEqualTo(secondaryOnly ? 0 : LastCheck);
         await Assert.That(premature).IsFalse();
-        await Assert.That(completed.WaitOne(0)).IsEqualTo(secondaryOnly || appears);
+        await Assert.That(scenario.Completion!.WaitOne(0)).IsEqualTo(secondaryOnly || appears);
         await Assert.That(scenario.Withdrawals).IsEqualTo(1);
         await Assert.That(scenario.Unregistrations).IsEqualTo(1);
     }

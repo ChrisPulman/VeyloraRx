@@ -84,11 +84,15 @@ public static class RecoveryGuard
                 return 1;
             }
 
-            completed = new(false, EventResetMode.ManualReset, operations.Journal.CompletionName);
-            request = new(false, EventResetMode.ManualReset, operations.Journal.RequestName);
+            request = CreateListener(operations.Journal, out completed);
+            if (request is null)
+            {
+                return 1;
+            }
+
             if (!release.WaitOne(0))
             {
-                if (!operations.ValidateOwner(owner.ProcessId, hostWindow) || !operations.MatchesParent(parent, owner))
+                if (!StillOwner(operations, parent, owner, hostWindow))
                 {
                     return 1;
                 }
@@ -287,6 +291,62 @@ public static class RecoveryGuard
             && lookup((uint)processId, out uint session)
             && lookup((uint)Environment.ProcessId, out uint ownSession)
             && session == ownSession;
+    }
+
+    /// <summary>Revalidates both the host window and process lifetime immediately before readiness.</summary>
+    /// <param name="operations">Guard boundaries.</param>
+    /// <param name="parent">Original process handle.</param>
+    /// <param name="owner">Expected host lifetime.</param>
+    /// <param name="hostWindow">Window supplied by the host.</param>
+    /// <returns>Whether both identities still match.</returns>
+    private static bool StillOwner(GuardOperations operations, SafeProcessHandle parent, RecoveryOwner owner, nint hostWindow) =>
+        operations.ValidateOwner(owner.ProcessId, hostWindow) && operations.MatchesParent(parent, owner);
+
+    /// <summary>Publishes the request last and hands off ownership only for a fresh pair.</summary>
+    /// <param name="journal">Names shared with independent repair clients.</param>
+    /// <param name="completed">Completion signal for this guard alone.</param>
+    /// <returns>The request event, or null while either prior signal survives.</returns>
+    private static EventWaitHandle? CreateListener(RecoveryJournal journal, out EventWaitHandle? completed)
+    {
+        completed = null;
+        var candidate = CreateSignal(journal.CompletionName);
+        if (candidate is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var request = CreateSignal(journal.RequestName);
+            if (request is not null)
+            {
+                completed = candidate;
+            }
+
+            return request;
+        }
+        finally
+        {
+            if (completed is null)
+            {
+                candidate.Dispose();
+            }
+        }
+    }
+
+    /// <summary>Creates a fresh manual-reset event without changing an older listener.</summary>
+    /// <param name="name">Session-local repair event name.</param>
+    /// <returns>The new event, or null if another handle still holds the name.</returns>
+    private static EventWaitHandle? CreateSignal(string name)
+    {
+        var signal = new EventWaitHandle(false, EventResetMode.ManualReset, name, out var created);
+        if (created)
+        {
+            return signal;
+        }
+
+        signal.Dispose();
+        return null;
     }
 
     /// <summary>Bounds asynchronous window withdrawal after native taskbar recovery.</summary>

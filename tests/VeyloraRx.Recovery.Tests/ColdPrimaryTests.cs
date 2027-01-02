@@ -25,7 +25,7 @@ public sealed class ColdPrimaryTests
     public async Task LateShellLoss(bool guard, bool returns)
     {
         using var scenario = new GuardScenario();
-        using var completed = new EventWaitHandle(false, EventResetMode.ManualReset, scenario.Journal.CompletionName);
+        scenario.OnWait = scenario.ObserveCompletion;
         using var repair = new WindowsRecoveryPlatform(scenario.Journal, scenario.Platform, scenario.Operations.Native);
         await Assert.That(scenario.Journal.Prepare(Owner, [Window])).IsTrue();
         scenario.Platform.ReplacedHandle = Window.Handle;
@@ -40,7 +40,7 @@ public sealed class ColdPrimaryTests
         await Assert.That(success).IsEqualTo(returns);
         await Assert.That(launches).IsEqualTo(1);
         await Assert.That(scenario.Delays).IsEqualTo(returns ? 1 : RecoveryConstants.ExplorerPollCount);
-        await Assert.That(completed.WaitOne(0)).IsEqualTo(guard && returns);
+        await Assert.That(scenario.Completion?.WaitOne(0)).IsEqualTo(guard ? returns : (bool?)null);
         await Assert.That(File.Exists(scenario.Path)).IsEqualTo(!returns);
         await Assert.That(scenario.Platform.Calls).IsEmpty();
     }

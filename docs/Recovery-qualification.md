@@ -137,6 +137,16 @@ Two earlier win-x64 [Native AOT probe](../tools/ProbeRecovery.cs) runs passed al
 
 Times include watchdog detection, deliberate failures and process scheduling during solution verification. The owner and guard processes are real. The window ownership changes and Explorer surfaces are simulated. These runs do not establish latency on a physical display.
 
+### Repair handles across guard restarts
+
+A repair client can keep a guard's named request or completion event alive while a replacement starts. [Windows retains a named event until the last handle closes](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createeventw). Reopening it also preserves its signalled state. An old success signal could therefore let a repair caller return before the new guard finishes.
+
+Each guard must create both events afresh before it signals readiness. It creates the completion event first and publishes the request last. If either name is still in use, the guard closes its own partial handles, revokes its lease and performs recovery cleanup. It never resets an earlier client's event or signals success through a partial pair. The independent session Reveal latch continues to protect the interval before a listener exists.
+
+If **Resume** coincides with a repair client finishing, Windows controls remain available. Retry **Resume** after the repair client closes. The guard never waits for a stale handle to expire.
+
+TUnit exercises both states of each retained event, a conflicting kernel object and three successive handshakes on one journal. With a live handle from the first guard, the second guard refuses readiness. After the client closes that handle, the third guard accepts a new repair request and signals completion only after restoration. Tests use real Windows event handles with simulated shell operations.
+
 ### Confirming withdrawal of shell windows
 
 [ShowWindowAsync](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-showwindowasync) can succeed before the target thread processes a hide request. The guard checks the host PID and [enumerates its UI thread](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-enumthreadwindows). Only visible Static windows whose [root owner](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getancestor) is the host are targeted. This includes secondary bars, their docks and the launcher. The separate Windows controls window stays available.
