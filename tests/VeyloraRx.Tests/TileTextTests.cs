@@ -162,7 +162,7 @@ public sealed class TileTextTests
     {
         string[] names =
         [
-            OutputReading.Verb, ShellModel.CacheVerb, ShellModel.RebuildVerb, "rebuild-drive-cache", "db",
+            OutputReading.Verb, ShellModel.CacheVerb, ShellModel.RebuildVerb, ShellModel.MoreFiles, "rebuild-drive-cache", "db",
             "open", "reveal", "control", "screens", "launch", "workspace", "desktop", "window", "task", "plan", "copy", "quit",
             "dismiss", "theme", "layout", "arrange", "snap", "Layouts", "none", "edge", "prefix", ShellModel.ZoneVerb, ShellModel.EditPlanVerb,
             "clock", "explorer", "shelf", "Windows", "Controls", "Settings",
