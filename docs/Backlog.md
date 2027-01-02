@@ -75,6 +75,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 
 - [x] F02. Gate the preview on the [Native AOT recovery probe](Recovery-qualification.md#native-aot-process-probe), including both peers exiting immediately before either taskbar hide and a second independent repair.
 - [x] F01–F03. [Verify packaged host loss on a disposable Windows runner](Recovery-qualification.md#packaged-host-loss-on-a-disposable-windows-runner) with real Explorer taskbars, a second safe launch, independent repair, Resume and recovery by the surviving guard.
+- [x] F01–F02. [Interrupt packaged startup and recover after both peers exit](Recovery-qualification.md#packaged-host-loss-on-a-disposable-windows-runner). Verify the original taskbars, unchanged orphaned journal and repeatable independent repair on a hosted Windows VM.
 - [x] F02. [Verify loss of the packaged guard](Recovery-qualification.md#packaged-host-loss-on-a-disposable-windows-runner) on the hosted Windows VM. Require real taskbar recovery, latched Reveal, explicit rearming and successful host-loss recovery by the replacement guard.
 - [ ] F01–F03: qualify one session owner, default guarded takeover, `--safe`, latched Reveal/Resume, Ctrl+Shift+F11 and independent `--restore` across start, exit and interrupted startup.
 - [x] F02. Verify the host lifetime on the retained wait handle before taking the shortcut and again before acknowledging readiness. Reject changed window ownership. Test native child exit with a durable journal and with only the shared snapshot.

@@ -7,6 +7,8 @@
 
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 using VeyloraRx.Recovery;
@@ -51,6 +53,8 @@ if (Process.GetProcessesByName(Product).Length != 0)
 }
 
 VerifyTakeover();
+
+VerifyColdRepair(output);
 
 void VerifyTakeover()
 {
@@ -132,9 +136,65 @@ static void VerifyGuardLoss(Process host, RecoveryProbe baseline, TextWriter log
     }
 }
 
+static void VerifyColdRepair(TextWriter log)
+{
+    var baseline = RecoveryProbe.Capture();
+    var path = Path.GetFullPath(WindowsRecoveryJournalPlatform.JournalPath);
+    var key = SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant()));
+    using var barrier = new Mutex(false, $@"Local\VeyloraRx.Journal.{Convert.ToHexString(key)}");
+    if (!barrier.WaitOne(0))
+    {
+        throw new InvalidOperationException("The recovery journal is already busy.");
+    }
+
+    using var host = Process.Start(new ProcessStartInfo(Preview(Host)) { UseShellExecute = false })!;
+    try
+    {
+        using var peer = RecoveryProbe.InterruptStartup(host, barrier, new(Preview(Host), Repair) { UseShellExecute = false });
+        CheckPeer(peer, Repair);
+        WaitForHost(host, Revealed);
+        baseline.WaitForRecovery();
+        log.WriteLine("Verified independent Reveal during packaged startup.");
+
+        Expect(0, Success, Resume, Resume);
+        Expect(0, Success, Takeover, Status);
+        using var guard = RecoveryProbe.GuardChild.Open(host, Preview(Host));
+        baseline.CheckHidden(host);
+        var journal = File.ReadAllBytes(path);
+        RecoveryProbe.StopPair(host, guard, barrier);
+        if (!baseline.OriginalVisibility(false) || !journal.AsSpan().SequenceEqual(File.ReadAllBytes(path)))
+        {
+            throw new InvalidOperationException("Expected both peers gone with an intact orphaned transaction.");
+        }
+
+        var start = Stopwatch.GetTimestamp();
+        RunPeer(Repair);
+        baseline.WaitForRecovery();
+        log.WriteLine($"Cold repair recovered {baseline.Count} Explorer taskbars after losing both peers in {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F0} ms.");
+        RunPeer(Repair);
+        baseline.WaitForRecovery();
+    }
+    catch
+    {
+        if (!host.HasExited)
+        {
+            host.Kill();
+            _ = host.WaitForExit(WaitMilliseconds);
+        }
+
+        RunPeer(Repair);
+        throw;
+    }
+}
+
 static void RunPeer(string command)
 {
     using var peer = Process.Start(new ProcessStartInfo(Preview(Host), command) { UseShellExecute = false })!;
+    CheckPeer(peer, command);
+}
+
+static void CheckPeer(Process peer, string command)
+{
     if (!peer.WaitForExit(WaitMilliseconds) || peer.WaitForExitStatus().ExitCode != 0)
     {
         throw new InvalidOperationException($"Independent {command} failed.");
@@ -240,6 +300,74 @@ namespace VeyloraRx.Tools
         [return: MarshalAs(UnmanagedType.Bool)]
         internal static partial bool GetExitCodeProcess(SafeProcessHandle process, out uint code);
 
+        /// <summary>Pauses first-instance recovery until the independent repair process signals.</summary>
+        /// <param name="host">Newly launched owner.</param>
+        /// <param name="barrier">Journal mutex held by this thread.</param>
+        /// <param name="repair">Packaged repair command.</param>
+        /// <returns>The repair peer to await after releasing the barrier.</returns>
+        /// <exception cref="TimeoutException">No startup request arrived in time.</exception>
+        internal static Process InterruptStartup(Process host, Mutex barrier, ProcessStartInfo repair)
+        {
+            const string Instance = @"Local\VeyloraRx.Desktop";
+            const int DeadlineMilliseconds = 1500;
+            try
+            {
+                var start = Stopwatch.GetTimestamp();
+                while (!host.HasExited && Stopwatch.GetElapsedTime(start).TotalMilliseconds < DeadlineMilliseconds)
+                {
+                    if (Mutex.TryOpenExisting(Instance, out var owner))
+                    {
+                        using var instance = owner;
+                        using var reveal = EventWaitHandle.OpenExisting($"{Instance}.Reveal");
+                        var peer = Process.Start(repair)!;
+                        if (reveal.WaitOne(Math.Max(0, DeadlineMilliseconds - (int)Stopwatch.GetElapsedTime(start).TotalMilliseconds)))
+                        {
+                            return peer;
+                        }
+
+                        peer.Dispose();
+                        break;
+                    }
+
+                    Thread.Sleep(1);
+                }
+
+                throw new TimeoutException("The restore peer did not signal during startup.");
+            }
+            finally
+            {
+                barrier.ReleaseMutex();
+            }
+        }
+
+        /// <summary>Stops both verified peers while normal replay is blocked.</summary>
+        /// <param name="host">Host launched by the probe.</param>
+        /// <param name="guard">Verified guard child.</param>
+        /// <param name="barrier">Session journal mutex.</param>
+        /// <exception cref="TimeoutException">The journal or either process remained busy.</exception>
+        internal static void StopPair(Process host, Process guard, Mutex barrier)
+        {
+            const int WaitMilliseconds = 15_000;
+            if (!barrier.WaitOne(WaitMilliseconds))
+            {
+                throw new TimeoutException("Cannot lock the active journal.");
+            }
+
+            try
+            {
+                guard.Kill();
+                host.Kill();
+                if (!host.WaitForExit(WaitMilliseconds) || !guard.WaitForExit(WaitMilliseconds))
+                {
+                    throw new TimeoutException("Both recovery peers must exit before cold repair.");
+                }
+            }
+            finally
+            {
+                barrier.ReleaseMutex();
+            }
+        }
+
         /// <summary>Requires a committed transaction for the exact packaged owner and hidden taskbars.</summary>
         /// <param name="host">Owner process created by this probe.</param>
         /// <exception cref="InvalidDataException">Ownership or visibility mismatched.</exception>
@@ -274,6 +402,22 @@ namespace VeyloraRx.Tools
             while (Stopwatch.GetElapsedTime(start) < TimeSpan.FromSeconds(TimeoutSeconds));
 
             throw new TimeoutException("The original Explorer taskbars or journal did not recover.");
+        }
+
+        /// <summary>Checks the same handles and Explorer lifetime across each transition.</summary>
+        /// <param name="expected">Required visibility.</param>
+        /// <returns>Whether all original taskbars match.</returns>
+        internal bool OriginalVisibility(bool expected)
+        {
+            foreach (var item in _original)
+            {
+                if (!_platform.Matches(item) || Visible((nint)item.Handle) != expected)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>Looks up one taskbar by class in desktop order.</summary>
@@ -384,22 +528,6 @@ namespace VeyloraRx.Tools
             }
 
             throw new InvalidOperationException("Unstable taskbar enumeration.");
-        }
-
-        /// <summary>Checks the same handles and Explorer lifetime across each transition.</summary>
-        /// <param name="expected">Required visibility.</param>
-        /// <returns>Whether all original taskbars match.</returns>
-        private bool OriginalVisibility(bool expected)
-        {
-            foreach (var item in _original)
-            {
-                if (!_platform.Matches(item) || Visible((nint)item.Handle) != expected)
-                {
-                    return false;
-                }
-            }
-
-            return true;
         }
 
         /// <summary>Restricts guard failure injection to one verified child of the hosted probe's packaged desktop.</summary>
