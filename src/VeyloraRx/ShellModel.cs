@@ -132,7 +132,10 @@ internal sealed partial class ShellModel : IDisposable
     /// <summary>Gets the state.</summary>
     internal ShellState State { get; } = new();
 
-    /// <summary>Gets or sets the observed default output on the UI thread.</summary>
+    /// <summary>Gets or sets whether Control centre is observing the default capture endpoint.</summary>
+    internal bool InputSelected { get; set; }
+
+    /// <summary>Gets or sets the observed default audio endpoint on the UI thread.</summary>
     internal OutputReading Output { get; set; }
 
     /// <summary>Gets the rows.</summary>
@@ -258,13 +261,7 @@ internal sealed partial class ShellModel : IDisposable
 
             case ShellPage.Controls:
             {
-                if ("Output volume up volume down mute unmute louder quieter audio".Contains(query, StringComparison.OrdinalIgnoreCase))
-                {
-                    Rows.Add(Output.Row(OutputReading.Toggle));
-                    Rows.Add(Output.Row(OutputReading.Down));
-                    Rows.Add(Output.Row(OutputReading.Up));
-                }
-
+                AddAudio(query);
                 AddControls(query);
                 break;
             }
@@ -536,6 +533,26 @@ internal sealed partial class ShellModel : IDisposable
 
         Add(Pages[0], query);
         AddControls(query);
+    }
+
+    /// <summary>Offers the other device without subscribing until the user selects it.</summary>
+    /// <param name="query">Control centre filter.</param>
+    private void AddAudio(string query)
+    {
+        var playback = "Output controls speakers output volume up volume down mute unmute output louder quieter audio".Contains(query, StringComparison.OrdinalIgnoreCase);
+        const string CaptureTerms = "Input microphone controls microphone level microphone volume up microphone volume down mute microphone unmute microphone louder quieter audio";
+        var capture = CaptureTerms.Contains(query, StringComparison.OrdinalIgnoreCase);
+        if (InputSelected ? capture : playback)
+        {
+            Rows.Add(Output.Row(OutputReading.Toggle, InputSelected));
+            Rows.Add(Output.Row(OutputReading.Down, InputSelected));
+            Rows.Add(Output.Row(OutputReading.Up, InputSelected));
+        }
+
+        if (capture || playback)
+        {
+            Rows.Add(Output.Row(OutputReading.Switch, InputSelected));
+        }
     }
 
     /// <summary>Adds Controls.</summary>

@@ -26,9 +26,12 @@ public sealed partial class DesktopTests
     }
 
     /// <summary>Validates replacement, rejected subscription, stale messages and lost access.</summary>
+    /// <param name="input">Whether the observed endpoint is a microphone.</param>
     /// <returns>Asynchronous assertions.</returns>
     [Test]
-    public async Task OutputReplacement()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task OutputReplacement(bool input)
     {
         using var first = new Playback("first") { RejectRelease = true };
         using var second = new Playback("second");
@@ -36,21 +39,23 @@ public sealed partial class DesktopTests
         var selected = first;
         var inbox = new ConcurrentQueue<Action>();
         var shown = new List<OutputReading>();
-        var monitor = new OutputMonitor(() => selected, id => selected.Id == id, inbox.Enqueue, shown.Add);
+        var monitor = new OutputMonitor(_ => selected, (id, _) => selected.Id == id, inbox.Enqueue, shown.Add);
         try
         {
-            monitor.RequestOutput();
+            monitor.RequestOutput(input: input);
             await Assert.That(SpinWait.SpinUntil(() => !inbox.IsEmpty, OutputDeadline)).IsTrue();
             await Assert.That(inbox.TryDequeue(out var deliver)).IsTrue();
             deliver!();
             await Assert.That(shown[^1].Device).IsEqualTo(first.Id);
             selected = second;
-            monitor.RequestOutput(first.Id, AudioChange.Mute);
+            monitor.RequestOutput(first.Id, AudioChange.Mute, input);
             await Assert.That(SpinWait.SpinUntil(() => !inbox.IsEmpty, OutputDeadline)).IsTrue();
             await Assert.That(inbox.TryDequeue(out deliver)).IsTrue();
             deliver!();
             await Assert.That(shown[^1].Device).IsEqualTo(second.Id);
-            await Assert.That(shown[^1].Notice).IsEqualTo("Output changed");
+            await Assert.That(shown[^1].Notice).IsEqualTo(input ? "Input changed" : "Output changed");
+            var replaced = shown[^1].Row(OutputReading.Toggle, input);
+            await Assert.That(replaced.Metadata).IsEqualTo(shown[^1].Notice);
             await Assert.That(second.Writes).IsZero();
             await Assert.That(first.Released).IsTrue();
             selected = rejected;
@@ -59,8 +64,8 @@ public sealed partial class DesktopTests
             await Assert.That(rejected.Released).IsTrue();
             await Assert.That(inbox.TryDequeue(out deliver)).IsTrue();
             deliver!();
-            await Assert.That(shown[^1].Notice).IsEqualTo("Output unavailable");
-            monitor.RequestOutput();
+            await Assert.That(shown[^1].Notice).IsEqualTo(input ? "Input unavailable" : "Output unavailable");
+            monitor.RequestOutput(input: input);
             await Assert.That(SpinWait.SpinUntil(() => !inbox.IsEmpty, OutputDeadline)).IsTrue();
             monitor.Hide();
             await Assert.That(inbox.TryDequeue(out deliver)).IsTrue();
@@ -86,8 +91,8 @@ public sealed partial class DesktopTests
         using var endpoint = new Playback("cancel");
         var inbox = new ConcurrentQueue<Action>();
         var monitor = new OutputMonitor(
-            () => endpoint,
-            _ =>
+            _ => endpoint,
+            (_, _) =>
             {
                 entered.Set();
                 return resume.Wait(OutputDeadline);
@@ -114,6 +119,59 @@ public sealed partial class DesktopTests
         }
     }
 
+    /// <summary>Switches the active audio subscription and verifies capture level and mute changes.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task LiveMicrophone()
+    {
+        var trace = await SessionTrace(ExerciseMicrophone);
+        await Assert.That(trace).IsEqualTo("True|True|True|True|True|True|True|True|True|True|True|True");
+    }
+
+    /// <summary>Exercises microphone controls with a borrowed fake callback and no recording stream.</summary>
+    /// <returns>Observed transitions.</returns>
+    private static List<string> ExerciseMicrophone()
+    {
+        const int External = 61;
+        const int Raise = 2;
+        const int Switch = 3;
+        using var root = new SessionRoot();
+        using var model = new ShellModel(root.Path, root.Path);
+        using var recovery = new RecoverySession(new NoTakeover());
+        using var output = new Playback("render");
+        using var input = new Playback("capture");
+        using var host = new Desktop(model, recovery) { OpenOutput = capture => capture ? input : output, CurrentOutput = (id, capture) => id == (capture ? input.Id : output.Id) };
+        host.Prepare(true);
+        var trace = new List<string>();
+        model.State.Open(ShellPage.Controls);
+        trace.Add(WaitOutput(host, () => model.Output.Device == output.Id).ToString());
+        model.State.SetQuery("microphone");
+        trace.Add((model.Rows[0].Target == OutputReading.Switch).ToString());
+        host.AcceptSelection(0);
+        trace.Add(WaitOutput(host, () => model.Output.Device == input.Id).ToString());
+        trace.Add((output.Released && input.Writes == 0 && model.State.SelectedIndex == Switch).ToString());
+        trace.Add(model.Rows[0].Title.StartsWith("Mute microphone", StringComparison.Ordinal).ToString());
+        model.State.Select(0);
+        host.AcceptSelection(0);
+        trace.Add(WaitOutput(host, () => model.Output.Muted).ToString());
+        host.AcceptSelection(0);
+        trace.Add(WaitOutput(host, () => model.Output.Device == input.Id && !model.Output.Muted).ToString());
+        input.External(External);
+        trace.Add(WaitOutput(host, () => model.Output.Percent == External).ToString());
+        model.State.Select(Raise);
+        host.AcceptSelection(0);
+        trace.Add(WaitOutput(host, () => model.Output.Percent > External).ToString());
+        model.State.Select(1);
+        host.AcceptSelection(0);
+        trace.Add(WaitOutput(host, () => model.Output.Percent == External).ToString());
+        model.State.SetQuery("speakers");
+        model.State.Select(0);
+        host.AcceptSelection(0);
+        trace.Add(WaitOutput(host, () => model.Output.Device == output.Id).ToString());
+        trace.Add((input.Released && output.Writes == 0).ToString());
+        return trace;
+    }
+
     /// <summary>Runs all UI commands in an isolated session.</summary>
     /// <returns>Observed transitions.</returns>
     private static List<string> ExerciseOutput()
@@ -125,7 +183,7 @@ public sealed partial class DesktopTests
         using var recovery = new RecoverySession(new NoTakeover());
         using var endpoint = new Playback("speakers");
         var launch = string.Empty;
-        using var host = new Desktop(model, recovery) { OpenOutput = () => endpoint, CurrentOutput = static _ => true, ExecuteControl = id => launch = id };
+        using var host = new Desktop(model, recovery) { OpenOutput = _ => endpoint, CurrentOutput = static (_, _) => true, ExecuteControl = id => launch = id };
         host.Prepare(true);
         var trace = new List<string>();
         model.State.Open(ShellPage.Controls);

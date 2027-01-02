@@ -257,6 +257,7 @@ internal static class WindowsShortcuts
         ["delivery-optimization-advanced"] = "\uE713",
         ["troubleshoot"] = "\uEA6B",
         ["screenshot"] = "\uE8C6",
+        [OutputReading.Switch] = "\uE720",
         ["volume-up"] = "\uE995",
         ["volume-down"] = "\uE993",
         ["mute"] = "\uE74F",

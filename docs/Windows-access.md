@@ -103,9 +103,15 @@ VeyloraRx launches the system copy of [control.exe with a registered name](https
 
 Open Control centre and search for **volume**. Choose **Mute output**, **Unmute output**, **Volume down** or **Volume up**. Each step uses the device's own increment. The three rows show the level Windows reports. While a request is pending, wait for confirmation before making another adjustment. If access is denied or playback is unavailable, activate a row to open Windows Sound settings. Sound and Volume mixer remain searchable independently.
 
+### Default microphone controls
+
+Search Control centre for **microphone** and select **Microphone controls**. This switches the live rows to the Windows default multimedia input. Select **Mute microphone**, **Unmute microphone**, **Microphone volume down** or **Microphone volume up** to change that endpoint. Changes can affect other apps. A conferencing app using a different device or its own mute setting can behave differently. The controls read volume and mute state without opening a recording stream.
+
+Select **Output controls** to return to playback. Reopening Control centre also starts with playback. Only the selected endpoint has a live subscription. If the device becomes unavailable, activate a row to open Windows Sound settings. **Microphone privacy** and **Default microphone properties** remain searchable separately.
+
 A background thread subscribes to [Core Audio notifications](https://learn.microsoft.com/en-us/windows/win32/api/endpointvolume/nn-endpointvolume-iaudioendpointvolumecallback). Callbacks wake the worker and repeated changes share one pending desktop update. While the panel is open the worker also checks the default multimedia endpoint every two seconds. A request for a previous device is discarded when the worker detects a switch. Closing the panel invalidates queued actions and readings, releases the subscription and suspends polling. A native call already in progress can finish. Shutdown restores Windows access before stopping observation.
 
-Automated write tests use simulated devices. For hardware validation, check external mute changes, unplug the default device and verify that a new output receives no stale command. Use the Windows mixer for per-app levels.
+Automated write tests use simulated devices. For hardware validation, check external mute changes, unplug the default device and verify that replacement input and output devices receive no stale commands. Use the Windows mixer for per-app levels.
 
 ## Direct Settings pages
 
