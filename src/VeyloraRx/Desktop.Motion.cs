@@ -142,6 +142,7 @@ internal sealed partial class Desktop
         _ = KillTimer(Bar, MotionTimer);
         _motionActive = false;
         _ = SetWindowPos(Panel, 0, _motionTarget.Left, _motionTarget.Top, 0, 0, MoveOnly);
+        PositionPreview();
     }
 
     /// <summary>Moves the complete native surface, preserving child layout and focus.</summary>
@@ -152,6 +153,7 @@ internal sealed partial class Desktop
         var x = _motionTarget.Left + (int)Math.Round(Math.Sign(_panelMotion.Horizontal) * _palette.Scale(Math.Abs(_panelMotion.Horizontal)) * remaining);
         var y = _motionTarget.Top + (int)Math.Round(Math.Sign(_panelMotion.Vertical) * _palette.Scale(Math.Abs(_panelMotion.Vertical)) * remaining);
         _ = SetWindowPos(Panel, 0, x, y, 0, 0, MoveOnly);
+        PositionPreview();
     }
 
     /// <summary>Native HIGHCONTRAST layout.</summary>

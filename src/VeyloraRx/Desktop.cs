@@ -169,7 +169,7 @@ internal sealed partial class Desktop : IDisposable
     {
         _model = model;
         _commands = new(_inbox.Enqueue, DispatchCommand);
-        ShowThumbnail = _preview.Show;
+        ShowThumbnail = _preview.ShowOverlay;
         _icons = new(iconLoader ?? new Windows.ApplicationIconSource(new Windows.ApplicationIconApi { ShellFolders = WindowsShortcuts.ShellIcons }).Load, IconsReady);
         _recovery = recovery;
         _arrangements = arrangements;
@@ -865,7 +865,7 @@ internal sealed partial class Desktop : IDisposable
         _lifetime.Cancel();
         EndFiles();
         _operation?.Dispose();
-        _preview.Dispose();
+        StopPreview();
         _icons.Dispose();
         _sessions?.Dispose();
         _packages?.Dispose();
