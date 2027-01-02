@@ -63,21 +63,43 @@ internal static partial class NativeMethods
     /// <returns>The verified operation result.</returns>
     internal static nint[] FindTaskbars(bool visibleOnly, Func<nint, nint, string, string?, nint> find, Func<nint, bool> verify, Func<nint, bool> visible)
     {
-        var windows = new List<nint>();
-        Add(PrimaryTaskbarClass);
-        Add(SecondaryTaskbarClass);
-        return [.. windows];
+        Span<nint> windows = stackalloc nint[RecoveryConstants.MaximumTaskbars];
+        var count = 0;
+        if (!Collect(PrimaryTaskbarClass, windows) || !Collect(SecondaryTaskbarClass, windows))
+        {
+            return [];
+        }
 
-        void Add(string className)
+        var accepted = 0;
+        foreach (var window in windows[..count])
+        {
+            if (!verify(window) || (visibleOnly && !visible(window)))
+            {
+                continue;
+            }
+
+            windows[accepted] = window;
+            accepted++;
+        }
+
+        return windows[..accepted].ToArray();
+
+        bool Collect(string className, Span<nint> candidates)
         {
             nint previous = 0;
             while ((previous = find(0, previous, className, null)) != 0)
             {
-                if (verify(previous) && (!visibleOnly || visible(previous)))
+                // Count even hidden or untrusted candidates. A partial walk cannot authorise takeover.
+                if (count == candidates.Length || candidates[..count].Contains(previous))
                 {
-                    windows.Add(previous);
+                    return false;
                 }
+
+                candidates[count] = previous;
+                count++;
             }
+
+            return true;
         }
     }
 

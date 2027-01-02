@@ -294,6 +294,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
     {
         RecoveryWindowIdentity[]? retired = null;
         var withdraw = false;
+        var requirePrimary = false;
         var available = false;
         try
         {
@@ -311,6 +312,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
                 }
 
                 withdraw = true;
+                requirePrimary = _snapshot!.IncludesPrimary;
                 try
                 {
                     _ = _journal.ReplayWithFallback(_journalPlatform, _owner, _snapshot, _operations, (_, windows) => retired = windows);
@@ -325,7 +327,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         {
             if (withdraw)
             {
-                available = EnsureExplorerAvailable(_operations, retired is not null, (this, sender));
+                available = EnsureExplorerAvailable(_operations, retired is not null || requirePrimary, (this, sender));
             }
         }
 
@@ -525,7 +527,7 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
         {
             var shell = operations.ShellWindow();
             if (_launches < MaximumLaunches && shell == 0 && (remaining <= _retryAt
-                || ExitedBeforeReady(operations, explorer, _launchedAt - remaining, ref shell)))
+                || (_retryAt < 0 && UnconfirmedAfterHandoff(operations, explorer, _launchedAt - remaining, ref shell))))
             {
                 explorer?.Dispose();
                 var attempt = StartExplorer(operations);
@@ -576,16 +578,16 @@ public sealed class WindowsRecoveryPlatform : IRecoveryHost
             }
         }
 
-        /// <summary>Allows a normal shell handoff before retrying a confirmed early process exit.</summary>
+        /// <summary>Allows a normal shell handoff before retrying an early exit or a launch without a process handle.</summary>
         /// <param name="operations">Native process and shell checks.</param>
         /// <param name="explorer">First process started by this recovery attempt.</param>
         /// <param name="polls">Completed waits since launch.</param>
-        /// <param name="shell">Updated shell window after observing process exit.</param>
+        /// <param name="shell">Shell window rechecked at the handoff deadline.</param>
         /// <returns>Whether a second launch is warranted.</returns>
-        private static bool ExitedBeforeReady(RecoveryNativeOperations operations, Process? explorer, int polls, ref nint shell)
+        private static bool UnconfirmedAfterHandoff(RecoveryNativeOperations operations, Process? explorer, int polls, ref nint shell)
         {
             const int HandoffPolls = 10;
-            if (explorer is null || polls < HandoffPolls || !operations.WaitForExit(explorer, 0))
+            if (polls < HandoffPolls || (explorer is not null && !operations.WaitForExit(explorer, 0)))
             {
                 return false;
             }

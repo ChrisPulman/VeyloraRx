@@ -38,7 +38,8 @@ public sealed class ColdPrimaryTests
         };
         var success = guard ? RecoveryGuard.Run(Environment.ProcessId, 1, 0x8001, scenario.Token, scenario.Operations) == 0 : repair.RestoreExplorer();
         await Assert.That(success).IsEqualTo(returns);
-        await Assert.That(launches).IsEqualTo(1);
+        const int MaximumAttempts = 2;
+        await Assert.That(launches).IsEqualTo(returns ? 1 : MaximumAttempts);
         await Assert.That(scenario.Delays).IsEqualTo(returns ? 1 : RecoveryConstants.ExplorerPollCount);
         await Assert.That(scenario.Completion?.WaitOne(0)).IsEqualTo(guard ? returns : (bool?)null);
         await Assert.That(File.Exists(scenario.Path)).IsEqualTo(!returns);

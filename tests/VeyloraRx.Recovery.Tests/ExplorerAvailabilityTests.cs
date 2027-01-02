@@ -108,7 +108,8 @@ public class ExplorerAvailabilityTests
         };
         await Assert.That(WindowsRecoveryPlatform.EnsureExplorerAvailable(operations)).IsEqualTo(appears);
         await Assert.That(delays).IsEqualTo(appears ? 0 : RecoveryConstants.ExplorerPollCount);
-        await Assert.That(launches).IsEqualTo(1);
+        const int MaximumAttempts = 2;
+        await Assert.That(launches).IsEqualTo(appears ? 1 : MaximumAttempts);
     }
 
     /// <summary>Native process and wait adapters work with an inert, test-owned child process and event.</summary>
