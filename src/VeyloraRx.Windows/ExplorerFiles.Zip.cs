@@ -45,31 +45,59 @@ public static partial class ExplorerFiles
             throw new IOException("An item already has this archive name.");
         }
 
-        ValidateZipSources(root, sources, token);
+        var selected = CaptureZipSources(root, sources, token);
         var staging = Path.Join(root, meter.StagingName ?? NewStagingName());
-        WriteZip(staging, target, sources, meter);
+        WriteZip(staging, target, selected, meter);
     }
 
     /// <summary>Rejects duplicate paths, redirected items and sources outside the selected folder.</summary>
     /// <param name="root">Canonical source parent.</param>
     /// <param name="sources">Selected paths.</param>
     /// <param name="token">Operation lifetime.</param>
+    /// <returns>Validated absolute paths in selection order, independent of subsequent caller changes.</returns>
     /// <exception cref="IOException">Sources are duplicated or outside the parent folder.</exception>
-    private static void ValidateZipSources(string root, string[] sources, CancellationToken token)
+    internal static string[] CaptureZipSources(string root, string[] sources, CancellationToken token)
     {
-        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var source in sources)
+        var selected = new string[sources.Length];
+        var seen = sources.Length > 1 ? new HashSet<string>(sources.Length, StringComparer.OrdinalIgnoreCase) : null;
+        for (var index = 0; index < sources.Length; index++)
         {
             token.ThrowIfCancellationRequested();
-            var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
-            if (!string.Equals(Path.GetDirectoryName(path), root, StringComparison.OrdinalIgnoreCase) || !seen.Add(path))
+            var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sources[index]));
+            if (!Path.GetDirectoryName(path.AsSpan()).Equals(root, StringComparison.OrdinalIgnoreCase) || seen?.Add(path) == false)
             {
                 throw new IOException("Select each item once from the current folder.");
             }
 
             ValidateName(Path.GetFileName(path));
             CheckEntry(File.GetAttributes(path), path);
+            selected[index] = path;
         }
+
+        return selected;
+    }
+
+    /// <summary>Preserves source modification times within the ZIP format's year bounds.</summary>
+    /// <param name="archive">Archive being created.</param>
+    /// <param name="modified">Local modification time of the opened file or directory.</param>
+    /// <param name="entryName">Forward slash archive path.</param>
+    /// <returns>The entry ready for streaming.</returns>
+    internal static ZipArchiveEntry ZipEntry(ZipArchive archive, DateTime modified, string entryName)
+    {
+        const int FirstZipYear = 1980;
+        const int LastZipYear = 2107;
+        var entry = archive.CreateEntry(entryName, CompressionLevel.Fastest);
+        if (modified.Year < FirstZipYear || modified.Year > LastZipYear)
+        {
+            var year = Math.Clamp(modified.Year, FirstZipYear, LastZipYear);
+            entry.LastWriteTime = new(year, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        }
+        else
+        {
+            entry.LastWriteTime = new(modified);
+        }
+
+        return entry;
     }
 
     /// <summary>Retains a uniquely named partial archive when writing cannot finish.</summary>
@@ -80,17 +108,17 @@ public static partial class ExplorerFiles
     /// <exception cref="IOException">Archive creation or publication failed and the partial file is retained.</exception>
     private static void WriteZip(string staging, string target, string[] sources, TransferMeter meter)
     {
+        const int HeaderBufferBytes = 4096;
         var token = meter.Token;
         var buffer = ArrayPool<byte>.Shared.Rent(ZipBufferBytes);
         try
         {
-            using (var output = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1, FileOptions.SequentialScan))
+            using (var output = new FileStream(staging, FileMode.CreateNew, FileAccess.Write, FileShare.None, HeaderBufferBytes, FileOptions.SequentialScan))
             {
                 using (var archive = new ZipArchive(output, ZipArchiveMode.Create, true))
                 {
-                    foreach (var source in sources)
+                    foreach (var path in sources)
                     {
-                        var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(source));
                         AppendZip(archive, path, Path.GetFileName(path), MaximumDepth, buffer, meter);
                         meter.CompleteItem();
                     }
@@ -109,7 +137,7 @@ public static partial class ExplorerFiles
         }
         finally
         {
-            ArrayPool<byte>.Shared.Return(buffer);
+            ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
         }
     }
 
@@ -137,7 +165,7 @@ public static partial class ExplorerFiles
             throw new NotSupportedException("Use Windows Explorer to compress folders deeper than 128 levels.");
         }
 
-        _ = ZipEntry(archive, path, entryName + '/');
+        _ = ZipEntry(archive, File.GetLastWriteTime(path), entryName + '/');
         var entries = new FileSystemEnumerable<string>(path, static (ref FileSystemEntry entry) => entry.ToFullPath(), TreeOptions);
         foreach (var child in entries)
         {
@@ -157,7 +185,7 @@ public static partial class ExplorerFiles
     {
         var token = meter.Token;
         using var input = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1, FileOptions.SequentialScan);
-        using var output = ZipEntry(archive, path, entryName).Open();
+        using var output = ZipEntry(archive, File.GetLastWriteTime(input.SafeFileHandle), entryName).Open();
         while (true)
         {
             token.ThrowIfCancellationRequested();
@@ -170,29 +198,5 @@ public static partial class ExplorerFiles
             output.Write(buffer.AsSpan(0, read));
             meter.Advance(read);
         }
-    }
-
-    /// <summary>Preserves source modification times within the ZIP format's year bounds.</summary>
-    /// <param name="archive">Archive being created.</param>
-    /// <param name="path">Source item.</param>
-    /// <param name="entryName">Forward slash archive path.</param>
-    /// <returns>The entry ready for streaming.</returns>
-    private static ZipArchiveEntry ZipEntry(ZipArchive archive, string path, string entryName)
-    {
-        const int FirstZipYear = 1980;
-        const int LastZipYear = 2107;
-        var modified = File.GetLastWriteTime(path);
-        var entry = archive.CreateEntry(entryName, CompressionLevel.Fastest);
-        if (modified.Year < FirstZipYear || modified.Year > LastZipYear)
-        {
-            var year = Math.Clamp(modified.Year, FirstZipYear, LastZipYear);
-            entry.LastWriteTime = new(year, 1, 1, 0, 0, 0, TimeSpan.Zero);
-        }
-        else
-        {
-            entry.LastWriteTime = new(modified);
-        }
-
-        return entry;
     }
 }

@@ -195,6 +195,7 @@ Checked items describe implemented changes. Unchecked items still require develo
 - [x] F17. Resolve subfolder drops from the visible row in the active file window. Account for scrolling, filtering and row density. Preserve full-width indexes for large lists.
 - [x] F17. Create [blank colour bitmaps](Files.md#new-bitmap-image) from compact Files and standalone Explorer. Check native decoding, cancellation, invalid names and preservation of occupied destinations and staging files.
 - [x] F17. Create an empty text document in a folder from either the standalone toolbar or compact Actions. Validate a single name and refuse to overwrite an existing item.
+- [x] F17, F28. [Capture validated ZIP paths once](Files.md#zip-archives), use the open file handle for timestamps and clear the pooled content buffer. Exercise automatic ZIP64 with 100,001 generated directory entries and more than eight million characters of names.
 - [x] F17. [Create ZIP archives](Files.md#zip-archives) from a file and folder selection in either Explorer surface. Support empty archives, no-overwrite publication, cancellation and retained partials.
 - [x] F17, F23. Request one merged Windows Properties dialog for up to 1,024 selected siblings through compact Actions, the standalone toolbar or Alt+Enter. Resolve native shell items off the UI thread and reject incomplete selections.
 - [x] F17. [Copy files to the Windows clipboard](Files.md#copy-files-to-windows) from both file lists. Keep local paste available when the clipboard is busy.

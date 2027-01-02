@@ -24,6 +24,64 @@ public sealed class ExplorerZipTests
     /// <summary>Supplies source contents that must survive compression unchanged.</summary>
     private const string Contents = "Retain the original document, including Unicode π.";
 
+    /// <summary>Freezes validated full paths without changing the caller's selection.</summary>
+    /// <returns>Assertions on canonical names and selection ownership.</returns>
+    [Test]
+    public async Task CapturesValidatedSourcesOnce()
+    {
+        var root = Directory.CreateTempSubdirectory(Prefix);
+        try
+        {
+            var folder = root.CreateSubdirectory("child");
+            var document = Path.Join(root.FullName, Document);
+            await File.WriteAllTextAsync(document, Contents);
+            var original = Path.Join(root.FullName, ".", Document);
+            string[] selection = [folder.FullName + Path.DirectorySeparatorChar, original];
+            var captured = ExplorerFiles.CaptureZipSources(root.FullName, selection, CancellationToken.None);
+            await Assert.That(selection[1]).IsEqualTo(original);
+            selection[1] = root.FullName;
+            await Assert.That(captured[0]).IsEqualTo(folder.FullName);
+            await Assert.That(captured[1]).IsEqualTo(document);
+            await Assert.That(() => ExplorerFiles.CaptureZipSources(root.FullName, [document, original], CancellationToken.None)).Throws<IOException>();
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    /// <summary>Writes enough directory records for ZIP64 without creating a large physical tree.</summary>
+    /// <returns>Assertions on the completed archive and its last entry.</returns>
+    [Test]
+    [NotInParallel]
+    public async Task WritesLargeDirectoryWithAutomaticZip64()
+    {
+        const int Count = 100_001;
+        const int PrefixLength = 84;
+        var prefix = new string('x', PrefixLength);
+        var root = Directory.CreateTempSubdirectory(Prefix);
+        try
+        {
+            var destination = Path.Join(root.FullName, Archive);
+            var modified = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Local);
+            await using (var output = await ZipFile.OpenAsync(destination, ZipArchiveMode.Create))
+            {
+                for (var index = 0; index < Count; index++)
+                {
+                    _ = ExplorerFiles.ZipEntry(output, modified, $"{prefix}{index}/");
+                }
+            }
+
+            await using var zip = await ZipFile.OpenReadAsync(destination);
+            await Assert.That(zip.Entries.Count).IsEqualTo(Count);
+            await Assert.That(zip.Entries[^1].FullName).IsEqualTo($"{prefix}{Count - 1}/");
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
     /// <summary>Preserves representable modification years and clamps timestamps to ZIP's date range.</summary>
     /// <param name="year">The source modification year.</param>
     /// <param name="expected">The archived modification year.</param>
