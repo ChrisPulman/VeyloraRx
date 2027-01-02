@@ -103,13 +103,15 @@ public partial class PrivateDesktopTests
         var dialog = PopupWindow(root, "BUTTON");
         try
         {
+            RecoveryNative.RaiseVisible(root);
             ready.Set();
             _ = resume.Wait(Timeout);
             _ = RecoveryNative.PeekMessage(out _, 0, 0, 0, 1);
             var hidden = second != 0 && panel != 0 && dock != 0 && RecoveryNative.HostWithdrawn(root, Environment.ProcessId)
                 && !RecoveryNative.IsWindowVisible(root) && !RecoveryNative.IsWindowVisible(second)
                 && !RecoveryNative.IsWindowVisible(dock) && !RecoveryNative.IsWindowVisible(panel);
-            var retained = RecoveryNative.IsWindowVisible(independent) && RecoveryNative.IsWindowVisible(dialog);
+            RecoveryNative.RaiseVisible(root);
+            var retained = !RecoveryNative.IsWindowVisible(root) && RecoveryNative.IsWindowVisible(independent) && RecoveryNative.IsWindowVisible(dialog);
             return $"{hidden}|{retained}";
         }
         finally

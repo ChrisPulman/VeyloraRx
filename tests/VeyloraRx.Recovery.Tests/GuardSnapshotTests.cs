@@ -21,6 +21,30 @@ public sealed class GuardSnapshotTests
     /// <summary>Second originally visible taskbar.</summary>
     private static readonly RecoveryWindowIdentity Secondary = new(2, Owner, true);
 
+    /// <summary>Restored taskbars can be raised without acknowledging a frozen host.</summary>
+    /// <returns>Asynchronous assertions.</returns>
+    [Test]
+    public async Task StalledHostYieldsToRestoredTaskbars()
+    {
+        using var scenario = new GuardScenario { VisiblePolls = RecoveryConstants.VisibilityAttempts + 1 };
+        using var guard = scenario.OpenSnapshot(Owner);
+        RecoveryGuard.PrioritizeTaskbars(null, scenario.Operations);
+        await Assert.That(guard.Publish([Primary, Secondary])).IsTrue();
+        RecoveryGuard.PrioritizeTaskbars(guard, scenario.Operations);
+        await Assert.That(scenario.Journal.Prepare(Owner, guard.Windows, guard)).IsTrue();
+        RecoveryGuard.PrioritizeTaskbars(guard, scenario.Operations);
+        await Assert.That(scenario.Raised).IsEmpty();
+        await Assert.That(RecoveryGuard.RestoreGuardTransaction(Owner, guard, 1, scenario.Operations)).IsFalse();
+        await Assert.That(scenario.Raised.Count).IsEqualTo(guard.Windows.Length);
+        await Assert.That(scenario.Raised[0]).IsEqualTo((nint)Primary.Handle);
+        await Assert.That(scenario.Raised[1]).IsEqualTo((nint)Secondary.Handle);
+        scenario.Raised.Clear();
+        scenario.Platform.ReplacedHandle = Secondary.Handle;
+        guard.Windows[0] = Primary with { Explorer = Owner with { SessionId = 1 } };
+        RecoveryGuard.PrioritizeTaskbars(guard, scenario.Operations);
+        await Assert.That(scenario.Raised).IsEmpty();
+    }
+
     /// <summary>Checks that a mismatched peer never obtains mutation authority.</summary>
     /// <returns>Test completion.</returns>
     [Test]

@@ -63,6 +63,9 @@ public sealed class GuardOperations
     /// <summary>Gets native availability and fallback operations.</summary>
     public RecoveryNativeOperations Native { get; init; } = RecoveryNativeOperations.Default;
 
+    /// <summary>Gets the nonactivating placement request for a restored taskbar.</summary>
+    internal Action<nint> RaiseTaskbar { get; init; } = NativeMethods.RaiseVisible;
+
     /// <summary>Gets the lifetime check for the retained process handle.</summary>
     internal Func<SafeProcessHandle, RecoveryOwner, bool> MatchesParent { get; init; } = NativeMethods.MatchesParent;
 }

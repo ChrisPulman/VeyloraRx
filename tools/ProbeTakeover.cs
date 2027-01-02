@@ -568,6 +568,7 @@ namespace VeyloraRx.Tools
                 using var guard = GuardChild.Open(host, Preview(Host));
                 var bar = FindWindow(0, 0, "Static", "VeyloraRx Desktop");
                 var result = StalledDesktop.Observe(host, bar, guard, baseline, operations, shortcut);
+                log.WriteLine($"Verified {baseline.Count} original Explorer taskbars above the stalled desktop before UI resumption.");
                 log.WriteLine($"Stalled UI shortcut={shortcut} taskbar recovery={result.Elapsed.TotalMilliseconds:F0} ms withdrawn={result.Withdrawn} guard={result.Code}.");
                 WaitForHost(host, Revealed);
                 baseline.WaitForRecovery();
@@ -772,6 +773,7 @@ namespace VeyloraRx.Tools
                         throw new InvalidOperationException($"Stalled host withdrawal={withdrawn} does not match guard exit {code}.");
                     }
 
+                    RequireTaskbarAccess(baseline, host.Id);
                     result = (elapsed, withdrawn, code);
                 }
                 finally
@@ -821,6 +823,56 @@ namespace VeyloraRx.Tools
                 }
             }
 
+            /// <summary>Requires the real Explorer taskbars to stack above every visible frozen host window.</summary>
+            /// <param name="baseline">Original taskbar identities.</param>
+            /// <param name="process">Suspended desktop process.</param>
+            /// <exception cref="TimeoutException">A frozen surface remains above Explorer.</exception>
+            private static void RequireTaskbarAccess(RecoveryProbe baseline, int process)
+            {
+                const int PlacementMilliseconds = 2000;
+                const int PollMilliseconds = 25;
+                var start = Stopwatch.GetTimestamp();
+                do
+                {
+                    if (baseline.OriginalVisibility(true) && baseline._original.TrueForAll(item => AboveHost((nint)item.Handle, process)))
+                    {
+                        return;
+                    }
+
+                    Thread.Sleep(PollMilliseconds);
+                }
+                while (Stopwatch.GetElapsedTime(start).TotalMilliseconds < PlacementMilliseconds);
+
+                throw new TimeoutException("A frozen VeyloraRx surface still precedes Explorer in the window stack.");
+            }
+
+            /// <summary>Walks toward the front with a bound in case the window list is changing.</summary>
+            /// <param name="taskbar">Original Explorer taskbar.</param>
+            /// <param name="process">Suspended desktop process.</param>
+            /// <returns>Whether the front was reached without encountering a visible host window.</returns>
+            private static bool AboveHost(nint taskbar, int process)
+            {
+                const int MaxWindows = 4096;
+                const uint Previous = 3;
+                var window = taskbar;
+                for (var count = 0; count < MaxWindows; count++)
+                {
+                    window = NativeMethods.GetWindow(window, Previous);
+                    if (window == 0)
+                    {
+                        return true;
+                    }
+
+                    _ = NativeMethods.GetWindowThreadProcessId(window, out var owner);
+                    if (owner == process && Visible(window))
+                    {
+                        return false;
+                    }
+                }
+
+                return false;
+            }
+
             /// <summary>Distinguishes immediate emergency input from the three-probe watchdog.</summary>
             /// <param name="guard">Verified child process.</param>
             /// <param name="handle">Guard handle retained before the stall.</param>
@@ -845,6 +897,14 @@ namespace VeyloraRx.Tools
             /// <summary>Thread identity and lifetime operations on the disposable runner.</summary>
             private static partial class NativeMethods
             {
+                /// <summary>Reads a neighboring window without messaging the blocked owner.</summary>
+                /// <param name="window">Current window.</param>
+                /// <param name="command">Requested relationship.</param>
+                /// <returns>Adjacent handle or zero.</returns>
+                [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+                [LibraryImport("user32.dll")]
+                internal static partial nint GetWindow(nint window, uint command);
+
                 /// <summary>Looks up the owner of the desktop surface.</summary>
                 /// <param name="window">Primary bar.</param>
                 /// <param name="process">Owning process.</param>
