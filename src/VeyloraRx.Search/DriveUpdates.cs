@@ -65,6 +65,9 @@ public sealed class DriveUpdates : IDisposable
     /// <summary>Retains a defensive copy of requested roots.</summary>
     private readonly string[] _roots;
 
+    /// <summary>One reusable callback for all subtrees on this worker.</summary>
+    private readonly Func<string, bool> _obsolete;
+
     /// <summary>Records normalized watcher roots for bounded ancestor checks.</summary>
     private readonly HashSet<string> _watchedRoots = [with(StringComparer.OrdinalIgnoreCase)];
 
@@ -100,6 +103,15 @@ public sealed class DriveUpdates : IDisposable
 
     /// <summary>Coalesces metadata changes until a query requests another update.</summary>
     private int _armed;
+
+    /// <summary>Last directory confirmed on this worker after an unrelated change.</summary>
+    private string? _confirmedDirectory;
+
+    /// <summary>Event sequence when the cached directory was checked.</summary>
+    private long _confirmedVersion;
+
+    /// <summary>Event version being enumerated by the single metadata worker.</summary>
+    private long _scanVersion;
 
     /// <summary>Distinguishes metadata work superseded by a later event.</summary>
     private long _version;
@@ -165,6 +177,7 @@ public sealed class DriveUpdates : IDisposable
         _paths = _entries.GetAlternateLookup<ReadOnlySpan<char>>();
         _maxEntries = limits.Entries;
         _maxCharacters = limits.Characters;
+        _obsolete = DirectoryObsolete;
         _token = _stop.Token;
         _completion = Task.Run(RunAsync);
     }
@@ -600,8 +613,9 @@ public sealed class DriveUpdates : IDisposable
             return;
         }
 
-        _version++;
-        SetEntry(path, _version, false);
+        var version = _version + 1;
+        SetEntry(path, version, false);
+        Volatile.Write(ref _version, version);
         _ = _pending.Add(path);
         _ = _wake.Writer.TryWrite(true);
     }
@@ -731,7 +745,7 @@ public sealed class DriveUpdates : IDisposable
         var visible = Visible(entry.Key, out var directory);
         lock (_gate)
         {
-            if (_entries[entry.Key].Version != entry.Value.Version)
+            if (ObsoleteLocked(entry.Key, entry.Value.Version))
             {
                 return;
             }
@@ -812,6 +826,37 @@ public sealed class DriveUpdates : IDisposable
         return false;
     }
 
+    /// <summary>Skips the gate altogether when no event followed the one being traversed.</summary>
+    /// <param name="path">Directory being entered or advanced.</param>
+    /// <returns>Whether a newer event owns the directory or an ancestor.</returns>
+    private bool DirectoryObsolete(string path)
+    {
+        var latest = Volatile.Read(ref _version);
+        if (latest == _scanVersion || (latest == _confirmedVersion && ReferenceEquals(path, _confirmedDirectory)))
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            if (ObsoleteLocked(path, _scanVersion))
+            {
+                return true;
+            }
+
+            _confirmedDirectory = path;
+            _confirmedVersion = _version;
+            return false;
+        }
+    }
+
+    /// <summary>Checks exact and ancestor versions under the watcher lock.</summary>
+    /// <param name="path">Observed path.</param>
+    /// <param name="version">Version captured before native work.</param>
+    /// <returns>Whether the observation must be discarded.</returns>
+    private bool ObsoleteLocked(string path, long version) =>
+        Retired || (_version != version && ((_entries.TryGetValue(path, out var entry) && entry.Version > version) || Superseded(path, version)));
+
     /// <summary>Streams only an entered directory into the same bounded overlay on the worker.</summary>
     /// <param name="path">Changed directory candidate.</param>
     /// <param name="version">Version before traversal started.</param>
@@ -825,9 +870,10 @@ public sealed class DriveUpdates : IDisposable
                 return;
             }
 
-            foreach (var file in DriveScan.Files(path, _token))
+            _scanVersion = version;
+            foreach (var file in DriveScan.LiveFiles(path, _obsolete, _token))
             {
-                if (!RetainScanned(path, file, version))
+                if (!RetainScanned(file, version))
                 {
                     return;
                 }
@@ -841,28 +887,26 @@ public sealed class DriveUpdates : IDisposable
         {
             // Deleted or inaccessible directories retain their ancestor suppression record.
         }
+        finally
+        {
+            _confirmedDirectory = null;
+        }
     }
 
     /// <summary>Retains one streamed file while isolating newer event versions.</summary>
-    /// <param name="directory">Traversal root.</param>
     /// <param name="file">Discovered file.</param>
     /// <param name="version">Traversal event version.</param>
     /// <returns>Whether traversal may continue.</returns>
-    private bool RetainScanned(string directory, string file, long version)
+    private bool RetainScanned(string file, long version)
     {
         lock (_gate)
         {
-            if (Retired || _entries[directory].Version != version)
-            {
-                return false;
-            }
-
-            _ = _paths.TryGetValue(file.AsSpan(), out var stored, out var previous);
-            if (IsCache(file) || previous.Version > version)
+            if (IsCache(file) || ObsoleteLocked(file, version))
             {
                 return true;
             }
 
+            _ = _paths.TryGetValue(file.AsSpan(), out var stored, out _);
             if (!ReservePath(file, stored))
             {
                 return false;
@@ -884,7 +928,7 @@ public sealed class DriveUpdates : IDisposable
     {
         lock (_gate)
         {
-            if (_entries[file].Version == version)
+            if (!ObsoleteLocked(file, version))
             {
                 SetEntry(file, version, visible);
             }

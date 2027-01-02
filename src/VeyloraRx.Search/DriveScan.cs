@@ -46,7 +46,16 @@ public static partial class DriveScan
     /// <returns>Accessible file paths.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static IEnumerable<string> Files(string root, Action gap, CancellationToken token) =>
-        Files(root, OpenDirectory, File.GetAttributes, gap, token);
+        StreamFiles(root, gap, null, token);
+
+    /// <summary>Streams a live change while pruning superseded directories.</summary>
+    /// <param name="root">Directory to traverse.</param>
+    /// <param name="obsolete">Checks a directory against newer events.</param>
+    /// <param name="token">Watcher lifetime.</param>
+    /// <returns>Remaining file paths.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static IEnumerable<string> LiveFiles(string root, Func<string, bool> obsolete, CancellationToken token) =>
+        StreamFiles(root, static () => { }, obsolete, token);
 
     /// <summary>Isolates failures while probing the supplied volumes.</summary>
     /// <param name="getVolumes">The operating-system volume provider.</param>
@@ -84,13 +93,15 @@ public static partial class DriveScan
     /// <param name="openDirectory">Opens a single metadata enumerator.</param>
     /// <param name="getAttributes">Reads root metadata.</param>
     /// <param name="token">The cooperative cancellation token.</param>
+    /// <param name="obsolete">Optional live directory check.</param>
     /// <returns>Fully qualified file names.</returns>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     internal static IEnumerable<string> Files(
         string root,
         Func<string, IEnumerator<DriveScanEntry>> openDirectory,
         Func<string, FileAttributes> getAttributes,
-        CancellationToken token) => Files(root, openDirectory, getAttributes, static () => { }, token);
+        CancellationToken token,
+        Func<string, bool>? obsolete = null) => Files(root, openDirectory, getAttributes, static () => { }, token, obsolete);
 
     /// <summary>Accepts ordinary entries without native work and checks only reparse metadata for cloud entries.</summary>
     /// <param name="path">Full entry path.</param>
@@ -143,46 +154,63 @@ public static partial class DriveScan
     internal static uint PlaceholderState(uint attributes, uint tag) =>
         (tag & 0xFFFF0FFF) == 0x9000001A ? NativeMethods.CfGetPlaceholderStateFromAttributeTag(attributes, tag) : uint.MaxValue;
 
+    /// <summary>Shares the native directory and attribute delegates between full and live scans.</summary>
+    /// <param name="root">Directory to traverse.</param>
+    /// <param name="gap">Incomplete traversal notification.</param>
+    /// <param name="obsolete">Optional watcher check.</param>
+    /// <param name="token">Scan lifetime.</param>
+    /// <returns>Files observed by this traversal.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static IEnumerable<string> StreamFiles(string root, Action gap, Func<string, bool>? obsolete, CancellationToken token) =>
+        Files(root, OpenDirectory, File.GetAttributes, gap, token, obsolete);
+
     /// <summary>Traverses using the supplied metadata providers with gap reporting.</summary>
     /// <param name="root">Directory to traverse.</param>
     /// <param name="openDirectory">Directory enumerator factory.</param>
     /// <param name="getAttributes">Metadata reader.</param>
     /// <param name="gap">Receives notifications of inaccessible paths.</param>
     /// <param name="token">Scan lifetime.</param>
+    /// <param name="obsolete">Optional live directory check.</param>
     /// <returns>Accessible file paths.</returns>
     private static IEnumerable<string> Files(
         string root,
         Func<string, IEnumerator<DriveScanEntry>> openDirectory,
         Func<string, FileAttributes> getAttributes,
         Action gap,
-        CancellationToken token)
+        CancellationToken token,
+        Func<string, bool>? obsolete = null)
     {
         token.ThrowIfCancellationRequested();
         var fullRoot = Path.GetFullPath(root);
+        if (obsolete?.Invoke(fullRoot) == true)
+        {
+            yield break;
+        }
+
         if (!CanScan(fullRoot, getAttributes))
         {
             gap();
             yield break;
         }
 
-        var directories = new Stack<IEnumerator<DriveScanEntry>>();
-        PushDirectory(fullRoot, directories, openDirectory, gap);
+        var directories = new Stack<(string Path, IEnumerator<DriveScanEntry> Items)>();
+        PushDirectory(fullRoot, directories, openDirectory, gap, obsolete);
         try
         {
             while (directories.TryPeek(out var directory))
             {
                 token.ThrowIfCancellationRequested();
-                if (!MoveNext(directory, gap))
+                if (obsolete?.Invoke(directory.Path) == true || !MoveNext(directory.Items, gap))
                 {
-                    directories.Pop().Dispose();
+                    directories.Pop().Items.Dispose();
                     continue;
                 }
 
                 token.ThrowIfCancellationRequested();
-                var entry = directory.Current;
+                var entry = directory.Items.Current;
                 if (entry.IsDirectory)
                 {
-                    PushDirectory(entry.Path, directories, openDirectory, gap);
+                    PushDirectory(entry.Path, directories, openDirectory, gap, obsolete);
                 }
                 else
                 {
@@ -194,7 +222,7 @@ public static partial class DriveScan
         {
             foreach (var directory in directories)
             {
-                directory.Dispose();
+                directory.Items.Dispose();
             }
         }
     }
@@ -248,15 +276,22 @@ public static partial class DriveScan
     /// <param name="directories">The active depth-first traversal stack.</param>
     /// <param name="openDirectory">The directory metadata provider.</param>
     /// <param name="gap">Reports an interrupted traversal.</param>
+    /// <param name="obsolete">Checks whether the candidate changed during native enumeration.</param>
     private static void PushDirectory(
         string path,
-        Stack<IEnumerator<DriveScanEntry>> directories,
+        Stack<(string Path, IEnumerator<DriveScanEntry> Items)> directories,
         Func<string, IEnumerator<DriveScanEntry>> openDirectory,
-        Action gap)
+        Action gap,
+        Func<string, bool>? obsolete)
     {
+        if (obsolete?.Invoke(path) == true)
+        {
+            return;
+        }
+
         try
         {
-            directories.Push(openDirectory(path));
+            directories.Push((path, openDirectory(path)));
         }
         catch (Exception error) when (Unavailable(error))
         {
