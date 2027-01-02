@@ -21,6 +21,12 @@ public sealed class FolderSnapshot
     /// <summary>The starting capacity for a directory with an unknown entry count.</summary>
     private const int InitialCapacity = 256;
 
+    /// <summary>Maximum staging page size in rows, keeping each page below the large object threshold.</summary>
+    private const int PageSize = 1024;
+
+    /// <summary>Directory batch size for longer enumerations.</summary>
+    private const int DirectoryBufferSize = 32_768;
+
     /// <summary>Cached orderings shared by snapshots.</summary>
     private static readonly ItemComparer[] Comparers = [new(FolderOrder.Name), new(FolderOrder.Modified), new(FolderOrder.Size), new(FolderOrder.Type)];
 
@@ -111,8 +117,10 @@ public sealed class FolderSnapshot
         ArgumentOutOfRangeException.ThrowIfGreaterThan(maximumItems, DefaultLimit);
         cancellationToken.ThrowIfCancellationRequested();
         var fullPath = Path.GetFullPath(directory);
+        const int ShortListing = 32;
+        var bufferSize = maximumItems <= ShortListing ? 0 : DirectoryBufferSize;
         var options = new EnumerationOptions
-        { RecurseSubdirectories = false, IgnoreInaccessible = false, AttributesToSkip = 0 };
+        { RecurseSubdirectories = false, IgnoreInaccessible = false, AttributesToSkip = 0, BufferSize = bufferSize };
         var entries = new FileSystemEnumerable<FolderItem>(
             fullPath,
             static (ref entry) => new(entry.FileName.ToString(), entry.IsDirectory, entry.IsDirectory ? 0 : entry.Length, entry.LastWriteTimeUtc.UtcTicks) { Attributes = entry.Attributes },
@@ -124,34 +132,7 @@ public sealed class FolderSnapshot
                 return includeHidden || (entry.Attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0;
             },
         };
-        var items = new List<FolderItem>(Math.Min(maximumItems, InitialCapacity));
-        var directoryCount = 0;
-        var truncated = false;
-        FileAttributes attributes = default;
-        foreach (var entry in entries)
-        {
-            if (omit?.Invoke(entry.Name) == true)
-            {
-                continue;
-            }
-
-            if (items.Count == maximumItems)
-            {
-                truncated = true;
-                break;
-            }
-
-            if (entry.IsDirectory)
-            {
-                directoryCount++;
-            }
-
-            attributes |= entry.Attributes;
-            items.Add(entry);
-        }
-
-        cancellationToken.ThrowIfCancellationRequested();
-        var result = items.ToArray();
+        var result = CollectEntries(entries, maximumItems, omit, cancellationToken, out var directoryCount, out var truncated, out var attributes);
         Array.Sort(result, Comparers[(int)order]);
         cancellationToken.ThrowIfCancellationRequested();
         return new(fullPath, order, result, directoryCount, truncated, false, attributes);
@@ -310,6 +291,103 @@ public sealed class FolderSnapshot
         finally
         {
             ArrayPool<int>.Shared.Return(buffer);
+        }
+    }
+
+    /// <summary>Copies used page prefixes into a single sortable array.</summary>
+    /// <param name="pages">Full pages followed by the possibly partial final page.</param>
+    /// <param name="count">Total retained rows.</param>
+    /// <returns>Owned snapshot data.</returns>
+    private static FolderItem[] Flatten(ReadOnlySpan<FolderItem[]> pages, int count)
+    {
+        if (count == 0)
+        {
+            return [];
+        }
+
+        var result = new FolderItem[count];
+        var offset = 0;
+        foreach (var source in pages)
+        {
+            var length = Math.Min(source.Length, count - offset);
+            source.AsSpan(0, length).CopyTo(result.AsSpan(offset));
+            offset += length;
+        }
+
+        return result;
+    }
+
+    /// <summary>Stages a single pass in borrowed pages and publishes only exact owned storage.</summary>
+    /// <param name="entries">Native enumeration.</param>
+    /// <param name="limit">Maximum retained entries.</param>
+    /// <param name="omit">Optional staging name exclusion.</param>
+    /// <param name="token">Scan lifetime.</param>
+    /// <param name="directoryCount">Number of retained folders.</param>
+    /// <param name="truncated">Whether another eligible row was observed.</param>
+    /// <param name="attributes">Union of retained Windows attributes.</param>
+    /// <returns>The independently owned rows.</returns>
+    private static FolderItem[] CollectEntries(
+        FileSystemEnumerable<FolderItem> entries,
+        int limit,
+        Predicate<string>? omit,
+        CancellationToken token,
+        out int directoryCount,
+        out bool truncated,
+        out FileAttributes attributes)
+    {
+        directoryCount = 0;
+        truncated = false;
+        attributes = default;
+        var pages = ArrayPool<FolderItem[]>.Shared.Rent(1 + ((limit + PageSize - 1) / PageSize));
+        var pageCount = 0;
+        var used = 0;
+        var count = 0;
+        FolderItem[] page = [];
+        try
+        {
+            foreach (var entry in entries)
+            {
+                if (omit?.Invoke(entry.Name) == true)
+                {
+                    continue;
+                }
+
+                if (count == limit)
+                {
+                    truncated = true;
+                    break;
+                }
+
+                if (used == page.Length)
+                {
+                    page = ArrayPool<FolderItem>.Shared.Rent(Math.Min(limit - count, count == 0 ? InitialCapacity : PageSize));
+                    pages[pageCount] = page;
+                    pageCount++;
+                    used = 0;
+                }
+
+                if (entry.IsDirectory)
+                {
+                    directoryCount++;
+                }
+
+                attributes |= entry.Attributes;
+                page[used] = entry;
+                used++;
+                count++;
+            }
+
+            token.ThrowIfCancellationRequested();
+            return Flatten(pages.AsSpan(0, pageCount), count);
+        }
+        finally
+        {
+            foreach (var source in pages.AsSpan(0, pageCount))
+            {
+                ArrayPool<FolderItem>.Shared.Return(source, clearArray: true);
+            }
+
+            ArrayPool<FolderItem[]>.Shared.Return(pages, clearArray: true);
         }
     }
 
