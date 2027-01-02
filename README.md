@@ -5,11 +5,18 @@
 
 # VeyloraRx
 
-**Find a file, switch windows and arrange your desktop from one search box on Windows 11.** Press **Ctrl+Alt+Space** wherever you’re working. Type an app name to open it, `@ report` to return to an open document or `/report` to find a file when you’ve forgotten where you saved it.
+**A keyboard-friendly desktop for Windows 11.** VeyloraRx brings your apps, open windows, files and Windows settings together in one launcher. Use it alongside the Windows taskbar or try a different dock and desktop layout. Explorer keeps running and your Windows sign-in shell stays unchanged.
 
-VeyloraRx adds a launcher, dock and tabbed file manager to Windows. You can keep the familiar Windows taskbar, try a different desktop style or put the controls on the screen you’re using. Explorer keeps running, and your Windows sign-in shell stays unchanged.
+**Windows 11 x64 preview** · [Get the portable ZIP](#get-the-preview) · [Return to Windows](#getting-back-to-windows)
 
-[Get the preview](#get-the-preview) · [Everyday shortcuts](#everyday-use) · [File Explorer](#browse-and-search-files) · [Desktop styles](#choose-a-desktop-style) · [Return to Windows](#getting-back-to-windows)
+## Why use VeyloraRx?
+
+- **Pick up where you left off.** Press **Ctrl+Alt+Space** and type `@ report` to switch to an open report. If you closed it, try `/report` to find the file across connected drives.
+- **Keep related files together.** Check a folder in the launcher, open it in a tabbed window and put another folder beside it. Every window shares one search index.
+- **Make space for your work.** Snap a window to a third of the screen, tile a whole display or move the dock to the monitor you’re using. Undo the arrangement when you’re done.
+- **Keep familiar controls.** Choose a Windows, macOS, Plasma or VeyloraRx style. Your apps, shortcuts and system settings still run through Windows.
+
+[Everyday shortcuts](#everyday-use) · [File Explorer](#browse-and-search-files) · [Desktop styles](#choose-a-desktop-style) · [Window layouts](#displays-desktops-and-layouts) · [Calendar](#calendar-and-appointment-picker)
 
 <p>
   <img src="docs/Launcher.png" width="49%" alt="Launcher showing Windows controls and a preview of the selected action">
@@ -20,9 +27,9 @@ VeyloraRx adds a launcher, dock and tabbed file manager to Windows. You can keep
 
 **Windows 11 x64 · Portable ZIP · Unsigned preview**
 
-The launcher, dock, file manager and recovery controls are available together in the portable preview. [Windows verification](https://github.com/ChrisPulman/VeyloraRx/actions/runs/53288689420) confirmed that the Windows taskbar returned after a simulated desktop stall on one monitor. Testing across physical monitors, Windows sign-ins and live cloud accounts is still in progress.
+The launcher, dock, file manager and recovery guard ship together. You don’t need a separate .NET runtime. **Try this build in a disposable Windows 11 virtual machine** with a checkpoint and a standard user account. Leave Windows protection on.
 
-Use a disposable Windows 11 virtual machine with a checkpoint and a standard user account for this preview. Leave Windows protection on. You don’t need to install a separate .NET runtime.
+The [Windows recovery check](https://github.com/ChrisPulman/VeyloraRx/actions/runs/53294392670) confirmed that the taskbar returned after a simulated stall on one monitor. Physical multi-monitor setups, Windows sign-ins and live cloud accounts still need testing.
 
 1. Sign in to GitHub and open a successful [Windows verification run](https://github.com/ChrisPulman/VeyloraRx/actions/workflows/verify.yml) for a change you trust. Under **Artifacts**, download **VeyloraRx-win-x64.zip**. Builds expire after seven days.
 2. [Check the ZIP’s SHA-256](docs/Alpha-Testing.md#check-the-build) against the build log. Stop if it differs or Windows reports a security warning.
@@ -34,6 +41,12 @@ VeyloraRx.exe --safe
 ```
 
 **Double-clicking VeyloraRx.exe requests taskbar takeover.** In this mode, VeyloraRx temporarily hides the Windows taskbar after its recovery guard is ready. Keep [the recovery steps](#getting-back-to-windows) handy before trying it. To change builds, quit the running copy and check that the taskbar is visible first.
+
+### Try it in a minute
+
+1. Press **Ctrl+Alt+Space**, type `calculator` and press **Enter**.
+2. Open the launcher again, type `@ calculator` and highlight the window. Press **Ctrl+S**, choose a screen region and press **Enter**.
+3. Open **Layout → Undo last arrangement** to put it back. Search for **Quit VeyloraRx** when you’re finished.
 
 ## Everyday use
 
@@ -50,6 +63,8 @@ Press **Ctrl+Alt+Space** or click **VeyloraRx Search**. Use the arrow keys to ch
 | Look up a keyboard shortcut | `? duplicate tab` |
 | Start a 15-minute timer | `timer 15 Break` |
 
+Type `?` for shortcut help. If a new app or folder is missing, choose **Refresh apps and files**.
+
 **Keep favourites close.** Select an app and press **Ctrl+P** to pin it to the dock. In **Pinned apps**, use **Ctrl+Up** or **Ctrl+Down** to move it. A number on a running app groups its windows on that display. Select the group to pick a window.
 
 **Find a Windows feature.** Open **Windows shortcuts and settings** and search for a name like *Task View*, *Sound output* or *Device Manager*. You can also type a shortcut such as `Win+Space` to see what it does. [Browse Windows actions](docs/Windows-access.md).
@@ -60,7 +75,8 @@ Choose **VeyloraRx File Explorer** in the launcher for a quick look at a folder.
 
 ![VeyloraRx File Explorer showing application icons, tabs and selection details](docs/FileExplorer.png)
 
-- **Browse** with **Ctrl+L** to enter a path. Press **Ctrl+Shift+1** for extra large icons or **Ctrl+Shift+6** for [Details](docs/Files.md#view-shortcuts). Click a column to sort, or select files and choose **ZIP** to create an archive.
+- **Choose a view.** Press **Ctrl+L** to enter a path. Use **Ctrl+Shift+1** through **4** for four icon sizes, **5** for List, **6** for Details, **7** for Tiles or **8** for Content. Keep **Ctrl+Shift** held for each [view shortcut](docs/Files.md#view-shortcuts).
+- **Work with files.** Right-click the file list to create a folder, text document or [blank bitmap](docs/Files.md#new-bitmap-image). Drop files onto a folder tab to copy them without switching tabs. Select files and choose **ZIP** to [create an archive](docs/Files.md#zip-archives).
 - **Search one folder** with **Ctrl+F**. Try `*.pdf` or `ext:txt content:"project plan"` to look inside text files.
 - **Search across drives** from **This PC** or type `/ext:md content:"release notes"` in the launcher. The first drive search starts a background scan. All windows share the index, so you can keep browsing while results arrive.
 - **Check sync status** for available OneDrive accounts, synced libraries and Work Folders. [Status icons](docs/Files.md#onedrive-and-work-folders) indicate availability, pending transfers and errors. Press **F5** after an account change.
