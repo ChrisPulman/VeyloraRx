@@ -159,8 +159,18 @@ internal sealed partial class Desktop
         }
 
         var key = FileIconKey(row, pixels, thumbnails);
-        var version = thumbnails && ReferenceEquals(key, row.Target) ? view.ImageVersion(index, pixels) : default;
-        return TargetIcon(row.Window, key, pixels, version);
+        var perFile = ReferenceEquals(key, row.Target);
+        var version = thumbnails && perFile ? view.ImageVersion(index, pixels) : default;
+        return TargetIcon(row.Window, key, pixels, version, perFile);
+    }
+
+    /// <summary>Retains shared application and association icons across file browser sessions.</summary>
+    private void ReleaseUnusedFileIcons()
+    {
+        if (_feed is null && _explorers.Count == 0)
+        {
+            _icons.ReleaseFileIcons();
+        }
     }
 
     /// <summary>Uses the owning process identity for running windows and paths for saved items.</summary>
@@ -168,8 +178,9 @@ internal sealed partial class Desktop
     /// <param name="path">The file or shortcut for a dormant item.</param>
     /// <param name="pixels">The physical size.</param>
     /// <param name="version">Thumbnail stamp from the visible folder entry.</param>
+    /// <param name="fileOnly">Whether the individual path can be retired with the last browser.</param>
     /// <returns>An owned cache entry's handle or null when a fallback should be drawn.</returns>
-    private ApplicationIcon? TargetIcon(WindowItem? window, string? path, int pixels, (long Modified, long Size) version = default)
+    private ApplicationIcon? TargetIcon(WindowItem? window, string? path, int pixels, (long Modified, long Size) version = default, bool fileOnly = false)
     {
         var source = window?.ExecutablePath ?? path;
         if (source is null)
@@ -177,6 +188,8 @@ internal sealed partial class Desktop
             return null;
         }
 
-        return _paintingCachedIcons ? _icons.Peek(window, source, pixels, version) : _icons.Get(window, source, pixels, Environment.TickCount64, version);
+        return _paintingCachedIcons
+            ? _icons.Peek(window, source, pixels, version, fileOnly)
+            : _icons.Get(window, source, pixels, Environment.TickCount64, version, fileOnly);
     }
 }

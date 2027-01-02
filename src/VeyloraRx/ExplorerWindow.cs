@@ -181,6 +181,7 @@ internal sealed partial class Desktop
                 _host._selectionRows = [];
             }
 
+            _host.ReleaseUnusedFileIcons();
             _host.ForgetChildren(Window);
             _owner.Dispose();
             _colors.Dispose();

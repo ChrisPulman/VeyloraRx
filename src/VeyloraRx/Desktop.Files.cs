@@ -604,6 +604,7 @@ internal sealed partial class Desktop
         _folderLifetime?.Dispose();
         _folderLifetime = null;
         _feed = null;
+        ReleaseUnusedFileIcons();
         _selectionRows = [];
         _menuRows = [];
         _menuOrigin = default;

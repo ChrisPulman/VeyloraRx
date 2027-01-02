@@ -12,6 +12,55 @@ namespace VeyloraRx.Tests;
 /// <summary>Checks native paint routing under pressure.</summary>
 public sealed partial class DesktopTests
 {
+    /// <summary>Keeps browser-specific artwork alive until both the compact and independent file views close.</summary>
+    /// <returns>Ownership checks from the private desktop.</returns>
+    [Test]
+    public async Task SharedBrowserIconLifetime()
+    {
+        var trace = await SessionTrace(static () =>
+        {
+            const int SharedIcon = 32_512;
+            const int Timeout = 5000;
+            using var root = new SessionRoot();
+            var file = Path.Join(root.Path, "preview.veytest");
+            File.WriteAllText(file, string.Empty);
+            using var model = new ShellModel(root.Path, root.Path);
+            using var recovery = new RecoverySession(new NoTakeover());
+            Windows.ApplicationIcon? loaded = null;
+            using var host = new Desktop(model, recovery, iconLoader: (_, path, _) =>
+            {
+                var result = new Windows.ApplicationIcon(LoadIcon(0, SharedIcon), static _ => true);
+                if (path == file)
+                {
+                    _ = Interlocked.CompareExchange(ref loaded, result, null);
+                }
+
+                return result;
+            })
+            { CloudFolders = static () => [], CreateFeed = publish => new(publish) { Roots = () => [root.Path] } };
+            host.Prepare(true);
+            model.State.Open(ShellPage.Files);
+            using var first = host.OpenExplorer(root.Path);
+            using var second = host.OpenExplorer(root.Path);
+            var ready = PrimeIconWindows(host, first, second);
+            if (!SpinWait.SpinUntil(() => Volatile.Read(ref loaded) is not null, Timeout))
+            {
+                throw new TimeoutException("The browser did not request the file icon.");
+            }
+
+            const uint Close = 0x0010;
+            var icon = Volatile.Read(ref loaded)!;
+            _ = SendMessage(first.Window, Close, 0, 0);
+            var peer = !icon.IsClosed;
+            _ = SendMessage(second.Window, Close, 0, 0);
+            var compact = !icon.IsClosed;
+            model.State.Open(ShellPage.Search);
+            var released = SpinWait.SpinUntil(() => icon.IsClosed, Timeout);
+            return [ready.ToString(), peer.ToString(), compact.ToString(), released.ToString()];
+        });
+        await Assert.That(trace).IsEqualTo("True|True|True|True");
+    }
+
     /// <summary>Cached redraws settle while outstanding demand still loads a fresh icon.</summary>
     /// <returns>Results from the isolated desktop.</returns>
     [Test]
