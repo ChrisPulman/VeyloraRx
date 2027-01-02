@@ -15,6 +15,33 @@ internal sealed partial class RecoveryProbe
     /// <summary>Exercises orphaned transactions using the packaged repair command.</summary>
     internal static partial class Scenarios
     {
+        /// <summary>Checks the command and guard outcome while the packaged owner cannot pump messages.</summary>
+        /// <param name="kind">Independent command under test.</param>
+        /// <exception cref="TimeoutException">The request missed the active listener or waited for the full repair timeout.</exception>
+        /// <exception cref="InvalidOperationException">The peer did not report the guard's verified outcome.</exception>
+        internal static void RequestWhileStalled(StallKind kind)
+        {
+            const int BeforeWatchdog = 3000;
+            const int BeforeRepairTimeout = 5000;
+            var name = JournalName(WindowsRecoveryJournalPlatform.JournalPath);
+            using var request = EventWaitHandle.OpenExisting($"{name}.Reveal");
+            using var completed = EventWaitHandle.OpenExisting($"{name}.Restored");
+            using var incomplete = EventWaitHandle.OpenExisting($"{name}.Incomplete");
+            var command = kind == StallKind.RestoreCommand ? Repair : Safe;
+            using var peer = Process.Start(new ProcessStartInfo(Preview(Host), command) { UseShellExecute = false })!;
+            if (!request.WaitOne(BeforeWatchdog) || !peer.WaitForExit(BeforeRepairTimeout))
+            {
+                throw new TimeoutException($"Stalled {command} did not complete promptly.");
+            }
+
+            var withdrawn = completed.WaitOne(0);
+            var exit = peer.WaitForExitStatus().ExitCode;
+            if (withdrawn == incomplete.WaitOne(0) || exit != (withdrawn ? 0 : 1))
+            {
+                throw new InvalidOperationException($"Stalled {command} returned {exit} with withdrawal={withdrawn}.");
+            }
+        }
+
         /// <summary>Interrupts startup and then verifies cold repair of an orphaned transaction.</summary>
         /// <param name="log">Probe output.</param>
         /// <param name="command">Independent repair or a second safe launch.</param>
@@ -125,10 +152,15 @@ internal sealed partial class RecoveryProbe
         /// <summary>Creates the session journal gate used by both native peers.</summary>
         /// <param name="path">Absolute session path.</param>
         /// <returns>A mutex owned by the caller after acquisition.</returns>
-        private static Mutex JournalBarrier(string path)
+        private static Mutex JournalBarrier(string path) => new(false, JournalName(path));
+
+        /// <summary>Derives the shared session prefix for this packaged journal.</summary>
+        /// <param name="path">Absolute session path.</param>
+        /// <returns>Kernel object prefix.</returns>
+        private static string JournalName(string path)
         {
             var key = SHA256.HashData(Encoding.UTF8.GetBytes(path.ToUpperInvariant()));
-            return new(false, $@"Local\VeyloraRx.Journal.{Convert.ToHexString(key)}");
+            return $@"Local\VeyloraRx.Journal.{Convert.ToHexString(key)}";
         }
 
         /// <summary>Starts both commands behind the held journal mutex before allowing either to replay.</summary>

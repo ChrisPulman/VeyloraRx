@@ -58,6 +58,9 @@ public sealed partial class RecoveryJournal
     /// <summary>Gets the session-local completion name specific to this journal.</summary>
     internal string CompletionName => $"{_mutexName}.Restored";
 
+    /// <summary>Gets the signal for a guard that finished without confirming recovery.</summary>
+    internal string IncompleteName => $"{_mutexName}.Incomplete";
+
     /// <summary>Flushes all original visibility intents before the first desktop mutation.</summary>
     /// <param name="owner">The exact host lifetime.</param>
     /// <param name="windows">The originally visible, verified taskbars.</param>
@@ -209,21 +212,26 @@ public sealed partial class RecoveryJournal
             return true;
         }
 
-        EventWaitHandle? completed;
-        try
-        {
-            completed = native.OpenEvent(CompletionName);
-        }
-        catch
-        {
-            _ = request.Set();
-            throw;
-        }
+        using var completed = OpenOutcome(CompletionName);
+        using var incomplete = OpenOutcome(IncompleteName);
+        _ = request.Set();
 
-        using (completed)
+        // Older guards publish only the success signal. A failure takes precedence if both are set.
+        return completed is not null && (incomplete is null
+            ? completed.WaitOne(timeout)
+            : WaitHandle.WaitAny([incomplete, completed], timeout) == 1);
+
+        EventWaitHandle? OpenOutcome(string name)
         {
-            _ = request.Set();
-            return completed is not null && completed.WaitOne(timeout);
+            try
+            {
+                return native.OpenEvent(name);
+            }
+            catch
+            {
+                _ = request.Set();
+                throw;
+            }
         }
     }
 

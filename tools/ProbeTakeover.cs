@@ -60,6 +60,12 @@ namespace VeyloraRx.Tools
 
             /// <summary>Stop the verified test guard while the UI is paused.</summary>
             GuardLoss = 2,
+
+            /// <summary>Start the independent repair command.</summary>
+            RestoreCommand = 3,
+
+            /// <summary>Start a second desktop in safe mode.</summary>
+            SafeLaunch = 4,
         }
 
         /// <summary>Gets the number of originally visible taskbars.</summary>
@@ -682,6 +688,8 @@ namespace VeyloraRx.Tools
                     VerifyStall(host, baseline, operations, log, StallKind.Watchdog);
                     VerifyStall(host, baseline, operations, log, StallKind.Shortcut);
                     VerifyStall(host, baseline, operations, log, StallKind.GuardLoss);
+                    VerifyStall(host, baseline, operations, log, StallKind.RestoreCommand);
+                    VerifyStall(host, baseline, operations, log, StallKind.SafeLaunch);
                     Shutdown(host, baseline, operations, log);
                 }
                 catch
@@ -1050,6 +1058,10 @@ namespace VeyloraRx.Tools
                 {
                     Emergency.Press();
                 }
+                else if (kind is StallKind.RestoreCommand or StallKind.SafeLaunch)
+                {
+                    Scenarios.RequestWhileStalled(kind);
+                }
             }
 
             /// <summary>Distinguishes immediate emergency input from the three-probe watchdog.</summary>
@@ -1064,7 +1076,7 @@ namespace VeyloraRx.Tools
                 // Three failed probes require at least two full 1.5-second intervals.
                 const int MinimumWatchdogMilliseconds = 3000;
                 const int GuardExitMilliseconds = 5000;
-                if ((kind != StallKind.GuardLoss && (kind == StallKind.Shortcut) != (elapsed.TotalMilliseconds < MinimumWatchdogMilliseconds))
+                if ((kind is StallKind.Watchdog or StallKind.Shortcut && (kind == StallKind.Shortcut) != (elapsed.TotalMilliseconds < MinimumWatchdogMilliseconds))
                     || !guard.WaitForExit(GuardExitMilliseconds) || !GetExitCodeProcess(handle, out var code))
                 {
                     throw new TimeoutException($"Stalled recovery failed for trigger={kind} after {elapsed.TotalMilliseconds:F0} ms.");

@@ -183,11 +183,17 @@ Two earlier win-x64 [Native AOT probe](../tools/ProbeRecovery.cs) runs passed al
 
 Times include watchdog detection, deliberate failures and process scheduling during solution verification. The owner and guard processes are real. The window ownership changes and Explorer surfaces are simulated. These runs do not establish latency on a physical display.
 
+### Independent commands during a UI stall
+
+The guard reports an incomplete recovery as soon as its attempt ends. This lets `--restore` and a duplicate `--safe` launch proceed with independent journal and Explorer checks without waiting out a seven-second acknowledgement timeout. Exit code 1 means full recovery could not be confirmed, even if the taskbar is visible. Older guards only signal success, so a caller still waits for that signal or the original deadline. If both outcomes are signalled, failure takes priority.
+
+The packaged probe on a disposable Windows runner repeats the stall with each command. It opens all three events before launching the peer, requires the request within three seconds and gives the peer five seconds after the request to exit. Exactly one outcome must be signalled and the command exit code must agree. Taskbar visibility, stacking and work areas are checked while the UI remains paused. In these two cases the recorded elapsed time includes command startup and exit.
+
 ### Repair handles across guard restarts
 
-A repair client can keep a guard's named request or completion event alive while a replacement starts. [Windows retains a named event until the last handle closes](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createeventw). Reopening it also preserves its signalled state. An old success signal could therefore let a repair caller return before the new guard finishes.
+A repair client can keep a guard's named request or either outcome event alive while a replacement starts. [Windows retains a named event until the last handle closes](https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-createeventw). Reopening it also preserves its signalled state. An old success signal could therefore let a repair caller return before the new guard finishes.
 
-Each guard must create both events afresh before it signals readiness. It creates the completion event first and publishes the request last. If either name is still in use, the guard closes its own partial handles, revokes its lease and performs recovery cleanup. It never resets an earlier client's event or signals success through a partial pair. The independent session Reveal latch continues to protect the interval before a listener exists.
+Each guard must create three fresh events before it signals readiness. It creates the success and incomplete events first and publishes the request last. If any name is still in use, the guard closes its own partial handles, revokes its lease and performs recovery cleanup. It never resets an earlier client's event or signals an outcome through a partial listener. The independent session Reveal latch continues to protect the interval before a listener exists.
 
 If **Resume** coincides with a repair client finishing, Windows controls remain available. Retry **Resume** after the repair client closes. The guard never waits for a stale handle to expire.
 

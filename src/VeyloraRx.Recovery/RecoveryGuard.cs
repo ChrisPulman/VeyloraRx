@@ -68,6 +68,7 @@ public static class RecoveryGuard
         GuardSnapshot? snapshot = null;
         EventWaitHandle? release = null;
         EventWaitHandle? completed = null;
+        EventWaitHandle? incomplete = null;
         EventWaitHandle? request = null;
         var restored = false;
         var emergency = true;
@@ -84,7 +85,7 @@ public static class RecoveryGuard
                 return 1;
             }
 
-            request = CreateListener(operations.Journal, out completed);
+            request = CreateListener(operations.Journal, out completed, out incomplete);
             if (request is null)
             {
                 return 1;
@@ -115,10 +116,11 @@ public static class RecoveryGuard
             {
                 release?.Dispose();
                 using (snapshot)
+                using (incomplete)
                 using (completed)
                 using (request)
                 {
-                    restored = RestoreAndAcknowledge(owner, snapshot, hostWindow, operations, emergency, completed);
+                    restored = RestoreAndAcknowledge(owner, snapshot, hostWindow, operations, emergency, (request, completed, incomplete));
                 }
             }
         }
@@ -349,23 +351,35 @@ public static class RecoveryGuard
             && session == ownSession;
     }
 
-    /// <summary>Signals independent repair only after the guard has verified recovery.</summary>
+    /// <summary>Publishes a terminal outcome only for a fully acquired listener.</summary>
     /// <param name="owner">Verified host lifetime.</param>
     /// <param name="snapshot">Original taskbar identities.</param>
     /// <param name="hostWindow">Primary desktop bar.</param>
     /// <param name="operations">Recovery boundaries.</param>
     /// <param name="emergency">Whether host cleanup may have been interrupted.</param>
-    /// <param name="completed">Optional repair acknowledgement.</param>
+    /// <param name="signals">Guard-owned request and outcome events.</param>
     /// <returns>Whether the guard verified recovery.</returns>
-    private static bool RestoreAndAcknowledge(RecoveryOwner owner, GuardSnapshot? snapshot, nint hostWindow, GuardOperations operations, bool emergency, EventWaitHandle? completed)
+    private static bool RestoreAndAcknowledge(
+        RecoveryOwner owner,
+        GuardSnapshot? snapshot,
+        nint hostWindow,
+        GuardOperations operations,
+        bool emergency,
+        (EventWaitHandle? Request, EventWaitHandle? Completed, EventWaitHandle? Incomplete) signals)
     {
-        var restored = RestoreGuardTransaction(owner, snapshot, hostWindow, operations, emergency);
-        if (restored)
+        var restored = false;
+        try
         {
-            _ = completed?.Set();
+            restored = RestoreGuardTransaction(owner, snapshot, hostWindow, operations, emergency);
+            return restored;
         }
-
-        return restored;
+        finally
+        {
+            if (signals.Request is not null)
+            {
+                _ = (restored ? signals.Completed! : signals.Incomplete!).Set();
+            }
+        }
     }
 
     /// <summary>Revalidates both the host window and process lifetime immediately before readiness.</summary>
@@ -377,36 +391,16 @@ public static class RecoveryGuard
     private static bool StillOwner(GuardOperations operations, SafeProcessHandle parent, RecoveryOwner owner, nint hostWindow) =>
         operations.ValidateOwner(owner.ProcessId, hostWindow) && operations.MatchesParent(parent, owner);
 
-    /// <summary>Publishes the request last and hands off ownership only for a fresh pair.</summary>
+    /// <summary>Publishes the request last. The caller disposes all acquired signals, even on partial failure.</summary>
     /// <param name="journal">Names shared with independent repair clients.</param>
-    /// <param name="completed">Completion signal for this guard alone.</param>
-    /// <returns>The request event, or null while either prior signal survives.</returns>
-    private static EventWaitHandle? CreateListener(RecoveryJournal journal, out EventWaitHandle? completed)
+    /// <param name="completed">Successful recovery signal.</param>
+    /// <param name="incomplete">Unconfirmed recovery signal.</param>
+    /// <returns>The request event only when every signal belongs to this guard.</returns>
+    private static EventWaitHandle? CreateListener(RecoveryJournal journal, out EventWaitHandle? completed, out EventWaitHandle? incomplete)
     {
-        completed = null;
-        var candidate = CreateSignal(journal.CompletionName);
-        if (candidate is null)
-        {
-            return null;
-        }
-
-        try
-        {
-            var request = CreateSignal(journal.RequestName);
-            if (request is not null)
-            {
-                completed = candidate;
-            }
-
-            return request;
-        }
-        finally
-        {
-            if (completed is null)
-            {
-                candidate.Dispose();
-            }
-        }
+        completed = CreateSignal(journal.CompletionName);
+        incomplete = completed is null ? null : CreateSignal(journal.IncompleteName);
+        return incomplete is null ? null : CreateSignal(journal.RequestName);
     }
 
     /// <summary>Creates a fresh manual-reset event without changing an older listener.</summary>
