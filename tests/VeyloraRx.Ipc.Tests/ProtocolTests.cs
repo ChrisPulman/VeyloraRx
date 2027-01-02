@@ -24,9 +24,9 @@ public sealed class ProtocolTests
     {
         await using var stream = new MemoryStream();
         var bytes = "@terminal 日本語"u8.ToArray();
-        await IpcProtocol.WriteFrameAsync(stream, bytes, CancellationToken.None);
+        await IpcProtocol.WriteFrameAsync(stream, new byte[sizeof(int)], bytes, CancellationToken.None);
         stream.Position = 0;
-        var actual = await IpcProtocol.ReadFrameAsync(stream, CancellationToken.None);
+        var actual = await IpcProtocol.ReadFrameAsync(stream, new byte[sizeof(int)], CopyFrame, CancellationToken.None);
         await Assert.That(actual.AsSpan().SequenceEqual(bytes)).IsTrue();
     }
 
@@ -37,13 +37,13 @@ public sealed class ProtocolTests
     {
         await using var stream = new MemoryStream();
         var bytes = new byte[IpcProtocol.MaximumFrameLength];
-        await IpcProtocol.WriteFrameAsync(stream, bytes, CancellationToken.None);
+        await IpcProtocol.WriteFrameAsync(stream, new byte[sizeof(int)], bytes, CancellationToken.None);
         stream.Position = 0;
-        var frame = await IpcProtocol.ReadFrameAsync(stream, CancellationToken.None);
+        var frame = await IpcProtocol.ReadFrameAsync(stream, new byte[sizeof(int)], CopyFrame, CancellationToken.None);
         await Assert.That(frame.Length).IsEqualTo(IpcProtocol.MaximumFrameLength);
         stream.SetLength(stream.Length - 1);
         stream.Position = 0;
-        await Assert.That(async () => await IpcProtocol.ReadFrameAsync(stream, CancellationToken.None)).Throws<EndOfStreamException>();
+        await Assert.That(async () => await IpcProtocol.ReadFrameAsync(stream, new byte[sizeof(int)], CopyFrame, CancellationToken.None)).Throws<EndOfStreamException>();
         await Assert.That(static async () => await IpcClient.SendAsync(null!, CancellationToken.None)).Throws<ArgumentNullException>();
     }
 
@@ -59,7 +59,7 @@ public sealed class ProtocolTests
         var header = new byte[4];
         BinaryPrimitives.WriteInt32LittleEndian(header, length);
         await using var stream = new MemoryStream(header);
-        await Assert.That(async () => await IpcProtocol.ReadFrameAsync(stream, CancellationToken.None)).Throws<InvalidDataException>();
+        await Assert.That(async () => await IpcProtocol.ReadFrameAsync(stream, new byte[sizeof(int)], CopyFrame, CancellationToken.None)).Throws<InvalidDataException>();
     }
 
     /// <summary>Rejects invalid outgoing sizes.</summary>
@@ -71,7 +71,7 @@ public sealed class ProtocolTests
     public async Task RejectsOutgoing(int length)
     {
         await using var stream = new MemoryStream();
-        await Assert.That(async () => await IpcProtocol.WriteFrameAsync(stream, new byte[length], CancellationToken.None)).Throws<InvalidDataException>();
+        await Assert.That(async () => await IpcProtocol.WriteFrameAsync(stream, new byte[sizeof(int)], new byte[length], CancellationToken.None)).Throws<InvalidDataException>();
     }
 
     /// <summary>Exchanges a request with the actual protected named pipe.</summary>
@@ -123,13 +123,13 @@ public sealed class ProtocolTests
             await using (var malformed = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous))
             {
                 await malformed.ConnectAsync(cancellation.Token);
-                await IpcProtocol.WriteFrameAsync(malformed, "{bad-json}"u8.ToArray(), cancellation.Token);
+                await IpcProtocol.WriteFrameAsync(malformed, new byte[sizeof(int)], "{bad-json}"u8.ToArray(), cancellation.Token);
             }
 
             await using var empty = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
             await empty.ConnectAsync(cancellation.Token);
-            await IpcProtocol.WriteFrameAsync(empty, "null"u8.ToArray(), cancellation.Token);
-            var rejectedFrame = await IpcProtocol.ReadFrameAsync(empty, cancellation.Token);
+            await IpcProtocol.WriteFrameAsync(empty, new byte[sizeof(int)], "null"u8.ToArray(), cancellation.Token);
+            var rejectedFrame = await IpcProtocol.ReadFrameAsync(empty, new byte[sizeof(int)], CopyFrame, cancellation.Token);
             await Assert.That(System.Text.Encoding.UTF8.GetString(rejectedFrame)).Contains("invalid_request");
             await empty.WriteAsync(new byte[1], cancellation.Token);
         }
@@ -177,8 +177,8 @@ public sealed class ProtocolTests
         {
             await using var failingClient = new NamedPipeClientStream(".", name, PipeDirection.InOut, PipeOptions.Asynchronous);
             await failingClient.ConnectAsync(failedCancellation.Token);
-            await IpcProtocol.WriteFrameAsync(failingClient, IpcJson.SerializeRequest(new(1, "failure", StatusCommand, [])), failedCancellation.Token);
-            var response = IpcClient.ReadResponse(await IpcProtocol.ReadFrameAsync(failingClient, failedCancellation.Token), "failure");
+            await IpcProtocol.WriteFrameAsync(failingClient, new byte[sizeof(int)], IpcJson.SerializeRequest(new(1, "failure", StatusCommand, [])), failedCancellation.Token);
+            var response = IpcClient.ValidateResponse(await IpcProtocol.ReadFrameAsync(failingClient, new byte[sizeof(int)], IpcJson.ParseResponse, failedCancellation.Token), "failure");
             await Assert.That(response.Error?.Code).IsEqualTo("handler_failed");
             await Assert.That(failed.IsCompleted).IsFalse();
         }
@@ -195,13 +195,13 @@ public sealed class ProtocolTests
     public async Task AllowsAbsentDeliveryObserver()
     {
         await using var exchange = new MemoryStream();
-        await IpcProtocol.WriteFrameAsync(exchange, IpcJson.SerializeRequest(new(1, "memory", StatusCommand, [])), CancellationToken.None);
+        await IpcProtocol.WriteFrameAsync(exchange, new byte[sizeof(int)], IpcJson.SerializeRequest(new(1, "memory", StatusCommand, [])), CancellationToken.None);
         var responseOffset = exchange.Position;
         exchange.Position = 0;
         var server = new IpcServer(static (request, _) => ValueTask.FromResult(new IpcResponse(request.RequestId, "ok")));
         await server.ProcessRequestAsync(exchange, CancellationToken.None);
         exchange.Position = responseOffset;
-        var response = IpcJson.ParseResponse(await IpcProtocol.ReadFrameAsync(exchange, CancellationToken.None));
+        var response = await IpcProtocol.ReadFrameAsync(exchange, new byte[sizeof(int)], IpcJson.ParseResponse, CancellationToken.None);
         await Assert.That(response!.Status).IsEqualTo("ok");
     }
 
@@ -214,4 +214,10 @@ public sealed class ProtocolTests
         var duplicate = new IpcServer(static (request, _) => ValueTask.FromResult(new IpcResponse(request.RequestId, "ok"))) { IsolatedEndpoint = name };
         await Assert.That(async () => await duplicate.RunAsync(cancellationToken)).Throws<IOException>();
     }
+
+    /// <summary>Copies a borrowed frame for assertions after its release.</summary>
+    /// <param name="frame">Declared bytes.</param>
+    /// <returns>Owned payload.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static byte[] CopyFrame(ReadOnlyMemory<byte> frame) => frame.ToArray();
 }

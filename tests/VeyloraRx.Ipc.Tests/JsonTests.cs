@@ -50,7 +50,7 @@ public sealed class JsonTests
         await Assert.That(parsed.ExpectedRevision).IsEqualTo(Revision);
         await Assert.That(parsed.Arguments.AsSpan().SequenceEqual(request.Arguments)).IsTrue();
         var response = new IpcResponse(Identifier, ErrorStatus, Revision, "safe display", new("stable", "safe explanation"));
-        var reply = IpcClient.ReadResponse(IpcJson.SerializeResponse(response), Identifier);
+        var reply = IpcClient.ValidateResponse(IpcJson.ParseResponse(IpcJson.SerializeResponse(response)), Identifier);
         await Assert.That(reply).IsEqualTo(response);
         await Assert.That(IpcProtocol.FormatResponse(response)).Contains("safe explanation");
     }
@@ -69,7 +69,7 @@ public sealed class JsonTests
         await Assert.That(sent.ExpectedRevision).IsNull();
         var failure = new IpcResponse(prior.RequestId, ErrorStatus, 1, "old", new("failed", "Failure"));
         var success = failure with { RequestId = sent.RequestId, Status = "ok", Revision = 0, Result = "ready", Error = null };
-        var received = IpcClient.ReadResponse(IpcJson.SerializeResponse(success), request.RequestId);
+        var received = IpcClient.ValidateResponse(IpcJson.ParseResponse(IpcJson.SerializeResponse(success)), request.RequestId);
         await Assert.That(received).IsEqualTo(new("new", "ok", Result: "ready"));
         await Assert.That(failure.Error!.Message).IsEqualTo("Failure");
     }
@@ -93,13 +93,13 @@ public sealed class JsonTests
         foreach (var response in invalid)
         {
             var bytes = IpcJson.SerializeResponse(response);
-            await Assert.That(() => IpcClient.ReadResponse(bytes, Id)).Throws<InvalidDataException>();
+            await Assert.That(() => IpcClient.ValidateResponse(IpcJson.ParseResponse(bytes), Id)).Throws<InvalidDataException>();
         }
 
         foreach (var status in new[] { "ok", "pending", "handed_off" })
         {
             var response = new IpcResponse(Id, status);
-            await Assert.That(IpcClient.ReadResponse(IpcJson.SerializeResponse(response), Id)).IsEqualTo(response);
+            await Assert.That(IpcClient.ValidateResponse(IpcJson.ParseResponse(IpcJson.SerializeResponse(response)), Id)).IsEqualTo(response);
         }
     }
 
@@ -143,7 +143,7 @@ public sealed class JsonTests
         var bytes = "null"u8.ToArray();
         await Assert.That(IpcJson.ParseRequest(bytes)).IsNull();
         await Assert.That(IpcJson.ParseResponse(bytes)).IsNull();
-        await Assert.That(() => IpcClient.ReadResponse(bytes, "id")).Throws<InvalidDataException>();
+        await Assert.That(() => IpcClient.ValidateResponse(IpcJson.ParseResponse(bytes), "id")).Throws<InvalidDataException>();
         await Assert.That(static () => new IpcServer(null!)).Throws<ArgumentNullException>();
     }
 

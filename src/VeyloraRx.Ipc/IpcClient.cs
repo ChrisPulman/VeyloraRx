@@ -51,10 +51,10 @@ public static partial class IpcClient
             throw new UnauthorizedAccessException("The pipe server does not belong to the current Windows session.");
         }
 
-        await IpcProtocol.WriteFrameAsync(pipe, IpcJson.SerializeRequest(request), deadline.Token).ConfigureAwait(false);
-        var bytes = await IpcProtocol.ReadFrameAsync(pipe, deadline.Token).ConfigureAwait(false);
-        var response = ReadResponse(bytes, request.RequestId);
-        return response;
+        var header = new byte[sizeof(int)];
+        await IpcProtocol.WriteFrameAsync(pipe, header, IpcJson.SerializeRequest(request), deadline.Token).ConfigureAwait(false);
+        var response = await IpcProtocol.ReadFrameAsync(pipe, header, IpcJson.ParseResponse, deadline.Token).ConfigureAwait(false);
+        return ValidateResponse(response, request.RequestId);
     }
 
     /// <summary>Checks the actual connected server, failing closed when Windows cannot identify it.</summary>
@@ -65,13 +65,17 @@ public static partial class IpcClient
         GetNamedPipeServerSessionId(pipe, out var session) && session == expectedSession;
 
     /// <summary>Checks response presence and request correlation.</summary>
-    /// <param name="bytes">The encoded response.</param>
+    /// <param name="response">The decoded response.</param>
     /// <param name="requestId">Expected request identifier.</param>
     /// <returns>The correlated response.</returns>
     /// <exception cref="InvalidDataException">The response is missing or belongs to a different request.</exception>
-    internal static IpcResponse ReadResponse(ReadOnlyMemory<byte> bytes, string requestId)
+    internal static IpcResponse ValidateResponse(IpcResponse? response, string requestId)
     {
-        var response = IpcJson.ParseResponse(bytes) ?? throw new InvalidDataException("Missing response.");
+        if (response is null)
+        {
+            throw new InvalidDataException("Missing response.");
+        }
+
         if (response.RequestId != requestId)
         {
             throw new InvalidDataException("Response correlation mismatch.");

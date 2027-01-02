@@ -306,6 +306,7 @@ namespace VeyloraRx.Verification
             var token = lifetime.Token;
             var name = Endpoint.ForCurrentSession;
             await VerifyEnvelopeAsync(token);
+            await VerifySchemasAsync(name, token);
             await CheckDisconnectAsync(name, IpcProtocol.MaximumFrameLength + 1, token);
             await CheckDisconnectAsync(name, 0, token);
             await CheckDisconnectAsync(name, -1, token);
@@ -322,7 +323,7 @@ namespace VeyloraRx.Verification
                 throw new InvalidDataException("The packaged listener did not recover.");
             }
 
-            await Console.Out.WriteLineAsync("Verified packaged command limits, invalid frame lengths and eight incomplete exchanges.").ConfigureAwait(false);
+            await Console.Out.WriteLineAsync("Verified packaged command limits, malformed schemas, invalid frame lengths and eight incomplete exchanges.").ConfigureAwait(false);
         }
 
         /// <summary>Distinguishes local validation from rejection by the host catalogue.</summary>
@@ -444,6 +445,41 @@ namespace VeyloraRx.Verification
             if (count != 0 || elapsed > MaximumSeconds || (length == 1 ? elapsed < MinimumSeconds : elapsed >= MinimumSeconds))
             {
                 throw new InvalidDataException($"Unexpected disconnect for frame length {length} after {elapsed:F2}s.");
+            }
+        }
+
+        /// <summary>Verifies that malformed objects close only their own connection.</summary>
+        /// <param name="name">Current session endpoint.</param>
+        /// <param name="token">Shared transport deadline.</param>
+        /// <returns>Completion after each rejected client disconnects.</returns>
+        /// <exception cref="InvalidDataException">The host replied to malformed input.</exception>
+        private static async Task VerifySchemasAsync(string name, CancellationToken token)
+        {
+            string[] invalid =
+            [
+                """{"version":1,"requestId":"a","command":"status","command":"status","arguments":[]}""",
+                """{"version":1,"requestId":"a","request\u0049d":"b","command":"status","arguments":[]}""",
+                """{"version":1,"requestId":"a","command":"status","arguments":[],"extra":true}""",
+                """{"version":1,"requestId":"a","command":"status","arguments":{}}""",
+                """{"version":2147483648,"requestId":"a","command":"status","arguments":[]}""",
+                """{"version":1,"requestId":"a","command":"status","arguments":[]}{}""",
+            ];
+            foreach (var json in invalid)
+            {
+                await using var pipe = new NamedPipeClientStream(
+                    ".",
+                    name,
+                    PipeDirection.InOut,
+                    PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly,
+                    System.Security.Principal.TokenImpersonationLevel.Identification);
+                await pipe.ConnectAsync(token);
+                var bytes = System.Text.Encoding.UTF8.GetBytes(json);
+                await pipe.WriteAsync(BitConverter.GetBytes(bytes.Length), token);
+                await pipe.WriteAsync(bytes, token);
+                if (await pipe.ReadAsync(bytes.AsMemory(0, 1), token) != 0)
+                {
+                    throw new InvalidDataException($"Unexpected reply to malformed schema {json}.");
+                }
             }
         }
     }
