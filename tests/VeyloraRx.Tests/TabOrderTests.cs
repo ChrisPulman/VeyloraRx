@@ -20,6 +20,8 @@ public sealed partial class DesktopTests
         const string Query = "filter";
         const int Last = 2;
         var tabs = new ExplorerTabs();
+        await Assert.That(tabs.CanRun(0)).IsFalse();
+        await Assert.That(tabs.CanRun(ExplorerTabBindings.Close)).IsFalse();
         tabs.Visit(First);
         tabs.Filter = Query;
         await Assert.That(tabs.AddFolders([Second, Third])).IsTrue();
@@ -110,7 +112,7 @@ public sealed partial class DesktopTests
             fixture.Popup = (menu, _, _, _) =>
             {
                 trace.Add((GetMenuState(menu, (uint)command, 0) == (enabled ? 0U : 1U)).ToString());
-                return enabled ? command : 0;
+                return command;
             };
             _ = SendMessage(browser.Window, Desktop.FileContextMessage, (nuint)list, -1);
         }

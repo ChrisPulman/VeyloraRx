@@ -49,6 +49,19 @@ internal sealed class ExplorerTabs
     /// <returns>The location.</returns>
     internal string this[int index] => _tabs[index].Path;
 
+    /// <summary>Checks current tab menu availability and rejects unrecognized command IDs.</summary>
+    /// <param name="command">Native menu command.</param>
+    /// <returns>Whether this command applies to the open histories.</returns>
+    internal bool CanRun(int command) => command switch
+    {
+        ExplorerTabBindings.New or ExplorerTabBindings.Duplicate => Count < TabLimit,
+        ExplorerTabBindings.MoveLeft => Selected > 0,
+        ExplorerTabBindings.MoveRight or ExplorerTabBindings.CloseRight => Selected < Count - 1,
+        ExplorerTabBindings.Reopen => CanReopen,
+        ExplorerTabBindings.Next or ExplorerTabBindings.Previous or ExplorerTabBindings.Close or ExplorerTabBindings.CloseOthers => Count > 1,
+        _ => false,
+    };
+
     /// <summary>Reuses the tab label until its history cursor changes.</summary>
     /// <param name="index">Open tab position.</param>
     /// <returns>The active leaf name or drive caption.</returns>
