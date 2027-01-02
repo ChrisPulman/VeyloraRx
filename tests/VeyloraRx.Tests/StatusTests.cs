@@ -10,6 +10,9 @@ namespace VeyloraRx.Tests;
 /// <summary>Checks reuse of the shared taskbar caption for stable samples.</summary>
 public sealed class StatusTests
 {
+    /// <summary>Direct Windows page action.</summary>
+    private const string ControlVerb = "control";
+
     /// <summary>Requests the installed icon for every system utility through the shared cache.</summary>
     /// <returns>The assertion task.</returns>
     [Test]
@@ -26,7 +29,7 @@ public sealed class StatusTests
             }
 
             var expected = Path.Combine(Environment.SystemDirectory, item.Target[Scheme.Length..]);
-            await Assert.That(Desktop.IconPath(new(item.Title, "control", item.Id))).IsEqualTo(expected);
+            await Assert.That(Desktop.IconPath(new(item.Title, ControlVerb, item.Id))).IsEqualTo(expected);
             await Assert.That(WindowsShortcuts.Folders.ContainsKey(item.Id)).IsFalse();
         }
     }
@@ -48,7 +51,7 @@ public sealed class StatusTests
 
             var icon = WindowsShortcuts.ControlIcon(item.Id);
             await Assert.That(icon).IsNotNull();
-            var symbol = TileText.Icon(new(item.Title, "control", item.Id));
+            var symbol = TileText.Icon(new(item.Title, ControlVerb, item.Id));
             await Assert.That(symbol).IsEqualTo(icon);
             if (item.Id.StartsWith("easeofaccess", StringComparison.Ordinal))
             {
@@ -65,7 +68,7 @@ public sealed class StatusTests
     [Test]
     public async Task Access_KeyboardActions_ShowTheirGesture()
     {
-        const string Direct = "control";
+        const string Direct = ControlVerb;
         var expected = new Dictionary<string, (string Verb, string Label)>(StringComparer.Ordinal)
         {
             ["magnifier-zoom-in"] = (ShellModel.NativeVerb, "Win + Plus"),
@@ -100,6 +103,55 @@ public sealed class StatusTests
             }
 
             await Assert.That(expected).IsEmpty();
+        }
+        finally
+        {
+            root.Delete(true);
+        }
+    }
+
+    /// <summary>Checks Windows handoffs, filtering and steady-state costs on the power page.</summary>
+    /// <returns>The asynchronous assertions.</returns>
+    [Test]
+    public async Task PowerPageRoutesAndFilters()
+    {
+        const int Iterations = 1024;
+        const int FixedRows = 2;
+        const int BatteryResults = 2;
+        string[] ids =
+        [
+            "powersleep", "panel-power-options", "energyrecommendations", "batterysaver", "batterysaver-usagedetails",
+            "windowsupdate", "windowsupdate-restartoptions", "windowsdefender", "recovery", "appsfeatures", "about", "power-menu",
+        ];
+        var root = Directory.CreateTempSubdirectory();
+        try
+        {
+            using var model = new ShellModel(root.FullName, root.FullName);
+            model.State.Open(ShellPage.Power);
+            model.Project();
+            await Assert.That(model.Rows.Count).IsEqualTo(ids.Length + FixedRows);
+            await Assert.That(model.Rows[0].Verb).IsEqualTo("reveal");
+            await Assert.That(model.Rows[^1].Verb).IsEqualTo("quit");
+            for (var index = 0; index < ids.Length; index++)
+            {
+                var row = model.Rows[index + 1];
+                await Assert.That(row.Target).IsEqualTo(ids[index]);
+                await Assert.That(row.Verb).IsEqualTo(row.Target == "power-menu" ? ShellModel.NativeVerb : ControlVerb);
+            }
+
+            model.State.SetQuery("BATTERY");
+            model.Project();
+            var before = GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < Iterations; i++)
+            {
+                model.Project();
+            }
+
+            var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+            await Assert.That(allocated).IsEqualTo(0L);
+            await Assert.That(model.Rows.Count).IsEqualTo(BatteryResults);
+            await Assert.That(model.Rows[0].Target).IsEqualTo("batterysaver");
+            await Assert.That(model.Rows[1].Target).IsEqualTo("batterysaver-usagedetails");
         }
         finally
         {
